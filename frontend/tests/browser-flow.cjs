@@ -44,6 +44,19 @@ async function run() {
     };
 
     await page.goto(web);
+    await page.getByLabel("Что есть дома?").fill("рис, томат");
+    await page.getByRole("button", { name: "Подобрать рецепт", exact: false }).first().click();
+    await page.locator(".recipe-result h2").waitFor();
+    await page.getByRole("button", { name: "Задать вопрос", exact: true }).click();
+    await page.getByPlaceholder("Что объяснить подробнее?").fill("Как проверить готовность риса?");
+    const anonymousRefinement = page.waitForResponse(`${apiOrigin}/api/v1/recipes/refine`);
+    await page.getByRole("button", { name: "Отправить пожелание", exact: false }).click();
+    const anonymousResponse = await anonymousRefinement;
+    assert.equal(anonymousResponse.status(), 200);
+    const refinementPayload = anonymousResponse.request().postDataJSON();
+    assert.equal(refinementPayload.source.mode, "from_products");
+    assert.deepEqual(refinementPayload.recipe.ingredients.map((item) => item.name), ["рис", "томат"]);
+    await page.getByRole("button", { name: "Изменить запрос", exact: false }).click();
     await page.getByRole("button", { name: "Войти", exact: true }).first().click();
     await dialog.getByRole("button", { name: "Регистрация", exact: true }).click();
     await dialog.getByLabel("Электронная почта").fill(email);
@@ -64,6 +77,15 @@ async function run() {
     await page.getByRole("button", { name: "Подобрать рецепт", exact: false }).first().click();
     await page.locator(".recipe-result h2").waitFor();
     const title = await page.locator(".recipe-result h2").innerText();
+    await page.getByRole("button", { name: "Немного изменить", exact: true }).click();
+    await page.getByPlaceholder("Например: замени рис на булгур; сделай соус менее острым").fill("Опиши приготовление подробнее");
+    const accountRefinement = page.waitForResponse((response) => /\/api\/recipes\/\d+\/refine$/.test(response.url()));
+    await page.getByRole("button", { name: "Отправить пожелание", exact: false }).click();
+    const accountResponse = await accountRefinement;
+    assert.equal(accountResponse.status(), 200);
+    const changedRecipe = await accountResponse.json();
+    assert.equal(changedRecipe.mode, "from_products");
+    assert.ok(changedRecipe.parent_recipe_id);
     await page.getByRole("button", { name: "Сохранить в книгу", exact: true }).click();
     await page.getByRole("button", { name: "В книге рецептов ✓" }).waitFor();
     await page.locator(".rating-row > div").first().getByRole("button", { name: "Да", exact: true }).click();

@@ -11,5 +11,6 @@
 - [ADR-002: PostgreSQL](ADR-002-postgresql.md)
 - [ADR-003: REST и синхронная генерация](ADR-003-rest-and-sync-generation.md)
 - [ADR-005: подтверждение почты и восстановление пароля](ADR-005-email-verification.md)
+- [ADR-006: доработка рецепта](ADR-006-recipe-refinement.md)
 
 В [C4-схеме](c4.md) описаны базовый сценарий и текущая структура backend. [Целевая архитектура](target-architecture.md) показывает дальнейшее развитие системы и связи между её основными частями.

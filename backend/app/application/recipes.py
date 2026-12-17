@@ -128,12 +128,12 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator) 
         raise RecipeRequestError(
             "В названии или шагах упомянут продукт, которого нет в списке ингредиентов."
         )
+    inventory = {
+        canonical_name(item) or normalize_ingredient_name(item)
+        for item in products
+        if normalize_ingredient_name(item)
+    }
     if command.mode == "from_products":
-        inventory = {
-            canonical_name(item) or normalize_ingredient_name(item)
-            for item in products
-            if normalize_ingredient_name(item)
-        }
         outside_inventory = [
             item.name
             for item in ingredients
@@ -147,7 +147,11 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator) 
         ingredients=ingredients,
         preparation_time_minutes=draft.preparation_time_minutes,
         steps=[RecipeStep(step.instruction.strip(), step.duration_minutes) for step in steps],
-        missing_products=[item.strip() for item in draft.missing_products],
+        missing_products=list(dict.fromkeys(
+            item.name for item in ingredients
+            if command.mode == "preferences" and products
+            and (canonical_name(item.name) or normalize_ingredient_name(item.name)) not in inventory
+        )),
         difficulty=command.difficulty,
         equipment=equipment,
         request_context=request_context,

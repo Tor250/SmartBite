@@ -29,6 +29,22 @@ def test_use_case_passes_user_preferences_to_generator():
     assert [item.name for item in recipe.ingredients] == ["рис", "томат"]
 
 
+@pytest.mark.parametrize("mode,products,expected", [
+    ("from_products", ["рис", "томат"], []),
+    ("preferences", ["рис"], ["томат"]),
+    ("preferences", ["риса"], ["томат"]),
+    ("preferences", [], []),
+])
+def test_missing_products_are_derived_from_validated_ingredients(mode, products, expected):
+    class Generator:
+        def generate(self, *_args):
+            return RecipeDraft("Рис", [RecipeIngredient("рис", "100 г"), RecipeIngredient("томат", "1 шт.")],
+                               None, [RecipeStep("Смешайте продукты.")], ["кирпич"])
+
+    result = generate_recipe(command(mode=mode, products=products), Generator())
+    assert result.missing_products == expected
+
+
 def test_use_case_rejects_empty_inventory_request():
     with pytest.raises(RecipeRequestError, match="Укажите продукты"):
         generate_recipe(command(products=[]), DemoRecipeGenerator())

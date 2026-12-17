@@ -19,6 +19,8 @@ erDiagram
     RECIPES ||--o{ RECIPE_INGREDIENTS : contains
     RECIPES ||--o{ RECIPE_STEPS : describes
     RECIPES ||--o{ RECIPE_MISSING_PRODUCTS : needs
+    RECIPES ||--o{ RECIPE_REQUEST_SETTINGS : respects
+    RECIPES ||--o{ RECIPE_EQUIPMENT : uses
     USERS ||--o{ RECIPE_RATINGS : leaves
     RECIPES ||--o| RECIPE_RATINGS : receives
     USERS ||--o{ USAGE_EVENTS : generates
@@ -69,7 +71,21 @@ erDiagram
         string description
         string title
         int preparation_time_minutes
+        int requested_difficulty
+        string request_context
+        int parent_recipe_id FK
         datetime created_at
+    }
+    RECIPE_REQUEST_SETTINGS {
+        int recipe_id PK,FK
+        string kind PK
+        int position PK
+        string value
+    }
+    RECIPE_EQUIPMENT {
+        int recipe_id PK,FK
+        int position PK
+        string name
     }
     RECIPE_INPUT_PRODUCTS {
         int recipe_id PK,FK
@@ -98,6 +114,8 @@ erDiagram
         int user_id FK
         int recipe_id FK
         bool suitable
+        bool liked
+        string review
         datetime created_at
     }
     USAGE_EVENTS {
@@ -119,6 +137,8 @@ erDiagram
 | `login_sessions` | Сессии пользователя. Хранится хеш токена; `token_hash` уникален. |
 | `recipes` | Основные атрибуты рецепта и его владелец. Время приготовления может отсутствовать. |
 | `recipe_input_products` | Продукты, указанные для запроса. Ключ `(recipe_id, position)`. |
+| `recipe_request_settings` | Разовые предпочтения и исключения исходного запроса. Ключ `(recipe_id, kind, position)`; используются при повторном открытии и доработке, независимо от текущего профиля. |
+| `recipe_equipment` | Доступная для рецепта техника. Ключ `(recipe_id, position)`. |
 | `recipe_ingredients` | Ингредиент и его количество. Ключ `(recipe_id, position)`; количество может отсутствовать. |
 | `recipe_steps` | Текст шага и необязательная длительность. Ключ `(recipe_id, position)`. |
 | `recipe_missing_products` | Продукты, которых не хватает для рецепта. Ключ `(recipe_id, position)`. |

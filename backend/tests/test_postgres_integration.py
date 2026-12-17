@@ -67,6 +67,8 @@ def test_postgres_round_trips_normalized_recipe_and_profile_rows():
                 requested_difficulty=4,
                 request_context="Готовлю без духовки.",
                 equipment=["Микроволновка"],
+                request_preferences=["на двоих"],
+                request_exclusions=["молоко"],
             )
             session.add(recipe)
             session.commit()
@@ -83,6 +85,8 @@ def test_postgres_round_trips_normalized_recipe_and_profile_rows():
             assert stored.requested_difficulty == 4
             assert stored.request_context == "Готовлю без духовки."
             assert stored.equipment == ["Микроволновка"]
+            assert stored.request_preferences == ["на двоих"]
+            assert stored.request_exclusions == ["молоко"]
             assert session.query(RecipeIngredientRow).filter_by(recipe_id=recipe_id).count() == 2
             assert session.query(RecipeStepRow).filter_by(recipe_id=recipe_id).count() == 2
             persisted_user = session.get(User, user_id)

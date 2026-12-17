@@ -152,3 +152,30 @@ def test_email_migration_preserves_accounts_and_does_not_mark_them_verified(tmp_
         assert connection.execute(text("SELECT email FROM users")).scalar() == "legacy@example.test"
         assert "email_codes" not in inspect(connection).get_table_names()
     engine.dispose()
+
+
+def test_request_settings_migration_preserves_recipe_and_round_trips_new_table(tmp_path, monkeypatch):
+    database_url = f"sqlite:///{tmp_path / 'request-settings.db'}"
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    config = _alembic_config(database_url)
+    command.upgrade(config, "f02b67d14e9c")
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO users (id,email,password_salt,password_hash,created_at) VALUES (1,'settings@example.test','s','h','2026-10-12 12:00:00')"))
+        connection.execute(text("INSERT INTO recipes (id,user_id,mode,is_saved,title,created_at) VALUES (1,1,'from_products',1,'Рис','2026-10-12 12:00:00')"))
+    engine.dispose()
+    command.upgrade(config, "head")
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        assert connection.execute(text("SELECT title,is_saved FROM recipes")).one() == ("Рис", 1)
+        assert connection.execute(text("SELECT COUNT(*) FROM recipe_request_settings")).scalar() == 0
+        connection.execute(text("INSERT INTO recipe_request_settings VALUES (1,'preference',0,'без жарки')"))
+        connection.execute(text("INSERT INTO recipe_request_settings VALUES (1,'exclusion',0,'молоко')"))
+        assert connection.execute(text("SELECT value FROM recipe_request_settings ORDER BY kind")).scalars().all() == ["молоко", "без жарки"]
+    engine.dispose()
+    command.downgrade(config, "f02b67d14e9c")
+    engine = create_engine(database_url)
+    with engine.connect() as connection:
+        assert "recipe_request_settings" not in inspect(connection).get_table_names()
+        assert connection.execute(text("SELECT title FROM recipes")).scalar() == "Рис"
+    engine.dispose()

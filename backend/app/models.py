@@ -175,6 +175,32 @@ class Recipe(Base):
         cascade="all, delete-orphan",
         order_by="RecipeEquipment.position",
     )
+    request_settings: Mapped[list["RecipeRequestSetting"]] = relationship(
+        back_populates="recipe", cascade="all, delete-orphan",
+        order_by="(RecipeRequestSetting.kind, RecipeRequestSetting.position)",
+    )
+
+    @property
+    def request_preferences(self) -> list[str]:
+        return [item.value for item in self.request_settings if item.kind == "preference"]
+
+    @request_preferences.setter
+    def request_preferences(self, values: list[str]) -> None:
+        self._replace_request_settings("preference", values)
+
+    @property
+    def request_exclusions(self) -> list[str]:
+        return [item.value for item in self.request_settings if item.kind == "exclusion"]
+
+    @request_exclusions.setter
+    def request_exclusions(self, values: list[str]) -> None:
+        self._replace_request_settings("exclusion", values)
+
+    def _replace_request_settings(self, kind: str, values: list[str]) -> None:
+        self.request_settings = [item for item in self.request_settings if item.kind != kind] + [
+            RecipeRequestSetting(kind=kind, position=position, value=value)
+            for position, value in enumerate(values)
+        ]
 
     @property
     def input_products(self) -> list[str]:
@@ -251,6 +277,19 @@ class Recipe(Base):
             RecipeEquipment(position=position, name=value)
             for position, value in enumerate(values)
         ]
+
+
+class RecipeRequestSetting(Base):
+    __tablename__ = "recipe_request_settings"
+    __table_args__ = (
+        CheckConstraint("kind IN ('preference', 'exclusion')", name="ck_recipe_request_setting_kind"),
+    )
+
+    recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    value: Mapped[str] = mapped_column(String(100))
+    recipe: Mapped[Recipe] = relationship(back_populates="request_settings")
 
 
 class RecipeEquipment(Base):

@@ -45,3 +45,24 @@ test("Новый рецепт добавляется в начало истор�
   assert.deepEqual(ids(result), [3, 2, 1]);
   assert.deepEqual(ids(items), [2, 1]);
 });
+
+test("Повторное открытие восстанавливает исходные продукты и разовые условия", () => {
+  const saved = { ...items[0], mode: "preferences", input_products: ["рис"], description: "ужин",
+    request_preferences: ["без жарки"], request_exclusions: ["молоко"],
+    equipment: ["Плита"], request_context: "на двоих", difficulty: 4 };
+  const request = library.requestFromRecipe(saved);
+  assert.equal(request.mode, "preferences");
+  assert.deepEqual(Array.from(request.products), ["рис"]);
+  assert.equal(request.description, "ужин");
+  assert.deepEqual(Array.from(request.exclusions), ["молоко"]);
+  assert.deepEqual(Array.from(request.preferences), ["без жарки"]);
+  assert.equal(request.request_context, "на двоих");
+  assert.equal(request.difficulty, 4);
+});
+
+test("Старые рецепты без разовых условий читаются с пустыми списками", () => {
+  const request = library.requestFromRecipe({ ...items[0], mode: "from_products" });
+  assert.deepEqual(Array.from(request.products), []);
+  assert.deepEqual(Array.from(request.exclusions), []);
+  assert.equal(request.description, null);
+});

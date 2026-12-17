@@ -17,7 +17,29 @@ export type Recipe = {
   input_products?: string[];
   description?: string | null;
   request_context?: string | null;
+  request_preferences?: string[];
+  request_exclusions?: string[];
 };
+
+export type RecipeRequest = {
+  mode: Recipe["mode"];
+  products: string[];
+  description: string | null;
+  preferences: string[];
+  exclusions: string[];
+  difficulty: number | null;
+  equipment: string[];
+  request_context: string | null;
+};
+
+export function requestFromRecipe(recipe: Recipe): RecipeRequest {
+  return {
+    mode: recipe.mode, products: recipe.input_products ?? [], description: recipe.description ?? null,
+    preferences: recipe.request_preferences ?? [], exclusions: recipe.request_exclusions ?? [],
+    difficulty: recipe.difficulty ?? null, equipment: recipe.equipment ?? [],
+    request_context: recipe.request_context ?? null,
+  };
+}
 
 export type HistoryItem = Recipe & { id: number; is_saved: boolean };
 export type LibraryFilter = "saved" | "all";

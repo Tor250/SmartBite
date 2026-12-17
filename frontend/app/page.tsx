@@ -5,7 +5,8 @@ import { DEFAULT_DESIGN } from "./design-presets";
 import { api, ApiError } from "./api";
 import AccountAccess from "./AccountAccess";
 import RecipeLibrary from "./RecipeLibrary";
-import { HistoryItem, Recipe, updateHistory } from "./recipe-library";
+import { HistoryItem, Recipe, RecipeRequest, requestFromRecipe, updateHistory } from "./recipe-library";
+import { DIFFICULTY, readRecipeContext } from "./recipe-context";
 
 type Mode = Recipe["mode"];
 type Refinement = "clarify" | "adjust" | "replace";
@@ -22,7 +23,6 @@ type ColorTheme = "day" | "night";
 
 const EQUIPMENT = ["Плита", "Микроволновка", "Чайник", "Мультиварка", "Блендер", "Духовка"];
 const MORE_EQUIPMENT = ["Аэрогриль", "Вафельница", "Рисоварка", "Сэндвичница", "Йогуртница", "Пароварка", "Тостер", "Мясорубка"];
-const DIFFICULTY = ["Легко", "Скорее легко", "Средне", "Скорее сложно", "Сложно"];
 
 function splitItems(value: string): string[] {
   if (/[\n,;]/.test(value)) {
@@ -56,6 +56,7 @@ export default function Home() {
   const [equipment, setEquipment] = useState<string[]>([]);
   const [moreEquipmentOpen, setMoreEquipmentOpen] = useState(false);
   const [recipe, setRecipe] = useState<Recipe | null>(null);
+  const [recipeRequest, setRecipeRequest] = useState<RecipeRequest | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
@@ -158,7 +159,7 @@ export default function Home() {
     setEquipment((current) => current.includes(item) ? current.filter((value) => value !== item) : [...current, item]);
   }
 
-  function requestPayload(): Record<string, unknown> {
+  function requestPayload(): RecipeRequest {
     const rangeDescription = `Сложность приготовления: от ${DIFFICULTY[difficultyMin - 1].toLowerCase()} до ${DIFFICULTY[difficultyMax - 1].toLowerCase()}.`;
     return {
       mode,
@@ -179,13 +180,15 @@ export default function Home() {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 35_000);
     try {
+      const payload = requestPayload();
       const endpoint = token ? "/api/recipes/generate" : "/api/v1/recipes/generate";
       const result = await api<Recipe>(endpoint, {
         method: "POST",
         signal: controller.signal,
-        body: JSON.stringify(requestPayload()),
+        body: JSON.stringify(payload),
       }, token || undefined);
       setRecipe(result);
+      setRecipeRequest(payload);
       setView("recipe");
       window.scrollTo({ top: 0, behavior: "smooth" });
       setReview("");
@@ -262,6 +265,7 @@ export default function Home() {
     setHistoryLoading(false);
     setHistoryError("");
     setRecipe(null);
+    setRecipeRequest(null);
     setView("form");
     setMode("from_products");
     setEquipment([]);
@@ -312,28 +316,28 @@ export default function Home() {
   }
 
   async function refineRecipe() {
-    if (!recipe || !instruction.trim()) return;
+    if (!recipe || !recipeRequest || !instruction.trim()) return;
+    if (token && !recipe.id) {
+      setError("Этот рецепт подобран до входа. Подберите новый рецепт, чтобы учесть профиль и сохранить его в истории.");
+      return;
+    }
     setError("");
     setLoading(true);
-    const rangeDescription = `Сложность приготовления: от ${DIFFICULTY[difficultyMin - 1].toLowerCase()} до ${DIFFICULTY[difficultyMax - 1].toLowerCase()}.`;
-    const requestContext = [context.trim(), rangeDescription].filter(Boolean).join(" ");
     try {
       const updated = recipe.id && token
         ? await api<Recipe>(`/api/recipes/${recipe.id}/refine`, {
           method: "POST",
-          body: JSON.stringify({ scope: refinement, instruction, difficulty: difficultyMin === difficultyMax ? toApiDifficulty(difficultyMin) : null, equipment, request_context: requestContext }),
+          body: JSON.stringify({ scope: refinement, instruction, difficulty: recipeRequest.difficulty, equipment: recipeRequest.equipment, request_context: recipeRequest.request_context }),
         }, token)
-        : await api<Recipe>("/api/v1/recipes/generate", {
+        : await api<Recipe>("/api/v1/recipes/refine", {
           method: "POST",
           body: JSON.stringify({
-            mode: "preferences",
-            products: splitItems(products),
-            preferences: splitPreferences(preferences),
-            exclusions: mode === "preferences" ? splitPreferences(requestExclusions) : [],
-            description: `${refinement === "replace" ? "Предложи совершенно другой рецепт." : refinement === "clarify" ? "Подробно объясни указанный момент, сохранив рецепт." : "Сохрани рецепт и внеси только небольшие изменения."} ${instruction}`,
-            difficulty: difficultyMin === difficultyMax ? toApiDifficulty(difficultyMin) : null,
-            equipment,
-            request_context: requestContext,
+            scope: refinement, instruction, source: recipeRequest,
+            recipe: {
+              title: recipe.title, ingredients: recipe.ingredients, steps: recipe.steps,
+              preparation_time_minutes: recipe.preparation_time_minutes,
+              missing_products: recipe.missing_products,
+            },
           }),
         });
       setRecipe(updated);
@@ -411,16 +415,19 @@ export default function Home() {
       return;
     } finally { setLoading(false); }
     setRecipe(current);
+    setRecipeRequest(requestFromRecipe(current));
     setMode(current.mode);
+    setPreferences((current.request_preferences ?? []).join(", "));
+    setRequestExclusions((current.request_exclusions ?? []).join(", "));
     setProducts((current.input_products ?? []).join(", "));
     setDescription(current.description ?? "");
-    const savedDifficulty = current.difficulty == null ? null : 6 - current.difficulty;
-    setDifficultyMin(savedDifficulty ?? 1);
-    setDifficultyMax(savedDifficulty ?? 5);
+    const savedContext = readRecipeContext(current.request_context, current.difficulty);
+    setDifficultyMin(savedContext.min);
+    setDifficultyMax(savedContext.max);
     setView("recipe");
     window.scrollTo({ top: 0, behavior: "smooth" });
     setEquipment(current.equipment ?? []);
-    setContext(current.request_context ?? "");
+    setContext(savedContext.text);
     setLiked(current.liked ?? null);
     setSuitable(current.suitable ?? null);
     setReview(current.review ?? "");
@@ -475,7 +482,7 @@ export default function Home() {
 
             {mode === "preferences" && <>
               {token && <div className="profile-exclusion-note"><span>Постоянно не предлагать:</span> {profileExclusions || "ничего не указано"} <button type="button" className="text-button" onClick={() => { setProfileSetup(false); setAccountOpen(true); }}>Изменить профиль</button></div>}
-              <label className="field"><span>Что не предлагать сейчас? <em>только для этого запроса</em></span><input value={requestExclusions} onChange={(event) => setRequestExclusions(event.target.value)} placeholder="Например: грибы, арахис" /></label>
+              <label className="field"><span>Что не предлагать сейчас? <em>только для этого запроса</em></span><input value={requestExclusions} onChange={(event) => setRequestExclusions(event.target.value)} placeholder="Например: молоко, арахис" /></label>
             </>}
             {mode === "from_products" && token && <div className="profile-exclusion-note"><span>Исключения из профиля учитываются автоматически.</span> <button type="button" className="text-button" onClick={() => { setProfileSetup(false); setAccountOpen(true); }}>Изменить профиль</button></div>}
             <label className="field"><span>Предпочтения к рецепту <em>необязательно</em></span><input value={preferences} onChange={(event) => setPreferences(event.target.value)} placeholder="Например: острое, без жарки" /></label>
@@ -515,7 +522,7 @@ export default function Home() {
 
             <div className="refine-box"><div className="feedback-heading"><div><p className="section-overline">ДОРАБОТАТЬ РЕЦЕПТ</p><h3>Что изменить или уточнить?</h3></div></div>
               <div className="refine-options"><button className={refinement === "clarify" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("clarify")} type="button">Задать вопрос</button><button className={refinement === "adjust" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("adjust")} type="button">Немного изменить</button><button className={refinement === "replace" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("replace")} type="button">Заменить рецепт</button></div>
-              <div className="refine-input"><textarea value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder={refinement === "clarify" ? "Что объяснить подробнее?" : "Например: замени рис на булгур; сделай соус менее острым"} rows={3} /><button className="button button-dark" onClick={refineRecipe} disabled={loading || recipeAction || !instruction.trim()} type="button">{loading ? "Отправляем…" : "Отправить пожелание →"}</button></div>
+              <div className="refine-input"><textarea value={instruction} maxLength={1000} onChange={(event) => setInstruction(event.target.value)} placeholder={refinement === "clarify" ? "Что объяснить подробнее?" : "Например: замени рис на булгур; сделай соус менее острым"} rows={3} /><button className="button button-dark" onClick={refineRecipe} disabled={loading || recipeAction || !instruction.trim()} type="button">{loading ? "Отправляем…" : "Отправить пожелание →"}</button></div>
             </div>
             {token && recipe.id && shareMessage && <div className="share-row"><small>{shareMessage}</small>{shareLink && <a className="share-link" href={shareLink}>{shareLink}</a>}</div>}
           </article> : <div className="result-empty"><div className="empty-art"><span className="empty-ring ring-a"/><span className="empty-ring ring-b"/><span className="empty-center">✳</span><span className="empty-spark spark-a">✦</span><span className="empty-spark spark-b">·</span></div><p className="section-overline">РЕЦЕПТ ПОЯВИТСЯ ЗДЕСЬ</p><h2>{error ? "Не удалось получить рецепт" : "Что приготовим?"}</h2><p>{error ? "Проверьте запрос и попробуйте ещё раз." : "Выберите продукты или опишите блюдо, которое хочется приготовить."}</p><div className="empty-rule"/><span className="empty-caption">МОЖНО НАЧАТЬ БЕЗ ВХОДА</span></div>}

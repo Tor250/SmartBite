@@ -380,6 +380,31 @@ paths:
                 title: Response Recipe History Api Recipes History Get
       security:
       - HTTPBearer: []
+  /api/v1/recipes/refine:
+    post:
+      summary: Refine Anonymous Recipe
+      operationId: refine_anonymous_recipe_api_v1_recipes_refine_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnonymousRefineRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MvpRecipeResponse'
+        '503':
+          description: Генератор или проверка временно недоступны
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/recipes/{recipe_id}/refine:
     post:
       summary: Refine Recipe
@@ -406,6 +431,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RecipeResponse'
+        '404':
+          description: Рецепт не найден
+        '503':
+          description: Генератор или проверка временно недоступны
         '422':
           description: Validation Error
           content:
@@ -625,6 +654,31 @@ components:
       - suitable_total
       - popular_recipes
       title: AnalyticsResponse
+    AnonymousRefineRequest:
+      properties:
+        scope:
+          type: string
+          enum:
+          - clarify
+          - adjust
+          - replace
+          title: Scope
+        instruction:
+          type: string
+          maxLength: 1000
+          minLength: 1
+          title: Instruction
+        source:
+          $ref: '#/components/schemas/MvpGenerateRequest'
+        recipe:
+          $ref: '#/components/schemas/RefinementSource'
+      type: object
+      required:
+      - scope
+      - instruction
+      - source
+      - recipe
+      title: AnonymousRefineRequest
     AuthResponse:
       properties:
         access_token:
@@ -1139,6 +1193,16 @@ components:
           - type: string
           - type: 'null'
           title: Description
+        request_preferences:
+          items:
+            type: string
+          type: array
+          title: Request Preferences
+        request_exclusions:
+          items:
+            type: string
+          type: array
+          title: Request Exclusions
       type: object
       required:
       - id
@@ -1192,6 +1256,83 @@ components:
       - scope
       - instruction
       title: RefineRecipeRequest
+    RefinementIngredient:
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+        quantity:
+          anyOf:
+          - type: string
+            maxLength: 40
+          - type: 'null'
+          title: Quantity
+      type: object
+      required:
+      - name
+      title: RefinementIngredient
+    RefinementSource:
+      properties:
+        title:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Title
+        ingredients:
+          items:
+            $ref: '#/components/schemas/RefinementIngredient'
+          type: array
+          maxItems: 40
+          minItems: 1
+          title: Ingredients
+        steps:
+          items:
+            $ref: '#/components/schemas/RefinementStep'
+          type: array
+          maxItems: 12
+          minItems: 1
+          title: Steps
+        preparation_time_minutes:
+          anyOf:
+          - type: integer
+            maximum: 1440.0
+            minimum: 1.0
+          - type: 'null'
+          title: Preparation Time Minutes
+        missing_products:
+          items:
+            type: string
+            maxLength: 100
+            minLength: 1
+          type: array
+          maxItems: 40
+          title: Missing Products
+      type: object
+      required:
+      - title
+      - ingredients
+      - steps
+      title: RefinementSource
+    RefinementStep:
+      properties:
+        instruction:
+          type: string
+          maxLength: 500
+          minLength: 1
+          title: Instruction
+        duration_minutes:
+          anyOf:
+          - type: integer
+            maximum: 1440.0
+            minimum: 1.0
+          - type: 'null'
+          title: Duration Minutes
+      type: object
+      required:
+      - instruction
+      title: RefinementStep
     RegistrationResponse:
       properties:
         message:

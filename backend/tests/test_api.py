@@ -32,6 +32,16 @@ def test_health_endpoint_reports_api_ready(api_client):
     assert response.json() == {"status": "ok"}
 
 
+@pytest.mark.parametrize("is_demo,expected", [(True, "demo"), (False, "ai")])
+def test_health_discloses_generator_mode_without_calling_it(api_client, monkeypatch, is_demo, expected):
+    from app.generator import DemoRecipeGenerator
+    monkeypatch.setattr(main, "generator", DemoRecipeGenerator() if is_demo else object())
+    response = api_client.get("/api/health")
+    assert response.status_code == 200
+    assert response.headers["X-SmartBite-Generator"] == expected
+    assert response.json() == {"status": "ok"}
+
+
 def test_history_restores_original_inputs_without_exposing_them_in_shared_recipe(api_client):
     account = register(api_client)
     headers = auth(account["access_token"])
@@ -52,6 +62,8 @@ def test_history_restores_original_inputs_without_exposing_them_in_shared_recipe
     assert "input_products" not in shared
     assert "description" not in shared
     assert "request_context" not in shared
+    assert "request_preferences" not in shared
+    assert "request_exclusions" not in shared
 
 
 def test_analytics_is_private_and_shows_aggregated_recipe_feedback(api_client, db_session, monkeypatch):

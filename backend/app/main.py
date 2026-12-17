@@ -2,7 +2,7 @@ import secrets
 from os import getenv
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -20,9 +20,12 @@ from .application.recipes import (
     RecipeSafetyCheckError,
     generate_recipe as generate_recipe_use_case,
 )
+from .application.refinement import RefineRecipeCommand, refine_recipe as refine_recipe_use_case
 from .database import get_db
 from .generator import (
     DemoRecipeGenerator,
+    RecipeDraft,
+    RecipeIngredient,
     RecipeGenerationError,
     RecipeRefusedError,
     RecipeStep,
@@ -144,6 +147,40 @@ class RefineRecipeRequest(BaseModel):
     request_context: str | None = Field(default=None, max_length=1000)
 
 
+class RefinementIngredient(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    quantity: str | None = Field(default=None, max_length=40)
+
+
+class RefinementStep(BaseModel):
+    instruction: str = Field(min_length=1, max_length=500)
+    duration_minutes: int | None = Field(default=None, ge=1, le=1440)
+
+
+class RefinementSource(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    ingredients: list[RefinementIngredient] = Field(min_length=1, max_length=40)
+    steps: list[RefinementStep] = Field(min_length=1, max_length=12)
+    preparation_time_minutes: int | None = Field(default=None, ge=1, le=1440)
+    missing_products: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default_factory=list, max_length=40)
+
+    def to_draft(self) -> RecipeDraft:
+        return RecipeDraft(
+            title=self.title,
+            ingredients=[RecipeIngredient(item.name, item.quantity) for item in self.ingredients],
+            steps=[RecipeStep(item.instruction, item.duration_minutes) for item in self.steps],
+            preparation_time_minutes=self.preparation_time_minutes,
+            missing_products=self.missing_products,
+        )
+
+
+class AnonymousRefineRequest(BaseModel):
+    scope: Literal["clarify", "adjust", "replace"]
+    instruction: str = Field(min_length=1, max_length=1000)
+    source: MvpGenerateRequest
+    recipe: RefinementSource
+
+
 class ShareResponse(BaseModel):
     share_url: str
 
@@ -194,6 +231,8 @@ class RecipeResponse(BaseModel):
     parent_recipe_id: int | None = None
     input_products: list[str] = Field(default_factory=list)
     description: str | None = None
+    request_preferences: list[str] = Field(default_factory=list)
+    request_exclusions: list[str] = Field(default_factory=list)
 
 
 def recipe_response(recipe: Recipe, rating: RecipeRating | None = None) -> RecipeResponse:
@@ -220,6 +259,8 @@ def recipe_response(recipe: Recipe, rating: RecipeRating | None = None) -> Recip
         parent_recipe_id=recipe.parent_recipe_id,
         input_products=recipe.input_products,
         description=recipe.description,
+        request_preferences=recipe.request_preferences,
+        request_exclusions=recipe.request_exclusions,
     )
 
 
@@ -267,7 +308,8 @@ def _feedback_preferences(db: Session, user_id: int) -> list[str]:
 
 
 @app.get("/api/health")
-async def health() -> dict[str, str]:
+async def health(response: Response) -> dict[str, str]:
+    response.headers["X-SmartBite-Generator"] = "demo" if isinstance(generator, DemoRecipeGenerator) else "ai"
     return {"status": "ok"}
 
 
@@ -501,6 +543,8 @@ async def generate_recipe(
         mode=request.mode,
         input_products=products,
         description=description,
+        request_preferences=[item.strip() for item in request.preferences if item.strip()],
+        request_exclusions=[item.strip() for item in request.exclusions if item.strip()],
         title=candidate.title,
         ingredients=[{"name": item.name, "quantity": item.quantity} for item in candidate.ingredients],
         preparation_time_minutes=candidate.preparation_time_minutes,
@@ -541,7 +585,43 @@ async def recipe_history(user: User = Depends(current_user), db: Session = Depen
     return [recipe_response(record, record.rating) for record in records]
 
 
-@app.post("/api/recipes/{recipe_id}/refine", response_model=RecipeResponse)
+async def _run_refinement(command: RefineRecipeCommand):
+    try:
+        return await generation_runner.run(refine_recipe_use_case, command, generator)
+    except RecipeSafetyCheckError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except (RecipeRequestError, RecipeRefusedError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except RecipeGenerationError as error:
+        raise HTTPException(status_code=503, detail="Не удалось изменить рецепт. Попробуйте ещё раз.") from error
+    except GenerationBusy as error:
+        raise HTTPException(status_code=503, detail="Сервис генерации занят. Попробуйте позже.") from error
+    except GenerationTimedOut as error:
+        raise HTTPException(status_code=503, detail="Генератор не ответил вовремя. Попробуйте позже.") from error
+
+
+@app.post("/api/v1/recipes/refine", response_model=MvpRecipeResponse, responses={503: {"description": "Генератор или проверка временно недоступны"}})
+async def refine_anonymous_recipe(request: AnonymousRefineRequest) -> MvpRecipeResponse:
+    source = request.source
+    candidate = await _run_refinement(RefineRecipeCommand(
+        source=request.recipe.to_draft(),
+        request=GenerateRecipeCommand(**source.model_dump()),
+        scope=request.scope,
+        instruction=request.instruction,
+    ))
+    return MvpRecipeResponse(
+        mode=source.mode, title=candidate.title,
+        ingredients=[IngredientResponse(name=item.name, quantity=item.quantity) for item in candidate.ingredients],
+        preparation_time_minutes=candidate.preparation_time_minutes,
+        steps=[_step_response(item) for item in candidate.steps],
+        missing_products=candidate.missing_products,
+        difficulty=candidate.difficulty, equipment=candidate.equipment or [],
+        request_context=candidate.request_context, warning=USER_WARNING,
+        generator="demo" if isinstance(generator, DemoRecipeGenerator) else "ai",
+    )
+
+
+@app.post("/api/recipes/{recipe_id}/refine", response_model=RecipeResponse, responses={404: {"description": "Рецепт не найден"}, 503: {"description": "Генератор или проверка временно недоступны"}})
 async def refine_recipe(
     recipe_id: int,
     request: RefineRecipeRequest,
@@ -551,66 +631,38 @@ async def refine_recipe(
     source = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id))
     if source is None:
         raise HTTPException(status_code=404, detail="Рецепт не найден.")
-    old_ingredients = [item["name"] for item in source.ingredients]
-    if request.scope == "replace":
-        scope_instruction = "Предложи полностью другой рецепт, не повторяй исходный вариант."
-    elif request.scope == "adjust":
-        scope_instruction = "Сохрани основу исходного рецепта и внеси только указанные изменения."
-    else:
-        scope_instruction = "Не меняй рецепт; ответь по сути вопроса о нём и сохрани его состав и шаги."
-    description = (
-        f"{scope_instruction}\nИсходный рецепт: {source.title}. "
-        f"Ингредиенты: {', '.join(old_ingredients)}. "
-        f"Шаги: {' '.join(item['instruction'] for item in source.steps)}.\n"
-        f"Запрос пользователя: {request.instruction.strip()}"
-    )
     profile = user.profile
-    try:
-        candidate = await generation_runner.run(
-            generate_recipe_use_case,
-            GenerateRecipeCommand(
-                mode="preferences",
-                products=old_ingredients,
-                description=description,
-                preferences=(profile.preferences if profile else []) + _feedback_preferences(db, user.id),
-                exclusions=profile.exclusions if profile else [],
-                difficulty=(
-                    request.difficulty
-                    if "difficulty" in request.model_fields_set
-                    else source.requested_difficulty
-                ),
-                equipment=request.equipment or source.equipment,
-                request_context=request.request_context or source.request_context,
-            ),
-            generator,
-        )
-    except RecipeSafetyCheckError as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
-    except RecipeRequestError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
-    except RecipeRefusedError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
-    except RecipeGenerationError as error:
-        raise HTTPException(status_code=503, detail="Не удалось изменить рецепт. Попробуйте ещё раз.") from error
-    except GenerationBusy as error:
-        raise HTTPException(status_code=503, detail="Сервис генерации занят. Попробуйте позже.") from error
-    except GenerationTimedOut as error:
-        raise HTTPException(status_code=503, detail="Генератор не ответил вовремя. Попробуйте позже.") from error
-
+    command = GenerateRecipeCommand(
+        mode=source.mode,
+        products=source.input_products,
+        description=source.description,
+        preferences=(profile.preferences if profile else []) + source.request_preferences + _feedback_preferences(db, user.id),
+        exclusions=(profile.exclusions if profile else []) + source.request_exclusions,
+        difficulty=request.difficulty if "difficulty" in request.model_fields_set else source.requested_difficulty,
+        equipment=request.equipment if "equipment" in request.model_fields_set else source.equipment,
+        request_context=request.request_context if "request_context" in request.model_fields_set else source.request_context,
+    )
+    candidate = await _run_refinement(RefineRecipeCommand(
+        source=RecipeDraft(
+            title=source.title,
+            ingredients=[RecipeIngredient(**item) for item in source.ingredients],
+            steps=[RecipeStep(**item) for item in source.steps],
+            preparation_time_minutes=source.preparation_time_minutes,
+            missing_products=source.missing_products,
+        ),
+        request=command, scope=request.scope, instruction=request.instruction,
+    ))
     refined = Recipe(
-        user_id=user.id,
-        parent_recipe_id=source.id,
-        mode="preferences",
-        input_products=old_ingredients,
-        description=description,
+        user_id=user.id, parent_recipe_id=source.id, mode=source.mode,
+        input_products=source.input_products, description=source.description,
+        request_preferences=source.request_preferences, request_exclusions=source.request_exclusions,
         title=candidate.title,
         ingredients=[{"name": item.name, "quantity": item.quantity} for item in candidate.ingredients],
         preparation_time_minutes=candidate.preparation_time_minutes,
         steps=[{"instruction": item.instruction, "duration_minutes": item.duration_minutes} for item in candidate.steps],
         missing_products=candidate.missing_products,
         requested_difficulty=candidate.difficulty,
-        equipment=candidate.equipment or [],
-        request_context=candidate.request_context,
+        equipment=candidate.equipment or [], request_context=candidate.request_context,
     )
     db.add(refined)
     db.commit()
@@ -628,7 +680,7 @@ async def share_recipe(
     record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id))
     if record is None:
         raise HTTPException(status_code=404, detail="Рецепт не найден.")
-    exclusions = user.profile.exclusions if user.profile else []
+    exclusions = (user.profile.exclusions if user.profile else []) + record.request_exclusions
     check = check_ingredients([item["name"] for item in record.ingredients], exclusions)
     if not check.allowed:
         raise HTTPException(status_code=422, detail="Рецепт не прошёл повторную проверку и не опубликован.")
@@ -658,7 +710,7 @@ async def read_shared_recipe(share_token: str, db: Session = Depends(get_db)) ->
     record = db.scalar(select(Recipe).where(Recipe.share_token == share_token))
     if record is None:
         raise HTTPException(status_code=404, detail="Ссылка недействительна или отозвана.")
-    exclusions = record.user.profile.exclusions if record.user and record.user.profile else []
+    exclusions = (record.user.profile.exclusions if record.user and record.user.profile else []) + record.request_exclusions
     check = check_ingredients([item["name"] for item in record.ingredients], exclusions)
     if not check.allowed:
         raise HTTPException(status_code=404, detail="Рецепт больше недоступен по этой ссылке.")
@@ -681,7 +733,7 @@ async def save_recipe(
     record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id))
     if record is None:
         raise HTTPException(status_code=404, detail="Рецепт не найден.")
-    exclusions = user.profile.exclusions if user.profile else []
+    exclusions = (user.profile.exclusions if user.profile else []) + record.request_exclusions
     check = check_ingredients([item["name"] if isinstance(item, dict) else item for item in record.ingredients], exclusions)
     if not check.allowed:
         raise HTTPException(status_code=422, detail="Рецепт не прошёл повторную проверку и не сохранён.")
@@ -700,7 +752,7 @@ async def get_recipe(
     record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id))
     if record is None:
         raise HTTPException(status_code=404, detail="Рецепт не найден.")
-    exclusions = user.profile.exclusions if user.profile else []
+    exclusions = (user.profile.exclusions if user.profile else []) + record.request_exclusions
     check = check_ingredients([item["name"] if isinstance(item, dict) else item for item in record.ingredients], exclusions)
     if not check.allowed:
         raise HTTPException(status_code=422, detail="Сохранённый рецепт не прошёл повторную проверку.")
