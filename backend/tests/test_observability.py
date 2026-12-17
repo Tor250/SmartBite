@@ -32,6 +32,7 @@ def test_request_logs_are_correlated_without_logging_request_data(api_client, ca
 
     assert response.status_code == 201
     assert response.headers["X-Request-ID"] == "demo-123"
+    assert response.headers["Cache-Control"] == "no-store"
     records = [json.loads(record.message) for record in caplog.records if record.name == "smartbite.http"]
     assert records
     record = records[-1]

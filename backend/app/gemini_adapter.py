@@ -1,4 +1,4 @@
-"""Google Gemini REST API adapter for the provider-neutral recipe boundary."""
+"""REST-адаптер Google Gemini для общего интерфейса генерации рецептов."""
 import json
 import os
 from urllib.error import HTTPError, URLError
@@ -13,7 +13,7 @@ REQUEST_TIMEOUT_SECONDS = 25
 MAX_PROVIDER_RESPONSE_BYTES = 100_000
 
 class GeminiRecipeJsonClient:
-    """Call Gemini Generate Content without exposing provider types upstream."""
+    """Вызов Gemini Generate Content без передачи типов поставщика в прикладной код."""
 
     def __init__(self, api_key: str, model: str, opener=urlopen):
         self._api_key = api_key

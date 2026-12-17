@@ -17,7 +17,7 @@ services:
     build: ./backend
     environment:
       DATABASE_URL: postgresql+psycopg://smartbite:smartbite-local@db:5432/smartbite
-      SMARTBITE_CORS_ORIGINS: ${SMARTBITE_CORS_ORIGINS:-http://localhost:3000}
+      SMARTBITE_CORS_ORIGINS: ${SMARTBITE_CORS_ORIGINS:-http://localhost:3000,http://localhost:3001}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       SMARTBITE_GEMINI_MODEL: ${SMARTBITE_GEMINI_MODEL:-gemini-3.5-flash-lite}
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
@@ -25,6 +25,12 @@ services:
       SMARTBITE_QWEN_BASE_URL: ${SMARTBITE_QWEN_BASE_URL:-https://dashscope-intl.aliyuncs.com/compatible-mode/v1}
       SMARTBITE_GENERATOR_ADAPTER: ${SMARTBITE_GENERATOR_ADAPTER:-}
       SMARTBITE_ADMIN_EMAILS: ${SMARTBITE_ADMIN_EMAILS:-}
+      SMARTBITE_SMTP_HOST: ${SMARTBITE_SMTP_HOST:-smtp.gmail.com}
+      SMARTBITE_SMTP_PORT: ${SMARTBITE_SMTP_PORT:-465}
+      SMARTBITE_SMTP_TLS: ${SMARTBITE_SMTP_TLS:-ssl}
+      SMARTBITE_SMTP_USERNAME: ${SMARTBITE_SMTP_USERNAME:-}
+      SMARTBITE_SMTP_PASSWORD: ${SMARTBITE_SMTP_PASSWORD:-}
+      SMARTBITE_EMAIL_CODE_SECRET: ${SMARTBITE_EMAIL_CODE_SECRET:-}
     ports:
       - "8000:8000"
     healthcheck:
@@ -37,11 +43,17 @@ services:
         condition: service_healthy
 
   frontend:
-    build: ./frontend
-    environment:
-      NEXT_PUBLIC_API_URL: http://localhost:8000
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     ports:
       - "3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     depends_on:
       backend:
         condition: service_healthy

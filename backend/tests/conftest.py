@@ -10,6 +10,8 @@ from app.database import Base
 from app.database import get_db
 from app.main import app
 from app import models  # noqa: F401 — регистрация моделей в метаданных
+from app.account_api import get_code_sender
+from app.email_codes import DeliveryStatus
 
 
 @pytest.fixture
@@ -31,11 +33,25 @@ def db_session():
 
 
 @pytest.fixture
-def api_client(db_session):
+def api_client(db_session, monkeypatch):
     async def override_get_db():
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
+
+    class Mailbox:
+        status = DeliveryStatus.ACCEPTED
+
+        def __init__(self):
+            self.messages = []
+
+        def send_code(self, email, purpose, code):
+            self.messages.append((email, purpose, code))
+            return self.status
+
+    mailbox = Mailbox()
+    app.dependency_overrides[get_code_sender] = lambda: mailbox
+    monkeypatch.setenv("SMARTBITE_EMAIL_CODE_SECRET", "test-email-code-secret-at-least-32-bytes")
 
     class InProcessApiClient:
         def request(self, method, path, **kwargs):
@@ -62,6 +78,7 @@ def api_client(db_session):
             pass
 
     client = InProcessApiClient()
+    client.mailbox = mailbox
     yield client
     client.close()
     app.dependency_overrides.clear()

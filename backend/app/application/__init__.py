@@ -1,1 +1,1 @@
-"""Platform-independent application use cases."""
+"""Прикладные сценарии, независимые от клиентской платформы."""

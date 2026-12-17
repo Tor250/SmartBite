@@ -1,4 +1,4 @@
-"""Small console adapter that calls the same use case as the HTTP API."""
+"""Консольный адаптер общего прикладного сценария HTTP API."""
 import argparse
 from dataclasses import asdict
 import json

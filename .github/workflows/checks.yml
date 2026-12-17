@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   web-build:
     runs-on: ubuntu-latest
@@ -18,6 +21,8 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm run test:unit
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm run build
 
   test-and-migrations:
@@ -54,3 +59,20 @@ jobs:
       - run: python -m alembic upgrade head
       - run: python -m alembic check
       - run: python -m pytest -q
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Запуск приложения без внешних ключей
+        run: docker compose --env-file /dev/null -p smartbite-smoke up --build -d --wait --wait-timeout 180
+      - name: Проверка миграций PostgreSQL
+        run: docker compose --env-file /dev/null -p smartbite-smoke exec -T backend python -m alembic check
+      - name: Проверка работающего приложения
+        run: python3 scripts/check_running_stack.py
+      - name: Журналы при ошибке
+        if: failure()
+        run: docker compose --env-file /dev/null -p smartbite-smoke logs --no-color --tail 100
+      - name: Остановка тестового окружения
+        if: always()
+        run: docker compose --env-file /dev/null -p smartbite-smoke down -v

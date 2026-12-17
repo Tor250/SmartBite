@@ -1,4 +1,4 @@
-"""Request correlation and low-risk structured access logging."""
+"""Корреляция запросов и структурированный журнал без содержимого запросов."""
 import json
 import logging
 import re
@@ -49,6 +49,9 @@ class RequestLoggingMiddleware:
                 status_code = message["status"]
                 headers = list(message.get("headers", []))
                 headers.append((b"x-request-id", request_id.encode("ascii")))
+                if scope.get("path", "").startswith("/api/"):
+                    headers = [(key, value) for key, value in headers if key.lower() != b"cache-control"]
+                    headers.append((b"cache-control", b"no-store"))
                 message = {**message, "headers": headers}
             await send(message)
 

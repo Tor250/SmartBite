@@ -122,6 +122,8 @@ def test_gemini_default_model_is_light_flash():
 
 
 def test_recipe_schema_requires_quantities_and_step_duration_key():
+    assert RECIPE_RESPONSE_SCHEMA["properties"]["status"]["enum"] == ["recipe", "rejected"]
+    assert "status" in RECIPE_RESPONSE_SCHEMA["required"]
     assert "quantity" in RECIPE_RESPONSE_SCHEMA["properties"]["ingredients"]["items"]["required"]
     assert "duration_minutes" in RECIPE_RESPONSE_SCHEMA["properties"]["steps"]["items"]["required"]
     assert RECIPE_RESPONSE_SCHEMA["properties"]["preparation_time_minutes"]["type"] == ["integer", "null"]

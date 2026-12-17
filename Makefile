@@ -10,7 +10,7 @@ migrate-check:
 	cd backend && python3 -m alembic check
 
 api:
-	cd backend && python3 -m uvicorn app.main:app --reload
+	cd backend && python3 -m uvicorn app.main:app --reload --env-file ../.env
 
 web:
 	cd frontend && npm run dev

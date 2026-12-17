@@ -1,165 +1,1296 @@
 openapi: 3.1.0
 info:
-  title: SmartBite MVP API
+  title: SmartBite API
   version: 1.0.0
-  description: REST API основного сценария. Проверка результата выполняется сервером до ответа клиенту.
-servers:
-  - url: http://localhost:8000
 paths:
-  /api/health:
-    get:
-      summary: Проверить доступность backend
+  /api/auth/register:
+    post:
+      tags:
+      - Аккаунт
+      summary: Register
+      operationId: register_api_auth_register_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+        required: true
       responses:
-        '200':
-          description: Backend доступен
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+        '201':
+          description: Successful Response
           content:
             application/json:
               schema:
+                $ref: '#/components/schemas/RegistrationResponse'
+        '400':
+          description: Код неверен, истёк или уже использован
+        '429':
+          description: Слишком частый запрос кода; срок повтора указан в Retry-After
+        '503':
+          description: Отправка почты не настроена или недоступна
+        '409':
+          description: Адрес уже зарегистрирован
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/auth/email/request:
+    post:
+      tags:
+      - Аккаунт
+      summary: Request Verification
+      operationId: request_verification_api_auth_email_request_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailRequest'
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          description: Код неверен, истёк или уже использован
+        '429':
+          description: Слишком частый запрос кода; срок повтора указан в Retry-After
+        '503':
+          description: Отправка почты не настроена или недоступна
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/auth/email/verify:
+    post:
+      tags:
+      - Аккаунт
+      summary: Verify Email
+      operationId: verify_email_api_auth_email_verify_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailVerificationRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Код неверен, истёк или уже использован
+        '429':
+          description: Слишком частый запрос кода; срок повтора указан в Retry-After
+        '503':
+          description: Отправка почты не настроена или недоступна
+        '401':
+          description: Неверный адрес или пароль
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/auth/login:
+    post:
+      tags:
+      - Аккаунт
+      summary: Login
+      operationId: login_api_auth_login_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Неверный адрес или пароль
+        '403':
+          description: Требуется подтверждение адреса
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/auth/password/request:
+    post:
+      tags:
+      - Аккаунт
+      summary: Request Password Reset
+      operationId: request_password_reset_api_auth_password_request_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailRequest'
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          description: Код неверен, истёк или уже использован
+        '429':
+          description: Слишком частый запрос кода; срок повтора указан в Retry-After
+        '503':
+          description: Отправка почты не настроена или недоступна
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/auth/password/reset:
+    post:
+      tags:
+      - Аккаунт
+      summary: Reset Password
+      operationId: reset_password_api_auth_password_reset_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          description: Код неверен, истёк или уже использован
+        '429':
+          description: Слишком частый запрос кода; срок повтора указан в Retry-After
+        '503':
+          description: Отправка почты не настроена или недоступна
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/auth/logout:
+    post:
+      tags:
+      - Аккаунт
+      summary: Logout
+      operationId: logout_api_auth_logout_post
+      responses:
+        '204':
+          description: Successful Response
+      security:
+      - HTTPBearer: []
+  /api/health:
+    get:
+      summary: Health
+      operationId: health_api_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
                 type: object
-                required: [status]
-                properties:
-                  status:
-                    type: string
-                    const: ok
+                title: Response Health Api Health Get
+  /api/admin/analytics:
+    get:
+      summary: Admin Analytics
+      operationId: admin_analytics_api_admin_analytics_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsResponse'
+      security:
+      - HTTPBearer: []
   /api/v1/recipes/generate:
     post:
-      summary: Получить рецепт из имеющихся продуктов
-      description: Рецепт возвращается только после проверки ингредиентов по указанным исключениям.
-      operationId: generateRecipeFromProducts
+      summary: Generate Mvp Recipe
+      operationId: generate_mvp_recipe_api_v1_recipes_generate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MvpGenerateRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MvpRecipeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/mvp/recipes/generate:
+    post:
+      summary: Generate Presentation Mvp Recipe
+      description: 'Обособленный сценарий показа: подбор рецепта только из введённых
+        продуктов.'
+      operationId: generate_presentation_mvp_recipe_api_v1_mvp_recipes_generate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PresentationMvpRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MvpRecipeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/profile:
+    get:
+      summary: Get Profile
+      operationId: get_profile_api_profile_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+      security:
+      - HTTPBearer: []
+    put:
+      summary: Update Profile
+      operationId: update_profile_api_profile_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileUpdate'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /api/account:
+    delete:
+      summary: Delete Account
+      operationId: delete_account_api_account_delete
+      responses:
+        '204':
+          description: Successful Response
+      security:
+      - HTTPBearer: []
+  /api/recipes/generate:
+    post:
+      summary: Generate Recipe
+      operationId: generate_recipe_api_recipes_generate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+  /api/recipes:
+    get:
+      summary: List Recipes
+      operationId: list_recipes_api_recipes_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/RecipeResponse'
+                type: array
+                title: Response List Recipes Api Recipes Get
+      security:
+      - HTTPBearer: []
+  /api/recipes/history:
+    get:
+      summary: Recipe History
+      operationId: recipe_history_api_recipes_history_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/RecipeResponse'
+                type: array
+                title: Response Recipe History Api Recipes History Get
+      security:
+      - HTTPBearer: []
+  /api/recipes/{recipe_id}/refine:
+    post:
+      summary: Refine Recipe
+      operationId: refine_recipe_api_recipes__recipe_id__refine_post
+      security:
+      - HTTPBearer: []
       parameters:
-        - in: header
-          name: X-Request-ID
-          required: false
-          description: Идентификатор для поиска связанных записей журнала; при отсутствии генерируется backend.
-          schema:
-            type: string
-            maxLength: 64
-            pattern: '^[A-Za-z0-9._-]{1,64}$'
+      - name: recipe_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Recipe Id
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/GenerateRecipeRequest'
+              $ref: '#/components/schemas/RefineRecipeRequest'
       responses:
         '200':
-          description: Рецепт прошёл проверку
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+          description: Successful Response
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Recipe'
+                $ref: '#/components/schemas/RecipeResponse'
         '422':
-          description: Неполный запрос или результат не прошёл проверку
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+          description: Validation Error
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: '#/components/schemas/Error'
-                  - $ref: '#/components/schemas/ValidationError'
-        '503':
-          description: >-
-            Генератор или проверка недоступны, запрос превысил время ожидания
-            либо все четыре слота генерации заняты. Возможные коды: GENERATOR_UNAVAILABLE,
-            GENERATOR_TIMEOUT, GENERATOR_BUSY, SAFETY_CHECK_UNAVAILABLE.
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/recipes/{recipe_id}/share:
+    post:
+      summary: Share Recipe
+      operationId: share_recipe_api_recipes__recipe_id__share_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: recipe_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Recipe Id
+      responses:
+        '200':
+          description: Successful Response
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/ShareResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      summary: Revoke Recipe Share
+      operationId: revoke_recipe_share_api_recipes__recipe_id__share_delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: recipe_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Recipe Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/shared/recipes/{share_token}:
+    get:
+      summary: Read Shared Recipe
+      operationId: read_shared_recipe_api_shared_recipes__share_token__get
+      parameters:
+      - name: share_token
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Share Token
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedRecipeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/recipes/{recipe_id}/save:
+    put:
+      summary: Save Recipe
+      operationId: save_recipe_api_recipes__recipe_id__save_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: recipe_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Recipe Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/recipes/{recipe_id}:
+    get:
+      summary: Get Recipe
+      operationId: get_recipe_api_recipes__recipe_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: recipe_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Recipe Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      summary: Delete Recipe
+      operationId: delete_recipe_api_recipes__recipe_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: recipe_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Recipe Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/recipes/{recipe_id}/rating:
+    put:
+      summary: Rate Recipe
+      operationId: rate_recipe_api_recipes__recipe_id__rating_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: recipe_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Recipe Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RatingRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
-  headers:
-    RequestId:
-      description: Идентификатор запроса, также возвращаемый в журнале backend.
-      schema:
-        type: string
-        maxLength: 64
   schemas:
-    GenerateRecipeRequest:
-      type: object
-      additionalProperties: false
-      required: [products]
+    AnalyticsResponse:
       properties:
+        users_total:
+          type: integer
+          title: Users Total
+        users_last_30_days:
+          type: integer
+          title: Users Last 30 Days
+        recipes_total:
+          type: integer
+          title: Recipes Total
+        ratings_total:
+          type: integer
+          title: Ratings Total
+        likes_total:
+          type: integer
+          title: Likes Total
+        suitable_total:
+          type: integer
+          title: Suitable Total
+        popular_recipes:
+          items:
+            $ref: '#/components/schemas/PopularRecipeStat'
+          type: array
+          title: Popular Recipes
+      type: object
+      required:
+      - users_total
+      - users_last_30_days
+      - recipes_total
+      - ratings_total
+      - likes_total
+      - suitable_total
+      - popular_recipes
+      title: AnalyticsResponse
+    AuthResponse:
+      properties:
+        access_token:
+          type: string
+          title: Access Token
+        token_type:
+          type: string
+          title: Token Type
+          default: bearer
+        user_id:
+          type: integer
+          title: User Id
+        email:
+          type: string
+          title: Email
+      type: object
+      required:
+      - access_token
+      - user_id
+      - email
+      title: AuthResponse
+    Credentials:
+      properties:
+        email:
+          type: string
+          maxLength: 320
+          minLength: 3
+          pattern: ^\s*[^\s@]+@[^\s@]+\.[^\s@]+\s*$
+          title: Email
+        password:
+          type: string
+          maxLength: 128
+          minLength: 1
+          title: Password
+      type: object
+      required:
+      - email
+      - password
+      title: Credentials
+    EmailRequest:
+      properties:
+        email:
+          type: string
+          maxLength: 320
+          minLength: 3
+          pattern: ^\s*[^\s@]+@[^\s@]+\.[^\s@]+\s*$
+          title: Email
+      type: object
+      required:
+      - email
+      title: EmailRequest
+    EmailVerificationRequest:
+      properties:
+        email:
+          type: string
+          maxLength: 320
+          minLength: 3
+          pattern: ^\s*[^\s@]+@[^\s@]+\.[^\s@]+\s*$
+          title: Email
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+          title: Code
+        password:
+          type: string
+          maxLength: 128
+          minLength: 1
+          title: Password
+      type: object
+      required:
+      - email
+      - code
+      - password
+      title: EmailVerificationRequest
+    GenerateRequest:
+      properties:
+        mode:
+          type: string
+          enum:
+          - from_products
+          - preferences
+          title: Mode
         products:
+          items:
+            type: string
+            maxLength: 100
+            minLength: 1
           type: array
           maxItems: 40
+          title: Products
+        description:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Description
+        preferences:
           items:
             type: string
-            minLength: 1
             maxLength: 100
-        exclusions:
+            minLength: 1
           type: array
           maxItems: 30
+          title: Preferences
+        exclusions:
           items:
             type: string
-            minLength: 1
             maxLength: 100
-    Recipe:
+            minLength: 1
+          type: array
+          maxItems: 30
+          title: Exclusions
+        difficulty:
+          anyOf:
+          - type: integer
+            maximum: 5.0
+            minimum: 1.0
+          - type: 'null'
+          title: Difficulty
+        equipment:
+          items:
+            type: string
+            maxLength: 80
+            minLength: 1
+          type: array
+          maxItems: 12
+          title: Equipment
+        request_context:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Request Context
       type: object
-      required: [title, ingredients, preparation_time_minutes, steps, warning, generator]
+      required:
+      - mode
+      title: GenerateRequest
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    IngredientResponse:
+      properties:
+        name:
+          type: string
+          title: Name
+        quantity:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Quantity
+      type: object
+      required:
+      - name
+      - quantity
+      title: IngredientResponse
+    MessageResponse:
+      properties:
+        message:
+          type: string
+          title: Message
+      type: object
+      required:
+      - message
+      title: MessageResponse
+    MvpGenerateRequest:
+      properties:
+        mode:
+          type: string
+          enum:
+          - from_products
+          - preferences
+          title: Mode
+          default: from_products
+        products:
+          items:
+            type: string
+            maxLength: 100
+            minLength: 1
+          type: array
+          maxItems: 40
+          title: Products
+        exclusions:
+          items:
+            type: string
+            maxLength: 100
+            minLength: 1
+          type: array
+          maxItems: 30
+          title: Exclusions
+        preferences:
+          items:
+            type: string
+            maxLength: 100
+            minLength: 1
+          type: array
+          maxItems: 30
+          title: Preferences
+        description:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Description
+        difficulty:
+          anyOf:
+          - type: integer
+            maximum: 5.0
+            minimum: 1.0
+          - type: 'null'
+          title: Difficulty
+        equipment:
+          items:
+            type: string
+            maxLength: 80
+            minLength: 1
+          type: array
+          maxItems: 12
+          title: Equipment
+        request_context:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Request Context
+      additionalProperties: false
+      type: object
+      title: MvpGenerateRequest
+    MvpRecipeResponse:
+      properties:
+        mode:
+          type: string
+          enum:
+          - from_products
+          - preferences
+          title: Mode
+        title:
+          type: string
+          title: Title
+        ingredients:
+          items:
+            $ref: '#/components/schemas/IngredientResponse'
+          type: array
+          title: Ingredients
+        preparation_time_minutes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Preparation Time Minutes
+        steps:
+          items:
+            $ref: '#/components/schemas/StepResponse'
+          type: array
+          title: Steps
+        missing_products:
+          items:
+            type: string
+          type: array
+          title: Missing Products
+        difficulty:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Difficulty
+        equipment:
+          items:
+            type: string
+          type: array
+          title: Equipment
+        request_context:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Request Context
+        warning:
+          type: string
+          title: Warning
+        generator:
+          type: string
+          enum:
+          - demo
+          - ai
+          title: Generator
+      type: object
+      required:
+      - mode
+      - title
+      - ingredients
+      - steps
+      - warning
+      - generator
+      title: MvpRecipeResponse
+    PasswordResetRequest:
+      properties:
+        email:
+          type: string
+          maxLength: 320
+          minLength: 3
+          pattern: ^\s*[^\s@]+@[^\s@]+\.[^\s@]+\s*$
+          title: Email
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+          title: Code
+        password:
+          type: string
+          maxLength: 128
+          minLength: 8
+          title: Password
+      type: object
+      required:
+      - email
+      - code
+      - password
+      title: PasswordResetRequest
+    PopularRecipeStat:
       properties:
         title:
           type: string
+          title: Title
+        ratings:
+          type: integer
+          title: Ratings
+        likes:
+          type: integer
+          title: Likes
+        suitable:
+          type: integer
+          title: Suitable
+      type: object
+      required:
+      - title
+      - ratings
+      - likes
+      - suitable
+      title: PopularRecipeStat
+    PresentationMvpRequest:
+      properties:
+        products:
+          items:
+            type: string
+            maxLength: 100
+            minLength: 1
+          type: array
+          maxItems: 40
+          minItems: 1
+          title: Products
+        exclusions:
+          items:
+            type: string
+            maxLength: 100
+            minLength: 1
+          type: array
+          maxItems: 30
+          title: Exclusions
+      additionalProperties: false
+      type: object
+      required:
+      - products
+      title: PresentationMvpRequest
+      description: Узкий HTTP-контракт демонстрационного сценария MVP.
+    ProfileResponse:
+      properties:
+        preferences:
+          items:
+            type: string
+          type: array
+          maxItems: 30
+          title: Preferences
+        exclusions:
+          items:
+            type: string
+          type: array
+          maxItems: 30
+          title: Exclusions
+        email:
+          type: string
+          title: Email
+      type: object
+      required:
+      - email
+      title: ProfileResponse
+    ProfileUpdate:
+      properties:
+        preferences:
+          items:
+            type: string
+          type: array
+          maxItems: 30
+          title: Preferences
+        exclusions:
+          items:
+            type: string
+          type: array
+          maxItems: 30
+          title: Exclusions
+      type: object
+      title: ProfileUpdate
+    RatingRequest:
+      properties:
+        suitable:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Suitable
+        liked:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Liked
+        review:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Review
+      type: object
+      title: RatingRequest
+    RecipeResponse:
+      properties:
+        id:
+          type: integer
+          title: Id
+        mode:
+          type: string
+          enum:
+          - from_products
+          - preferences
+          title: Mode
+        is_saved:
+          type: boolean
+          title: Is Saved
+        title:
+          type: string
+          title: Title
         ingredients:
-          type: array
-          minItems: 1
           items:
-            type: object
-            required: [name, quantity]
-            properties:
-              name:
-                type: string
-              quantity:
-                type: [string, 'null']
+            $ref: '#/components/schemas/IngredientResponse'
+          type: array
+          title: Ingredients
         preparation_time_minutes:
-          type: [integer, 'null']
-          minimum: 1
-          maximum: 1440
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Preparation Time Minutes
         steps:
-          type: array
-          minItems: 1
           items:
-            type: object
-            required: [instruction, duration_minutes]
-            properties:
-              instruction:
-                type: string
-                minLength: 1
-                maxLength: 500
-              duration_minutes:
-                type: [integer, 'null']
-                minimum: 1
-                maximum: 1440
+            $ref: '#/components/schemas/StepResponse'
+          type: array
+          title: Steps
+        missing_products:
+          items:
+            type: string
+          type: array
+          title: Missing Products
         warning:
           type: string
+          title: Warning
         generator:
           type: string
-          enum: [demo, ai]
-    Error:
+          enum:
+          - demo
+          - ai
+          title: Generator
+        suitable:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Suitable
+        liked:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Liked
+        review:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Review
+        difficulty:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Difficulty
+        equipment:
+          items:
+            type: string
+          type: array
+          title: Equipment
+        request_context:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Request Context
+        parent_recipe_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Parent Recipe Id
+        input_products:
+          items:
+            type: string
+          type: array
+          title: Input Products
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
       type: object
-      required: [code, message, request_id]
+      required:
+      - id
+      - mode
+      - is_saved
+      - title
+      - ingredients
+      - preparation_time_minutes
+      - steps
+      - missing_products
+      - warning
+      - generator
+      title: RecipeResponse
+    RefineRecipeRequest:
       properties:
-        code:
+        scope:
           type: string
+          enum:
+          - clarify
+          - adjust
+          - replace
+          title: Scope
+        instruction:
+          type: string
+          maxLength: 1000
+          minLength: 1
+          title: Instruction
+        difficulty:
+          anyOf:
+          - type: integer
+            maximum: 5.0
+            minimum: 1.0
+          - type: 'null'
+          title: Difficulty
+        equipment:
+          items:
+            type: string
+            maxLength: 80
+            minLength: 1
+          type: array
+          maxItems: 12
+          title: Equipment
+        request_context:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Request Context
+      type: object
+      required:
+      - scope
+      - instruction
+      title: RefineRecipeRequest
+    RegistrationResponse:
+      properties:
         message:
           type: string
-        request_id:
+          title: Message
+        email:
           type: string
-    ValidationError:
+          title: Email
+        verification_required:
+          type: boolean
+          title: Verification Required
+          default: true
       type: object
-      required: [detail]
+      required:
+      - message
+      - email
+      title: RegistrationResponse
+    ShareResponse:
       properties:
-        detail:
-          type: array
+        share_url:
+          type: string
+          title: Share Url
+      type: object
+      required:
+      - share_url
+      title: ShareResponse
+    SharedRecipeResponse:
+      properties:
+        title:
+          type: string
+          title: Title
+        ingredients:
           items:
-            type: object
+            $ref: '#/components/schemas/IngredientResponse'
+          type: array
+          title: Ingredients
+        preparation_time_minutes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Preparation Time Minutes
+        steps:
+          items:
+            $ref: '#/components/schemas/StepResponse'
+          type: array
+          title: Steps
+        missing_products:
+          items:
+            type: string
+          type: array
+          title: Missing Products
+        warning:
+          type: string
+          title: Warning
+      type: object
+      required:
+      - title
+      - ingredients
+      - preparation_time_minutes
+      - steps
+      - missing_products
+      - warning
+      title: SharedRecipeResponse
+    StepResponse:
+      properties:
+        instruction:
+          type: string
+          title: Instruction
+        duration_minutes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Duration Minutes
+      type: object
+      required:
+      - instruction
+      title: StepResponse
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      scheme: bearer

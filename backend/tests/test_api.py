@@ -9,7 +9,10 @@ from app.generation_runner import GenerationBusy, GenerationTimedOut
 def register(client, email="cook@example.org", password="strong-pass-123"):
     response = client.post("/api/auth/register", json={"email": email, "password": password})
     assert response.status_code == 201
-    return response.json()
+    code = client.mailbox.messages[-1][2]
+    verified = client.post("/api/auth/email/verify", json={"email": email, "code": code, "password": password})
+    assert verified.status_code == 200
+    return verified.json()
 
 
 def auth(token):
@@ -27,6 +30,28 @@ def test_health_endpoint_reports_api_ready(api_client):
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_history_restores_original_inputs_without_exposing_them_in_shared_recipe(api_client):
+    account = register(api_client)
+    headers = auth(account["access_token"])
+    generated = api_client.post("/api/recipes/generate", headers=headers, json={
+        "mode": "preferences", "products": ["рис"], "description": "быстрый ужин",
+        "request_context": "на двоих",
+    })
+    assert generated.status_code == 200
+    recipe_id = generated.json()["id"]
+    for path in [f"/api/recipes/{recipe_id}", "/api/recipes/history"]:
+        payload = api_client.get(path, headers=headers).json()
+        recipe = payload[0] if isinstance(payload, list) else payload
+        assert recipe["input_products"] == ["рис"]
+        assert recipe["description"] == "быстрый ужин"
+        assert recipe["request_context"] == "на двоих"
+    share = api_client.post(f"/api/recipes/{recipe_id}/share", headers=headers).json()
+    shared = api_client.get(share["share_url"].replace("http://test", "")).json()
+    assert "input_products" not in shared
+    assert "description" not in shared
+    assert "request_context" not in shared
 
 
 def test_analytics_is_private_and_shows_aggregated_recipe_feedback(api_client, db_session, monkeypatch):
@@ -161,6 +186,21 @@ def test_recipe_generation_uses_saved_profile_exclusions(api_client):
 
     assert response.status_code == 422
     assert "исключение" in response.json()["detail"]
+
+
+def test_temporary_request_exclusion_does_not_change_saved_profile(api_client):
+    account = register(api_client)
+    headers = auth(account["access_token"])
+
+    response = api_client.post(
+        "/api/recipes/generate",
+        headers=headers,
+        json={"mode": "preferences", "description": "любой ужин", "exclusions": ["рис"]},
+    )
+    profile = api_client.get("/api/profile", headers=headers)
+
+    assert response.status_code == 422
+    assert profile.json()["exclusions"] == []
 
 
 @pytest.mark.parametrize(
@@ -398,6 +438,7 @@ def test_future_generation_uses_rating_signals_but_not_private_review_text(api_c
         def request_json(self, _system_instruction, input_json):
             captured.update(json.loads(input_json))
             return json.dumps({
+                "status": "recipe",
                 "title": "Рис с томатом",
                 "preparation_time_minutes": 15,
                 "ingredients": [
@@ -441,6 +482,7 @@ def test_signed_in_user_can_generate_and_revisit_wishes_mode(api_client, monkeyp
     class WishesAdapter:
         def request_json(self, _system_instruction, _input_json):
             return json.dumps({
+                "status": "recipe",
                 "title": "Рис с томатами",
                 "preparation_time_minutes": 20,
                 "ingredients": [
@@ -509,6 +551,7 @@ def test_recipe_refinement_stores_parent_and_preserves_account_isolation(api_cli
     class RefinementAdapter:
         def request_json(self, _system_instruction, _input_json):
             return json.dumps({
+                "status": "recipe",
                 "title": "Рис с томатами по-новому",
                 "preparation_time_minutes": 20,
                 "ingredients": [
@@ -540,6 +583,54 @@ def test_recipe_refinement_stores_parent_and_preserves_account_isolation(api_cli
     assert refined.json()["parent_recipe_id"] == source["id"]
     assert refined.json()["equipment"] == ["Плита"]
     assert forbidden.status_code == 404
+
+
+def test_refinement_can_replace_a_single_difficulty_with_a_range(api_client, monkeypatch):
+    import json
+
+    from app import main
+    from app.generator import StructuredRecipeGenerator
+
+    requests = []
+
+    class CapturingAdapter:
+        def request_json(self, _system_instruction, input_json):
+            requests.append(json.loads(input_json))
+            return json.dumps({
+                "status": "recipe",
+                "title": "Рис с томатами",
+                "preparation_time_minutes": 20,
+                "ingredients": [
+                    {"name": "рис", "quantity": "100 г"},
+                    {"name": "томат", "quantity": "1 шт."},
+                ],
+                "steps": [{"instruction": "Приготовьте рис с томатами.", "duration_minutes": 20}],
+            }, ensure_ascii=False)
+
+    monkeypatch.setattr(main, "generator", StructuredRecipeGenerator(CapturingAdapter()))
+    account = register(api_client)
+    headers = auth(account["access_token"])
+    source = api_client.post(
+        "/api/recipes/generate",
+        headers=headers,
+        json={"mode": "from_products", "products": ["рис", "томат"], "difficulty": 2},
+    ).json()
+
+    refined = api_client.post(
+        f"/api/recipes/{source['id']}/refine",
+        headers=headers,
+        json={
+            "scope": "adjust",
+            "instruction": "Оставь рецепт без изменений",
+            "difficulty": None,
+            "request_context": "Сложность приготовления: от легко до сложно.",
+        },
+    )
+
+    assert refined.status_code == 200
+    assert refined.json()["difficulty"] is None
+    assert "Желаемая сложность готовки" not in requests[-1]["description"]
+    assert "от легко до сложно" in requests[-1]["description"]
 
 
 def test_user_can_share_recipe_by_revocable_public_link(api_client):

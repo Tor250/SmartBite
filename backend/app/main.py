@@ -12,7 +12,8 @@ from datetime import timedelta
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from .auth_service import login_user, register_user, resolve_session, revoke_session
+from .auth_service import resolve_session
+from .account_api import router as account_router
 from .application.recipes import (
     GenerateRecipeCommand,
     RecipeRequestError,
@@ -20,7 +21,13 @@ from .application.recipes import (
     generate_recipe as generate_recipe_use_case,
 )
 from .database import get_db
-from .generator import DemoRecipeGenerator, RecipeGenerationError, RecipeStep, configured_recipe_generator
+from .generator import (
+    DemoRecipeGenerator,
+    RecipeGenerationError,
+    RecipeRefusedError,
+    RecipeStep,
+    configured_recipe_generator,
+)
 from .generation_runner import GenerationBusy, GenerationRunner, GenerationTimedOut
 from .models import Profile, Recipe, RecipeRating, UsageEvent, User, utc_now
 from .observability import RequestLoggingMiddleware, configure_logging
@@ -29,9 +36,13 @@ from .safety import check_ingredients
 
 configure_logging()
 app = FastAPI(title="SmartBite API", version="1.0.0")
+app.include_router(account_router)
 cors_origins = [
     value.strip()
-    for value in getenv("SMARTBITE_CORS_ORIGINS", "http://localhost:3000").split(",")
+    for value in getenv(
+        "SMARTBITE_CORS_ORIGINS",
+        "http://localhost:3000,http://localhost:3001",
+    ).split(",")
     if value.strip()
 ]
 app.add_middleware(
@@ -52,18 +63,6 @@ USER_WARNING = (
     "Она не выявляет скрытые компоненты и следы перекрёстного загрязнения "
     "и не является медицинской гарантией."
 )
-
-
-class Credentials(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-    password: str = Field(min_length=1, max_length=128)
-
-
-class AuthResponse(BaseModel):
-    access_token: str
-    token_type: Literal["bearer"] = "bearer"
-    user_id: int
-    email: str
 
 
 class ProfileUpdate(BaseModel):
@@ -97,6 +96,14 @@ class MvpGenerateRequest(BaseModel):
     difficulty: int | None = Field(default=None, ge=1, le=5)
     equipment: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(default_factory=list, max_length=12)
     request_context: str | None = Field(default=None, max_length=1000)
+
+
+class PresentationMvpRequest(BaseModel):
+    """Узкий HTTP-контракт демонстрационного сценария MVP."""
+
+    model_config = ConfigDict(extra="forbid")
+    products: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(min_length=1, max_length=40)
+    exclusions: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default_factory=list, max_length=30)
 
 
 class IngredientResponse(BaseModel):
@@ -185,6 +192,8 @@ class RecipeResponse(BaseModel):
     equipment: list[str] = Field(default_factory=list)
     request_context: str | None = None
     parent_recipe_id: int | None = None
+    input_products: list[str] = Field(default_factory=list)
+    description: str | None = None
 
 
 def recipe_response(recipe: Recipe, rating: RecipeRating | None = None) -> RecipeResponse:
@@ -209,6 +218,8 @@ def recipe_response(recipe: Recipe, rating: RecipeRating | None = None) -> Recip
         equipment=recipe.equipment,
         request_context=recipe.request_context,
         parent_recipe_id=recipe.parent_recipe_id,
+        input_products=recipe.input_products,
+        description=recipe.description,
     )
 
 
@@ -229,15 +240,9 @@ async def current_user(
     user = resolve_session(db, credentials.credentials)
     if user is None:
         raise HTTPException(status_code=401, detail="Сессия завершилась. Войдите снова.")
+    if user.email_verified_at is None:
+        raise HTTPException(status_code=403, detail={"code": "EMAIL_NOT_VERIFIED", "message": "Подтвердите адрес электронной почты."})
     return user
-
-
-def _auth_response(result) -> AuthResponse:
-    return AuthResponse(
-        access_token=result.access_token,
-        user_id=result.user.id,
-        email=result.user.email,
-    )
 
 
 def _feedback_preferences(db: Session, user_id: int) -> list[str]:
@@ -369,6 +374,15 @@ async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request
                 "request_id": http_request.state.request_id,
             },
         )
+    except RecipeRefusedError as error:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "code": "RECIPE_REJECTED",
+                "message": str(error),
+                "request_id": http_request.state.request_id,
+            },
+        )
     except RecipeGenerationError:
         return JSONResponse(
             status_code=503,
@@ -394,30 +408,16 @@ async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request
     return JSONResponse(content=response.model_dump(mode="json"))
 
 
-@app.post("/api/auth/register", response_model=AuthResponse, status_code=201)
-async def register(credentials: Credentials, db: Session = Depends(get_db)) -> AuthResponse:
-    try:
-        return _auth_response(register_user(db, credentials.email, credentials.password))
-    except ValueError as error:
-        status = 409 if "уже существует" in str(error) else 422
-        raise HTTPException(status_code=status, detail=str(error)) from error
-
-
-@app.post("/api/auth/login", response_model=AuthResponse)
-async def login(credentials: Credentials, db: Session = Depends(get_db)) -> AuthResponse:
-    try:
-        return _auth_response(login_user(db, credentials.email, credentials.password))
-    except ValueError as error:
-        raise HTTPException(status_code=401, detail=str(error)) from error
-
-
-@app.post("/api/auth/logout", status_code=204)
-async def logout(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
-    db: Session = Depends(get_db),
-) -> None:
-    if credentials is not None:
-        revoke_session(db, credentials.credentials)
+@app.post("/api/v1/mvp/recipes/generate", response_model=MvpRecipeResponse)
+async def generate_presentation_mvp_recipe(
+    request: PresentationMvpRequest,
+    http_request: Request,
+) -> JSONResponse:
+    """Обособленный сценарий показа: подбор рецепта только из введённых продуктов."""
+    return await generate_mvp_recipe(
+        MvpGenerateRequest(products=request.products, exclusions=request.exclusions),
+        http_request,
+    )
 
 
 @app.get("/api/profile", response_model=ProfileResponse)
@@ -480,6 +480,8 @@ async def generate_recipe(
     except RecipeSafetyCheckError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     except RecipeRequestError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except RecipeRefusedError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     except RecipeGenerationError as error:
         raise HTTPException(status_code=503, detail="Не удалось получить рецепт. Попробуйте ещё раз.") from error
@@ -572,7 +574,11 @@ async def refine_recipe(
                 description=description,
                 preferences=(profile.preferences if profile else []) + _feedback_preferences(db, user.id),
                 exclusions=profile.exclusions if profile else [],
-                difficulty=request.difficulty or source.requested_difficulty,
+                difficulty=(
+                    request.difficulty
+                    if "difficulty" in request.model_fields_set
+                    else source.requested_difficulty
+                ),
                 equipment=request.equipment or source.equipment,
                 request_context=request.request_context or source.request_context,
             ),
@@ -581,6 +587,8 @@ async def refine_recipe(
     except RecipeSafetyCheckError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     except RecipeRequestError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except RecipeRefusedError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     except RecipeGenerationError as error:
         raise HTTPException(status_code=503, detail="Не удалось изменить рецепт. Попробуйте ещё раз.") from error

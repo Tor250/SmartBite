@@ -2,6 +2,8 @@
 
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { DEFAULT_DESIGN } from "../../design-presets";
+import { api, ApiError } from "../../api";
 
 type SharedRecipe = {
   title: string;
@@ -12,27 +14,44 @@ type SharedRecipe = {
   warning: string;
 };
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-
 export default function SharedRecipePage() {
   const params = useParams<{ token: string }>();
   const [recipe, setRecipe] = useState<SharedRecipe | null>(null);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [theme, setTheme] = useState<"day" | "night">("day");
+
+  useEffect(() => {
+    if (window.localStorage.getItem("smartbite-theme") === "night") {
+      setTheme("night");
+      document.body.dataset.theme = "night";
+    }
+  }, []);
+
+  function toggleTheme() {
+    const nextTheme = theme === "day" ? "night" : "day";
+    setTheme(nextTheme);
+    window.localStorage.setItem("smartbite-theme", nextTheme);
+    document.body.dataset.theme = nextTheme;
+  }
 
   useEffect(() => {
     let active = true;
-    fetch(`${API_URL}/api/shared/recipes/${encodeURIComponent(params.token)}`)
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Эта ссылка больше не работает или рецепт недоступен.");
-        return response.json() as Promise<SharedRecipe>;
-      })
+    const controller = new AbortController();
+    setRecipe(null);
+    setError("");
+    api<SharedRecipe>(`/api/shared/recipes/${encodeURIComponent(params.token)}`, { signal: controller.signal })
       .then((value) => { if (active) setRecipe(value); })
-      .catch((caught: unknown) => { if (active) setError(caught instanceof Error ? caught.message : "Не удалось открыть рецепт."); });
-    return () => { active = false; };
-  }, [params.token]);
+      .catch((caught: unknown) => {
+        if (active) setError(caught instanceof ApiError && caught.status === 404
+          ? "Эта ссылка больше не работает или рецепт удалён."
+          : caught instanceof Error ? caught.message : "Не удалось открыть рецепт.");
+      });
+    return () => { active = false; controller.abort(); };
+  }, [params.token, attempt]);
 
-  return <main className="shared-page">
-    <header className="shared-header"><a className="brand" href="/"><span className="brand-symbol">sb</span><span>smartbite</span></a><span>ИДЕЯ ДЛЯ ВАШЕГО СТОЛА</span></header>
+  return <main className="shared-page" data-theme={theme} data-design={DEFAULT_DESIGN}>
+    <header className="shared-header"><a className="brand" href="/"><span className="brand-symbol">sb</span><span>smartbite</span></a><span>ИДЕЯ ДЛЯ ВАШЕГО СТОЛА</span><button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={theme === "day" ? "Включить ночную расцветку" : "Включить дневную расцветку"} title={theme === "day" ? "Ночная расцветка" : "Дневная расцветка"}>{theme === "day" ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></svg>}</button></header>
     {recipe ? <article className="shared-recipe">
       <p className="section-overline">РЕЦЕПТ, КОТОРЫМ ПОДЕЛИЛИСЬ</p>
       <h1>{recipe.title}</h1>
@@ -40,7 +59,7 @@ export default function SharedRecipePage() {
       <div className="shared-columns"><section className="recipe-section"><h2><span>01</span> Ингредиенты</h2><ul>{recipe.ingredients.map((item, index) => <li key={`${item.name}-${index}`}><span>{item.name}</span>{item.quantity && <small>{item.quantity}</small>}</li>)}</ul>{recipe.missing_products.length > 0 && <p className="shared-missing">Можно докупить: {recipe.missing_products.join(", ")}</p>}</section>
         <section className="recipe-section"><h2><span>02</span> Приготовление</h2><ol>{recipe.steps.map((step, index) => <li key={`${index}-${step.instruction}`}><i>{String(index + 1).padStart(2, "0")}</i><div>{step.instruction}{step.duration_minutes && <small>{step.duration_minutes} мин</small>}</div></li>)}</ol></section></div>
       <p className="recipe-warning">{recipe.warning}</p><a className="button button-dark shared-cta" href="/">Собрать свой рецепт <span>↗</span></a>
-    </article> : <section className="shared-empty"><span className="empty-center">✳</span><p className="section-overline">SMARTBITE</p><h1>{error ? "Рецепт недоступен" : "Открываем рецепт…"}</h1><p>{error || "Загружаем то, чем с вами поделились."}</p><a href="/">На главную</a></section>}
+    </article> : <section className="shared-empty"><span className="empty-center">✳</span><p className="section-overline">SMARTBITE</p><h1>{error ? "Рецепт недоступен" : "Открываем рецепт…"}</h1><p role={error ? "alert" : "status"}>{error || "Загружаем то, чем с вами поделились."}</p>{error && <p><button className="button button-outline" type="button" onClick={() => setAttempt((value) => value + 1)}>Попробовать ещё раз</button></p>}<a href="/">На главную</a></section>}
     <footer className="shared-footer">SmartBite — идеи для кухни, которая у вас есть.</footer>
   </main>;
 }

@@ -1,7 +1,7 @@
-"""Deterministic, conservative checks for the first SmartBite slice.
+"""Проверка названий ингредиентов по ограниченному словарю.
 
-This small lexicon is a technical seed, not a complete allergen database or
-medical source. Extend it only with reviewed aliases and keep the user warning.
+Словарь не является полной базой аллергенов или медицинским источником.
+Новые варианты названий добавляются после проверки.
 """
 from dataclasses import dataclass
 import re
@@ -53,10 +53,10 @@ def canonical_name(value: str) -> str | None:
 
 
 def mentioned_known_ingredients(text: str) -> set[str]:
-    """Find lexicon ingredients explicitly named in free text.
+    """Находит явные упоминания известных ингредиентов в свободном тексте.
 
-    This detects omissions from a recipe's structured ingredient list; it does
-    not infer unlisted inflections, hidden ingredients or names outside the lexicon.
+    Помогает обнаружить пропуски в структурированном списке ингредиентов.
+    Не определяет неизвестные словоформы, скрытые компоненты и названия вне словаря.
     """
     normalized_text = normalize_ingredient_name(text)
     found: set[str] = set()
@@ -73,7 +73,7 @@ def mentioned_known_ingredients(text: str) -> set[str]:
 
 
 def contains_excluded_name(text: str, exclusions: list[str]) -> bool:
-    """Catch an explicitly named exclusion in free-text preparation steps."""
+    """Находит явно названное исключение в тексте шагов приготовления."""
     normalized_text = normalize_ingredient_name(text)
     for exclusion in exclusions:
         canonical = canonical_name(exclusion)
@@ -95,11 +95,10 @@ class CheckResult:
 
 
 def check_ingredients(ingredients: list[str], exclusions: list[str]) -> CheckResult:
-    """Return allowed only when every relevant name can be checked.
+    """Разрешает показ, если все значимые названия удалось проверить.
 
-    Unknown recipe names fail closed when the user has active exclusions.
-    Unknown exclusion names are compared literally; the lexicon cannot infer
-    related ingredients or medical cross-reactivity.
+    Неизвестные исключения отклоняются. При активных исключениях неизвестный
+    ингредиент рецепта также блокирует показ. Медицинская совместимость не определяется.
     """
     if not ingredients:
         return CheckResult(False, "В рецепте нет списка ингредиентов.")

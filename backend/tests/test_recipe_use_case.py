@@ -113,6 +113,25 @@ def test_use_case_rejects_known_product_mentioned_only_in_preparation_steps():
         generate_recipe(command(), GeneratorWithUnlistedStepIngredient())
 
 
+def test_use_case_allows_water_as_cooking_medium_without_listing_it_as_a_product():
+    class GeneratorThatBoilsPotatoes:
+        def generate(self, mode, products, preferences, description):
+            return RecipeDraft(
+                "Варёный картофель",
+                [RecipeIngredient("картофель", "2 шт.")],
+                25,
+                [RecipeStep("Положите картофель в воду и варите до мягкости.")],
+                [],
+            )
+
+    recipe = generate_recipe(
+        command(products=["картофель"], preferences=[]),
+        GeneratorThatBoilsPotatoes(),
+    )
+
+    assert recipe.ingredients == [RecipeIngredient("картофель", "2 шт.")]
+
+
 def test_use_case_rejects_non_quantity_text_in_quantity_field():
     class GeneratorWithHiddenIngredient:
         def generate(self, mode, products, preferences, description):

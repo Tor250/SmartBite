@@ -1,6 +1,6 @@
 # Модель данных SmartBite
 
-Демонстрационный сценарий `/mvp` работает без входа и базы данных: результат генерации не сохраняется. В основном интерфейсе и API есть регистрация и вход по электронной почте и паролю, история и книга рецептов; подтверждение адреса электронной почты пока не реализовано. Локально по умолчанию используется SQLite, а Docker и CI запускают приложение с PostgreSQL.
+Демонстрационный сценарий `/mvp` работает без входа и базы данных: результат генерации не сохраняется. В основном интерфейсе и API есть регистрация и вход по электронной почте и паролю, история и книга рецептов; адрес подтверждается одноразовым кодом перед выдачей сессии. Локально по умолчанию используется SQLite, а Docker и CI запускают приложение с PostgreSQL.
 
 Ниже отдельно описаны схема сохранённых данных, уже представленная в коде, и целевая связь, которая позволит нескольким пользователям добавлять один общий рецепт в свои книги.
 
@@ -13,6 +13,7 @@ erDiagram
     USERS ||--|| PROFILES : has
     PROFILES ||--o{ PROFILE_SETTINGS : contains
     USERS ||--o{ LOGIN_SESSIONS : opens
+    USERS ||--o{ EMAIL_CODES : confirms
     USERS ||--o{ RECIPES : owns
     RECIPES ||--o{ RECIPE_INPUT_PRODUCTS : starts_with
     RECIPES ||--o{ RECIPE_INGREDIENTS : contains
@@ -28,6 +29,19 @@ erDiagram
         string password_salt
         string password_hash
         datetime created_at
+        datetime email_verified_at
+    }
+    EMAIL_CODES {
+        string email PK,FK
+        string purpose PK
+        string digest
+        string issue_id
+        int revision
+        datetime created_at
+        datetime expires_at
+        string delivery_status
+        int failed_attempts
+        datetime consumed_at
     }
     PROFILES {
         int id PK
@@ -98,7 +112,8 @@ erDiagram
 
 | Таблица | Назначение и ключи |
 | --- | --- |
-| `users` | Учётная запись. `id` — первичный ключ, `email` уникален. |
+| `users` | Учётная запись. `id` — первичный ключ, `email` уникален; `email_verified_at` хранит время подтверждения адреса. |
+| `email_codes` | Один актуальный выпуск на адрес и цель. Составной ключ `(email, purpose)`, внешний ключ на `users.email`. Хранятся HMAC-хеш, идентификатор выпуска, версия, срок, число попыток и статус. Записи удаляются вместе с аккаунтом. |
 | `profiles` | Один профиль на пользователя. `user_id` — внешний ключ и уникальный столбец. |
 | `profile_settings` | По одному значению предпочтения или исключения в строке. Первичный ключ: `(profile_id, kind, position)`; `kind` ограничен значениями `preference` и `exclusion`. Позиция сохраняет исходный порядок. |
 | `login_sessions` | Сессии пользователя. Хранится хеш токена; `token_hash` уникален. |

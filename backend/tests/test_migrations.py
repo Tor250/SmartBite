@@ -127,3 +127,28 @@ def test_normalization_downgrade_rebuilds_json_lists(tmp_path, monkeypatch):
         assert json.loads(recipe.steps) == [{"instruction": "Взбить яйца.", "duration_minutes": 2}]
         assert json.loads(recipe.input_products) == []
     engine.dispose()
+
+
+def test_email_migration_preserves_accounts_and_does_not_mark_them_verified(tmp_path, monkeypatch):
+    database_url = f"sqlite:///{tmp_path / 'email-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    config = _alembic_config(database_url)
+    command.upgrade(config, "23a4d91fb270")
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO users (id,email,password_salt,password_hash,created_at) VALUES (1,'legacy@example.test','salt','hash','2026-10-12 12:00:00')"))
+    engine.dispose()
+
+    command.upgrade(config, "head")
+    engine = create_engine(database_url)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT email,email_verified_at FROM users")).one() == ("legacy@example.test", None)
+        assert "email_codes" in inspect(connection).get_table_names()
+    engine.dispose()
+
+    command.downgrade(config, "23a4d91fb270")
+    engine = create_engine(database_url)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT email FROM users")).scalar() == "legacy@example.test"
+        assert "email_codes" not in inspect(connection).get_table_names()
+    engine.dispose()

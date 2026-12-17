@@ -8,6 +8,7 @@ import pytest
 from app.generator import (
     DemoRecipeGenerator,
     RecipeGenerationError,
+    RecipeRefusedError,
     StructuredRecipeGenerator,
     configured_recipe_generator,
 )
@@ -33,6 +34,7 @@ def test_preferences_demo_marks_itself_as_a_fixed_recipe_in_its_title():
 
 def valid_recipe_payload():
     return {
+        "status": "recipe",
         "title": "Рис с томатами",
         "preparation_time_minutes": 20,
         "ingredients": [
@@ -74,6 +76,14 @@ def test_structured_generator_parses_ingredients_overall_and_step_times_and_trac
     system_instruction, input_json = client.calls[0]
     assert "duration_minutes" in system_instruction
     assert "preparation_time_minutes" in system_instruction
+    assert "Когда для шага нужна посуда или прибор, назови их" in system_instruction
+    assert "температуру указывай, когда она уместна" in system_instruction
+    assert "status=rejected" in system_instruction
+    assert "пустые массивы ingredients, steps и missing_products" in system_instruction
+    assert "Воду можно использовать только как среду для варки или промывания" in system_instruction
+    assert "Не считай соль, масло, перец и специи имеющимися по умолчанию" in system_instruction
+    assert "Каждый продукт из названия и шагов должен быть в ingredients" in system_instruction
+    assert "Если шаг включает нагрев" in system_instruction
     assert json.loads(input_json) == {
         "products": ["рис", "томат"],
         "preferences": ["без жарки"],
@@ -96,6 +106,8 @@ def test_structured_generator_parses_ingredients_overall_and_step_times_and_trac
 @pytest.mark.parametrize(
     "mutate",
     [
+        lambda data: data.pop("status"),
+        lambda data: data.update(status="unknown"),
         lambda data: data.update(title=""),
         lambda data: data.update(ingredients=[]),
         lambda data: data.update(steps=[]),
@@ -129,6 +141,25 @@ def test_structured_generator_maps_adapter_failure_to_safe_error():
     with pytest.raises(RecipeGenerationError, match="недоступен") as error:
         generator.generate("from_products", ["рис"], [], None)
     assert "secret endpoint" not in str(error.value)
+
+
+def test_structured_generator_maps_explicit_model_refusal_to_request_error(caplog):
+    caplog.set_level(logging.INFO, logger="smartbite.generator")
+    refusal = {
+        "status": "rejected",
+        "title": "",
+        "preparation_time_minutes": None,
+        "ingredients": [],
+        "steps": [],
+        "missing_products": [],
+    }
+    client = FakeRecipeJsonClient(json.dumps(refusal, ensure_ascii=False))
+    generator = StructuredRecipeGenerator(client)
+
+    with pytest.raises(RecipeRefusedError, match="съедобные продукты"):
+        generator.generate("from_products", ["кирпич", "мел"], [], None)
+
+    assert '"result":"rejected"' in caplog.text
 
 
 def test_structured_generator_requires_request_data_for_selected_mode():

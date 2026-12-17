@@ -8,6 +8,7 @@ from app.application import recipes as recipe_application
 from app.generator import (
     DemoRecipeGenerator,
     RecipeGenerationError,
+    RecipeRefusedError,
     StructuredRecipeGenerator,
 )
 from app.generation_runner import GenerationBusy, GenerationTimedOut
@@ -19,7 +20,13 @@ def test_registration_profile_and_recipe_generation_flow(api_client):
         json={"email": "flow@example.org", "password": "strong-pass-123"},
     )
     assert registration.status_code == 201
-    token = registration.json()["access_token"]
+    assert "access_token" not in registration.json()
+    confirmation = api_client.post(
+        "/api/auth/email/verify",
+        json={"email": "flow@example.org", "code": api_client.mailbox.messages[-1][2], "password": "strong-pass-123"},
+    )
+    assert confirmation.status_code == 200
+    token = confirmation.json()["access_token"]
     headers = {"Authorization": "Bearer " + token}
 
     saved = api_client.put(
@@ -59,6 +66,31 @@ def test_mvp_recipe_generation_works_without_account_and_returns_request_id(api_
     assert all("quantity" in item for item in response.json()["ingredients"])
 
 
+def test_presentation_mvp_endpoint_exposes_only_the_single_core_scenario(api_client):
+    response = api_client.post(
+        "/api/v1/mvp/recipes/generate",
+        json={"products": ["рис", "томат"]},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["mode"] == "from_products"
+    assert response.json()["generator"] == "demo"
+    assert response.json()["missing_products"] == []
+
+    rejected = api_client.post(
+        "/api/v1/mvp/recipes/generate",
+        json={"products": ["рис"], "difficulty": 3},
+    )
+    assert rejected.status_code == 422
+
+    blocked = api_client.post(
+        "/api/v1/mvp/recipes/generate",
+        json={"products": ["рис", "томат"], "exclusions": ["рис"]},
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["code"] == "RECIPE_REJECTED"
+
+
 def test_anonymous_preferences_generation_marks_products_to_buy(api_client):
     response = api_client.post(
         "/api/v1/recipes/generate",
@@ -76,14 +108,14 @@ def test_anonymous_generation_returns_requested_cooking_context(api_client):
             "products": ["рис", "томат"],
             "difficulty": 4,
             "equipment": ["Микроволновка"],
-            "request_context": "Готовлю в общежитии, духовки нет.",
+            "request_context": "Рис не должен развариться, готовлю на двоих.",
         },
     )
 
     assert response.status_code == 200
     assert response.json()["difficulty"] == 4
     assert response.json()["equipment"] == ["Микроволновка"]
-    assert response.json()["request_context"] == "Готовлю в общежитии, духовки нет."
+    assert response.json()["request_context"] == "Рис не должен развариться, готовлю на двоих."
 
 
 def test_browser_preflight_allows_request_correlation_header(api_client):
@@ -99,6 +131,21 @@ def test_browser_preflight_allows_request_correlation_header(api_client):
 
     assert response.status_code == 200
     assert "x-request-id" in response.headers["access-control-allow-headers"].lower()
+
+
+def test_browser_preflight_allows_local_presentation_port(api_client):
+    response = api_client.request(
+        "OPTIONS",
+        "/api/v1/mvp/recipes/generate",
+        headers={
+            "Origin": "http://localhost:3001",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3001"
 
 
 def test_mvp_generation_blocks_an_excluded_ingredient_before_showing_recipe(api_client):
@@ -155,6 +202,22 @@ def test_mvp_generation_returns_safe_unavailable_error_without_candidate(api_cli
     monkeypatch.setattr(main, "generator", DemoRecipeGenerator())
 
 
+def test_mvp_generation_returns_model_refusal_as_request_error(api_client, monkeypatch):
+    class RefusingGenerator:
+        def generate(self, mode, products, preferences, description):
+            raise RecipeRefusedError()
+
+    monkeypatch.setattr(main, "generator", RefusingGenerator())
+    response = api_client.post(
+        "/api/v1/recipes/generate",
+        json={"products": ["кирпич", "мел"], "exclusions": []},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "RECIPE_REJECTED"
+    assert "съедобные продукты" in response.json()["message"]
+
+
 @pytest.mark.parametrize(
     ("failure", "expected_code"),
     [
@@ -188,6 +251,7 @@ def test_mvp_api_parses_provider_json_and_correlates_generation(api_client, monk
             captured["input"] = json.loads(input_json)
             return json.dumps(
                 {
+                    "status": "recipe",
                     "title": "Рис с томатами",
                     "preparation_time_minutes": 20,
                     "ingredients": [
@@ -251,6 +315,7 @@ def test_provider_candidate_is_blocked_when_safety_checks_fail(
         def request_json(self, _system_instruction, _input_json):
             return json.dumps(
                 {
+                    "status": "recipe",
                     "title": "Кандидат, который нельзя показывать",
                     "preparation_time_minutes": 10,
                     "ingredients": ingredients,
@@ -276,6 +341,7 @@ def test_provider_recipe_is_blocked_when_step_adds_an_unlisted_known_ingredient(
         def request_json(self, _system_instruction, _input_json):
             return json.dumps(
                 {
+                    "status": "recipe",
                     "title": "Рис с томатами",
                     "preparation_time_minutes": 15,
                     "ingredients": [

@@ -1,27 +1,12 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { CSSProperties, FormEvent, useEffect, useMemo, useState } from "react";
+import { DEFAULT_DESIGN } from "./design-presets";
+import { api, ApiError } from "./api";
+import AccountAccess from "./AccountAccess";
+import RecipeLibrary from "./RecipeLibrary";
+import { HistoryItem, Recipe, updateHistory } from "./recipe-library";
 
-type Ingredient = { name: string; quantity: string | null };
-type RecipeStep = { instruction: string; duration_minutes: number | null };
-type Recipe = {
-  id?: number;
-  mode: "from_products" | "preferences";
-  title: string;
-  ingredients: Ingredient[];
-  preparation_time_minutes: number | null;
-  steps: RecipeStep[];
-  missing_products: string[];
-  warning: string;
-  generator: "demo" | "ai";
-  is_saved?: boolean;
-  difficulty?: number | null;
-  equipment?: string[];
-  suitable?: boolean | null;
-  liked?: boolean | null;
-  review?: string | null;
-};
-type HistoryItem = Recipe & { id: number; is_saved: boolean; request_context?: string | null };
 type Mode = Recipe["mode"];
 type Refinement = "clarify" | "adjust" | "replace";
 type Analytics = {
@@ -33,10 +18,11 @@ type Analytics = {
   suitable_total: number;
   popular_recipes: { title: string; ratings: number; likes: number; suitable: number }[];
 };
+type ColorTheme = "day" | "night";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const EQUIPMENT = ["Плита", "Микроволновка", "Чайник", "Мультиварка", "Блендер", "Духовка"];
-const DIFFICULTY = ["Сложно", "Скорее сложно", "Средне", "Скорее легко", "Легко"];
+const MORE_EQUIPMENT = ["Аэрогриль", "Вафельница", "Рисоварка", "Сэндвичница", "Йогуртница", "Пароварка", "Тостер", "Мясорубка"];
+const DIFFICULTY = ["Легко", "Скорее легко", "Средне", "Скорее сложно", "Сложно"];
 
 function splitItems(value: string): string[] {
   if (/[\n,;]/.test(value)) {
@@ -47,47 +33,40 @@ function splitItems(value: string): string[] {
     .filter(Boolean);
 }
 
-async function api<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      "X-Request-ID": crypto.randomUUID(),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...init.headers,
-    },
-  });
-  if (!response.ok) {
-    let message = "Не удалось связаться с сервисом. Проверьте соединение и повторите попытку.";
-    try {
-      const payload = await response.json();
-      if (typeof payload.message === "string") message = payload.message;
-      else if (typeof payload.detail === "string") message = payload.detail;
-    } catch { /* Ответ сервера может быть пустым. */ }
-    throw new Error(message);
-  }
-  if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+function toApiDifficulty(value: number): number {
+  return 6 - value;
+}
+
+function splitPreferences(value: string): string[] {
+  return value.split(/[\n,;]/).map((item) => item.trim()).filter(Boolean);
 }
 
 export default function Home() {
   const [mode, setMode] = useState<Mode>("from_products");
   const [products, setProducts] = useState("");
   const [preferences, setPreferences] = useState("");
-  const [exclusions, setExclusions] = useState("");
+  const [profileExclusions, setProfileExclusions] = useState("");
+  const [requestExclusions, setRequestExclusions] = useState("");
+  const [profileSetup, setProfileSetup] = useState(false);
   const [description, setDescription] = useState("");
   const [context, setContext] = useState("");
-  const [difficulty, setDifficulty] = useState(3);
+  const [difficultyMin, setDifficultyMin] = useState(1);
+  const [difficultyMax, setDifficultyMax] = useState(5);
+  const [view, setView] = useState<"form" | "recipe" | "library">("form");
   const [equipment, setEquipment] = useState<string[]>([]);
+  const [moreEquipmentOpen, setMoreEquipmentOpen] = useState(false);
   const [recipe, setRecipe] = useState<Recipe | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [accountRefresh, setAccountRefresh] = useState(0);
+  const [recipeAction, setRecipeAction] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [token, setToken] = useState("");
   const [email, setEmail] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [password, setPassword] = useState("");
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [review, setReview] = useState("");
   const [liked, setLiked] = useState<boolean | null>(null);
   const [suitable, setSuitable] = useState<boolean | null>(null);
@@ -100,32 +79,74 @@ export default function Home() {
   const [canViewAnalytics, setCanViewAnalytics] = useState(false);
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  const [theme, setTheme] = useState<ColorTheme>("day");
 
-  const activeDifficulty = useMemo(() => DIFFICULTY[difficulty - 1], [difficulty]);
+  const activeDifficulty = useMemo(() => difficultyMin === 1 && difficultyMax === 5
+    ? "Любая"
+    : `${DIFFICULTY[difficultyMin - 1]} — ${DIFFICULTY[difficultyMax - 1]}`,
+  [difficultyMin, difficultyMax]);
 
   useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
+    const savedTheme = window.localStorage.getItem("smartbite-theme");
+    if (savedTheme === "night") {
+      setTheme("night");
+      document.body.dataset.theme = "night";
+    }
     const savedToken = window.sessionStorage.getItem("smartbite-token") ?? "";
     const savedEmail = window.sessionStorage.getItem("smartbite-email") ?? "";
     setToken(savedToken);
     setEmail(savedEmail);
   }, []);
 
+  function toggleTheme() {
+    const nextTheme = theme === "day" ? "night" : "day";
+    setTheme(nextTheme);
+    window.localStorage.setItem("smartbite-theme", nextTheme);
+    document.body.dataset.theme = nextTheme;
+  }
+
   useEffect(() => {
     if (!token) return;
+    let active = true;
+    const controller = new AbortController();
+    setHistoryLoading(true);
+    setHistoryError("");
     Promise.all([
-      api<{ preferences: string[]; exclusions: string[] }>("/api/profile", {}, token),
-      api<HistoryItem[]>("/api/recipes/history", {}, token),
+      api<{ preferences: string[]; exclusions: string[] }>("/api/profile", { signal: controller.signal }, token),
+      api<HistoryItem[]>("/api/recipes/history", { signal: controller.signal }, token),
     ])
       .then(([profile, items]) => {
+        if (!active) return;
         setPreferences(profile.preferences.join(", "));
-        setExclusions(profile.exclusions.join(", "));
+        setProfileExclusions(profile.exclusions.join(", "));
         setHistory(items);
+        if (!profile.exclusions.length && !window.localStorage.getItem(`smartbite-profile-setup:${email}`)) {
+          setProfileSetup(true);
+          setAccountOpen(true);
+        }
       })
-      .catch(() => setToken(""));
-    api<Analytics>("/api/admin/analytics", {}, token)
-      .then((result) => { setCanViewAnalytics(true); setAnalytics(result); })
-      .catch(() => setCanViewAnalytics(false));
-  }, [token]);
+      .catch((caught: unknown) => {
+        if (!active) return;
+        if (caught instanceof ApiError && (caught.status === 401 || caught.code === "EMAIL_NOT_VERIFIED")) {
+          clearAccount();
+          setNeedsVerification(caught.code === "EMAIL_NOT_VERIFIED");
+          setAccountOpen(true);
+        } else {
+          setHistoryError("Не удалось загрузить профиль и историю. Проверьте соединение и повторите загрузку.");
+        }
+      })
+      .finally(() => { if (active) setHistoryLoading(false); });
+    api<Analytics>("/api/admin/analytics", { signal: controller.signal }, token)
+      .then((result) => { if (active) { setCanViewAnalytics(true); setAnalytics(result); } })
+      .catch(() => { if (active) setCanViewAnalytics(false); });
+    return () => { active = false; controller.abort(); };
+  }, [token, accountRefresh]);
 
   async function refreshAnalytics() {
     if (!token) return;
@@ -138,33 +159,26 @@ export default function Home() {
   }
 
   function requestPayload(): Record<string, unknown> {
+    const rangeDescription = `Сложность приготовления: от ${DIFFICULTY[difficultyMin - 1].toLowerCase()} до ${DIFFICULTY[difficultyMax - 1].toLowerCase()}.`;
     return {
       mode,
       products: splitItems(products),
       description: description.trim() || null,
-      preferences: splitItems(preferences),
-      exclusions: splitItems(exclusions),
-      difficulty,
+      preferences: splitPreferences(preferences),
+      exclusions: mode === "preferences" ? splitPreferences(requestExclusions) : [],
+      difficulty: difficultyMin === difficultyMax ? toApiDifficulty(difficultyMin) : null,
       equipment,
-      request_context: context.trim() || null,
+      request_context: [context.trim(), rangeDescription].filter(Boolean).join(" "),
     };
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function generateRecipe(): Promise<void> {
     setError("");
     setNotice("");
-    setRecipe(null);
     setLoading(true);
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 35_000);
     try {
-      if (token) {
-        await api("/api/profile", {
-          method: "PUT",
-          body: JSON.stringify({ preferences: splitItems(preferences), exclusions: splitItems(exclusions) }),
-        }, token);
-      }
       const endpoint = token ? "/api/recipes/generate" : "/api/v1/recipes/generate";
       const result = await api<Recipe>(endpoint, {
         method: "POST",
@@ -172,11 +186,16 @@ export default function Home() {
         body: JSON.stringify(requestPayload()),
       }, token || undefined);
       setRecipe(result);
+      setView("recipe");
+      window.scrollTo({ top: 0, behavior: "smooth" });
       setReview("");
       setLiked(null);
       setSuitable(null);
       setRatingSaved(false);
-      if (token && result.id) setHistory((items) => [{ ...result, id: result.id!, is_saved: false }, ...items]);
+      setShareMessage("");
+      setShareLink("");
+      setInstruction("");
+      if (token && result.id) setHistory((items) => updateHistory(items, result as HistoryItem));
     } catch (caught) {
       setError(caught instanceof Error && caught.name === "AbortError"
         ? "Генератор не ответил вовремя. Все поля запроса сохранены; попробуйте ещё раз."
@@ -187,85 +206,155 @@ export default function Home() {
     }
   }
 
-  async function authenticate(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    await generateRecipe();
+  }
+
+  async function regenerateRecipe() {
+    await generateRecipe();
+  }
+
+  async function completeAuthentication(result: { access_token: string; email: string }) {
+    window.sessionStorage.setItem("smartbite-token", result.access_token);
+    window.sessionStorage.setItem("smartbite-email", result.email);
+    setNeedsVerification(false);
+    setToken(result.access_token);
+    setEmail(result.email);
+    setAccountOpen(false);
+    setNotice("Вы вошли. Рецепты теперь сохраняются в истории аккаунта.");
+  }
+
+  async function saveProfile() {
+    if (!token) return;
     setError("");
     setLoading(true);
     try {
-      const result = await api<{ access_token: string; email: string }>(`/api/auth/${authMode === "register" ? "register" : "login"}`, {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
-      window.sessionStorage.setItem("smartbite-token", result.access_token);
-      window.sessionStorage.setItem("smartbite-email", result.email);
-      setToken(result.access_token);
-      setEmail(result.email);
-      setPassword("");
+      const saved = await api<{ preferences: string[]; exclusions: string[] }>("/api/profile", {
+        method: "PUT",
+        body: JSON.stringify({ preferences: splitPreferences(preferences), exclusions: splitPreferences(profileExclusions) }),
+      }, token);
+      setPreferences(saved.preferences.join(", "));
+      setProfileExclusions(saved.exclusions.join(", "));
+      window.localStorage.setItem(`smartbite-profile-setup:${email}`, "done");
+      setProfileSetup(false);
       setAccountOpen(false);
-      setNotice("Вы вошли. История рецептов теперь сохраняется в аккаунте.");
+      setNotice("Профиль обновлён. Эти исключения будут учитываться при подборе рецептов.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Не удалось войти.");
+      setError(caught instanceof Error ? caught.message : "Не удалось сохранить профиль.");
     } finally {
       setLoading(false);
     }
   }
 
-  async function logout() {
-    try { await api<void>("/api/auth/logout", { method: "POST" }, token); } catch { /* Локальная сессия всё равно удаляется. */ }
+  function skipProfileSetup() {
+    window.localStorage.setItem(`smartbite-profile-setup:${email}`, "done");
+    setProfileSetup(false);
+    setAccountOpen(false);
+    setNotice("Профиль можно заполнить или изменить в любой момент.");
+  }
+
+  function clearAccount() {
     window.sessionStorage.removeItem("smartbite-token");
     window.sessionStorage.removeItem("smartbite-email");
     setToken("");
     setHistory([]);
+    setHistoryLoading(false);
+    setHistoryError("");
+    setRecipe(null);
+    setView("form");
+    setMode("from_products");
+    setEquipment([]);
+    setDifficultyMin(1);
+    setDifficultyMax(5);
+    setPreferences("");
+    setProfileExclusions("");
+    setRequestExclusions("");
+    setProducts("");
+    setDescription("");
+    setContext("");
+    setReview("");
+    setLiked(null);
+    setSuitable(null);
+    setRatingSaved(false);
+    setShareMessage("");
+    setShareLink("");
+    setInstruction("");
+    setAnalytics(null);
+    setAnalyticsOpen(false);
+    setCanViewAnalytics(false);
+    setProfileSetup(false);
+    setAccountOpen(false);
+    setError("");
+  }
+
+  async function logout() {
+    try { await api<void>("/api/auth/logout", { method: "POST" }, token); } catch { /* Локальная сессия всё равно удаляется. */ }
+    clearAccount();
     setNotice("Вы вышли из аккаунта.");
   }
 
   async function saveRating() {
     if (!recipe?.id || !token) return;
     setError("");
+    setRecipeAction(true);
     try {
-      await api(`/api/recipes/${recipe.id}/rating`, {
+      const updated = await api<HistoryItem>(`/api/recipes/${recipe.id}/rating`, {
         method: "PUT",
         body: JSON.stringify({ liked, suitable, review: review.trim() || null }),
       }, token);
+      setRecipe(updated);
+      setHistory((items) => updateHistory(items, updated));
       setRatingSaved(true);
       setNotice("Оценка сохранена.");
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось сохранить оценку."); }
+    finally { setRecipeAction(false); }
   }
 
   async function refineRecipe() {
     if (!recipe || !instruction.trim()) return;
     setError("");
     setLoading(true);
+    const rangeDescription = `Сложность приготовления: от ${DIFFICULTY[difficultyMin - 1].toLowerCase()} до ${DIFFICULTY[difficultyMax - 1].toLowerCase()}.`;
+    const requestContext = [context.trim(), rangeDescription].filter(Boolean).join(" ");
     try {
       const updated = recipe.id && token
         ? await api<Recipe>(`/api/recipes/${recipe.id}/refine`, {
           method: "POST",
-          body: JSON.stringify({ scope: refinement, instruction, difficulty, equipment, request_context: context || null }),
+          body: JSON.stringify({ scope: refinement, instruction, difficulty: difficultyMin === difficultyMax ? toApiDifficulty(difficultyMin) : null, equipment, request_context: requestContext }),
         }, token)
         : await api<Recipe>("/api/v1/recipes/generate", {
           method: "POST",
           body: JSON.stringify({
             mode: "preferences",
             products: splitItems(products),
-            preferences: splitItems(preferences),
-            exclusions: splitItems(exclusions),
+            preferences: splitPreferences(preferences),
+            exclusions: mode === "preferences" ? splitPreferences(requestExclusions) : [],
             description: `${refinement === "replace" ? "Предложи совершенно другой рецепт." : refinement === "clarify" ? "Подробно объясни указанный момент, сохранив рецепт." : "Сохрани рецепт и внеси только небольшие изменения."} ${instruction}`,
-            difficulty,
+            difficulty: difficultyMin === difficultyMax ? toApiDifficulty(difficultyMin) : null,
             equipment,
-            request_context: context || null,
+            request_context: requestContext,
           }),
         });
       setRecipe(updated);
+      window.scrollTo({ top: 0, behavior: "smooth" });
       setInstruction("");
       setRatingSaved(false);
-      if (updated.id && token) setHistory((items) => [updated as HistoryItem, ...items]);
+      setLiked(null);
+      setSuitable(null);
+      setReview("");
+      setShareMessage("");
+      setShareLink("");
+      if (updated.id && token) setHistory((items) => updateHistory(items, updated as HistoryItem));
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось обработать уточнение."); }
     finally { setLoading(false); }
   }
 
   async function shareRecipe() {
     if (!recipe?.id || !token) return;
+    setError("");
     setShareMessage("");
+    setRecipeAction(true);
     try {
       const result = await api<{ share_url: string }>(`/api/recipes/${recipe.id}/share`, { method: "POST" }, token);
       const shareToken = new URL(result.share_url).pathname.split("/").pop();
@@ -274,44 +363,84 @@ export default function Home() {
       setShareLink(publicUrl);
       try {
         await navigator.clipboard.writeText(publicUrl);
-        setShareMessage("Ссылка скопирована. Откройте её после размещения сервиса в интернете.");
+        setShareMessage("Ссылка скопирована. По ней можно открыть рецепт без входа.");
       } catch {
         setShareMessage("Ссылку можно скопировать вручную:");
       }
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось создать ссылку."); }
+    finally { setRecipeAction(false); }
   }
 
   async function saveRecipe() {
     if (!recipe?.id || !token) return;
     setError("");
+    setRecipeAction(true);
     try {
       const saved = await api<HistoryItem>(`/api/recipes/${recipe.id}/save`, { method: "PUT" }, token);
       setRecipe(saved);
-      setHistory((items) => items.map((item) => item.id === saved.id ? saved : item));
+      setHistory((items) => updateHistory(items, saved));
       setNotice("Рецепт добавлен в книгу.");
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось сохранить рецепт."); }
+    finally { setRecipeAction(false); }
+  }
+
+  async function deleteRecipe() {
+    if (!recipe?.id || !token || !window.confirm("Удалить рецепт из истории и книги? Его публичная ссылка тоже перестанет работать.")) return;
+    setRecipeAction(true);
+    setError("");
+    try {
+      await api<void>(`/api/recipes/${recipe.id}`, { method: "DELETE" }, token);
+      setHistory((items) => items.filter((item) => item.id !== recipe.id));
+      setRecipe(null);
+      setView("library");
+      setShareMessage("");
+      setShareLink("");
+      setNotice("Рецепт удалён из истории и книги.");
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось удалить рецепт."); }
+    finally { setRecipeAction(false); }
   }
 
   async function openHistory(item: HistoryItem) {
-    setRecipe(item);
-    setMode(item.mode);
-    setDifficulty(item.difficulty ?? 3);
-    setEquipment(item.equipment ?? []);
-    setContext(item.request_context ?? "");
-    setLiked(item.liked ?? null);
-    setSuitable(item.suitable ?? null);
-    setReview(item.review ?? "");
+    setError("");
+    setLoading(true);
+    let current: HistoryItem;
+    try {
+      current = await api<HistoryItem>(`/api/recipes/${item.id}`, {}, token);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Не удалось открыть рецепт.");
+      return;
+    } finally { setLoading(false); }
+    setRecipe(current);
+    setMode(current.mode);
+    setProducts((current.input_products ?? []).join(", "));
+    setDescription(current.description ?? "");
+    const savedDifficulty = current.difficulty == null ? null : 6 - current.difficulty;
+    setDifficultyMin(savedDifficulty ?? 1);
+    setDifficultyMax(savedDifficulty ?? 5);
+    setView("recipe");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    setEquipment(current.equipment ?? []);
+    setContext(current.request_context ?? "");
+    setLiked(current.liked ?? null);
+    setSuitable(current.suitable ?? null);
+    setReview(current.review ?? "");
     setRatingSaved(false);
+    setShareMessage("");
+    setShareLink("");
+    setInstruction("");
   }
 
-  return (
-    <main className="page-shell">
+    return (
+    <main className="page-shell" data-theme={theme} data-design={DEFAULT_DESIGN}>
       <header className="topbar">
         <a className="brand" href="#top" aria-label="SmartBite — главная"><span className="brand-symbol">sb</span><span>smartbite</span></a>
         <div className="top-actions">
-          <span className="top-caption">Кухня — ваша. Идеи — наши.</span>
+          {token && <button className="text-button library-link" type="button" disabled={loading || recipeAction} onClick={() => { setView("library"); setError(""); }}>Книга рецептов</button>}
+          <button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={theme === "day" ? "Включить ночную расцветку" : "Включить дневную расцветку"} title={theme === "day" ? "Ночная расцветка" : "Дневная расцветка"}>
+            {theme === "day" ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></svg>}
+          </button>
           {token && canViewAnalytics && <button className="text-button analytics-link" onClick={() => { setAnalyticsOpen(true); void refreshAnalytics(); }}>Аналитика</button>}
-          {token ? <button className="account-chip" onClick={() => setAccountOpen(true)}>{email}</button> : <button className="button button-outline" onClick={() => { setError(""); setAccountOpen(true); }}>Войти</button>}
+          {token ? <button className="account-chip" disabled={loading || recipeAction} onClick={() => setAccountOpen(true)}>{email}</button> : <button className="button button-outline" disabled={loading} onClick={() => { setError(""); setAccountOpen(true); }}>Войти</button>}
         </div>
       </header>
 
@@ -327,23 +456,12 @@ export default function Home() {
         <div className="analytics-popular"><h3>Чаще нравятся</h3>{analytics.popular_recipes.length ? analytics.popular_recipes.map((item) => <div key={item.title}><span>{item.title}</span><small>{item.likes} положительных оценок · {item.ratings} всего</small></div>) : <p>Пока нет оценок рецептов.</p>}</div>
       </section>}
 
-      <section className="hero" id="top">
-        <div className="hero-text">
-          <p className="kicker"><span className="kicker-dot" /> РЕЦЕПТЫ ПОД ВАШУ КУХНЮ</p>
-          <h1>Ужин начинается<br /><span>с того, что есть.</span></h1>
-          <p className="hero-subtitle">Скажите, чего хочется и чем располагаете. Учтём технику, сложность и ваши пожелания.</p>
-          <a className="hero-link" href="#recipe-form">Собрать рецепт <span aria-hidden="true">↓</span></a>
-        </div>
-        <div className="hero-visual" aria-hidden="true">
-          <div className="orb orb-one" /><div className="orb orb-two" />
-          <div className="food-card"><span className="food-spark">✳</span><span className="food-label">ИДЕЯ НА СЕГОДНЯ</span><span className="food-title">Необычное<br />из обычного</span><span className="food-line" /><span className="food-meta">по вашему вкусу&nbsp; · &nbsp;без суеты</span></div>
-          <span className="visual-note note-top">готовим по-своему</span><span className="visual-note note-bottom">каждый день — новый вкус</span>
-        </div>
-      </section>
-
-      <div className="content-grid" id="recipe-form">
+      {view === "library" && token ? <>
+        {error && <div className="error-box" role="alert">{error}</div>}
+        <RecipeLibrary items={history} loading={historyLoading || loading} error={historyError} onOpen={openHistory} onNew={() => { setView("form"); setError(""); }} onRetry={() => setAccountRefresh((value) => value + 1)} />
+      </> : <div className={`content-grid ${view === "recipe" ? "show-recipe" : "show-form"}`} id="top">
         <section className="form-panel">
-          <div className="section-heading"><div><p className="section-overline">ВАШ ЗАПРОС</p><h2>С чего начнём?</h2></div><span className="heading-index">01 / 02</span></div>
+          <div className="section-heading"><div><p className="section-overline">ВАШ ЗАПРОС</p><h2>С чего начнём?</h2></div></div>
           <div className="mode-switch" role="tablist" aria-label="Способ подбора рецепта">
             <button role="tab" aria-selected={mode === "from_products"} className={mode === "from_products" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("from_products")} type="button"><span className="tab-icon">▤</span><span><strong>Из того, что есть</strong><small>Подберём рецепт из продуктов дома</small></span></button>
             <button role="tab" aria-selected={mode === "preferences"} className={mode === "preferences" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("preferences")} type="button"><span className="tab-icon">✳</span><span><strong>По настроению</strong><small>Идея, даже если нужно докупить</small></span></button>
@@ -355,56 +473,62 @@ export default function Home() {
               <label className="field"><span>Что уже есть <em>необязательно</em></span><textarea value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Можно оставить пустым" rows={2} /><small>Разделяйте запятыми, строками или пробелами.</small></label>
             </>}
 
-            <label className="field"><span>Исключить продукты <em>если нужно</em></span><input value={exclusions} onChange={(event) => setExclusions(event.target.value)} placeholder="Например: арахис, молоко" /></label>
-            <label className="field"><span>Любимые предпочтения <em>необязательно</em></span><input value={preferences} onChange={(event) => setPreferences(event.target.value)} placeholder="Например: острое, без жарки" /></label>
+            {mode === "preferences" && <>
+              {token && <div className="profile-exclusion-note"><span>Постоянно не предлагать:</span> {profileExclusions || "ничего не указано"} <button type="button" className="text-button" onClick={() => { setProfileSetup(false); setAccountOpen(true); }}>Изменить профиль</button></div>}
+              <label className="field"><span>Что не предлагать сейчас? <em>только для этого запроса</em></span><input value={requestExclusions} onChange={(event) => setRequestExclusions(event.target.value)} placeholder="Например: грибы, арахис" /></label>
+            </>}
+            {mode === "from_products" && token && <div className="profile-exclusion-note"><span>Исключения из профиля учитываются автоматически.</span> <button type="button" className="text-button" onClick={() => { setProfileSetup(false); setAccountOpen(true); }}>Изменить профиль</button></div>}
+            <label className="field"><span>Предпочтения к рецепту <em>необязательно</em></span><input value={preferences} onChange={(event) => setPreferences(event.target.value)} placeholder="Например: острое, без жарки" /></label>
 
-            <div className="field range-field"><div className="field-title"><span>Сложность</span><strong>{activeDifficulty}</strong></div><input aria-label="Сложность приготовления: слева сложнее, справа проще" type="range" min="1" max="5" step="1" value={difficulty} onChange={(event) => setDifficulty(Number(event.target.value))} /><div className="range-ends"><span>Сложно</span><span>Легко</span></div></div>
+            <div className="field range-field"><div className="field-title"><span>Сложность</span><strong>{activeDifficulty}</strong></div><div className="range-slider" style={{ "--range-start": `${(difficultyMin - 1) * 25}%`, "--range-end": `${(difficultyMax - 1) * 25}%` } as CSSProperties}><span className="range-track"/><span className="range-selected"/><input aria-label="Минимальная сложность" type="range" min="1" max="5" step="1" value={difficultyMin} onChange={(event) => setDifficultyMin(Math.min(Number(event.target.value), difficultyMax))} /><input aria-label="Максимальная сложность" type="range" min="1" max="5" step="1" value={difficultyMax} onChange={(event) => setDifficultyMax(Math.max(Number(event.target.value), difficultyMin))} /></div><div className="range-ends"><span>Легко</span><span>Сложно</span></div></div>
 
-            <fieldset className="equipment-field"><legend>Чем можно готовить?</legend><p>Отметьте доступную технику — подстроим рецепт.</p><div className="equipment-list">{EQUIPMENT.map((item) => <label className={equipment.includes(item) ? "equipment-choice selected" : "equipment-choice"} key={item}><input type="checkbox" checked={equipment.includes(item)} onChange={() => toggleEquipment(item)} /><span className="checkmark" aria-hidden="true">✓</span>{item}</label>)}</div></fieldset>
+            <fieldset className="equipment-field"><legend>Чем можно готовить?</legend><p>Отметьте доступную технику — подстроим рецепт.</p><div className="equipment-list">{EQUIPMENT.map((item) => <label className={equipment.includes(item) ? "equipment-choice selected" : "equipment-choice"} key={item}><input type="checkbox" checked={equipment.includes(item)} onChange={() => toggleEquipment(item)} /><span className="checkmark" aria-hidden="true">✓</span>{item}</label>)}<button type="button" className="equipment-more" aria-expanded={moreEquipmentOpen} onClick={() => setMoreEquipmentOpen((open) => !open)}>{moreEquipmentOpen ? "− Скрыть" : "+ Добавить"}</button></div>{moreEquipmentOpen && <div className="equipment-list equipment-extra" aria-label="Дополнительная техника">{MORE_EQUIPMENT.map((item) => <label className={equipment.includes(item) ? "equipment-choice selected" : "equipment-choice"} key={item}><input type="checkbox" checked={equipment.includes(item)} onChange={() => toggleEquipment(item)} /><span className="checkmark" aria-hidden="true">✓</span>{item}</label>)}</div>}</fieldset>
 
-            <label className="field context-field"><span>Пожелания к рецепту <em>необязательно</em></span><textarea value={context} onChange={(event) => setContext(event.target.value)} placeholder="Например: готовлю в общежитии, духовки нет; хочу уложиться в полчаса" rows={2} /></label>
+            <label className="field context-field"><span>Пожелания к рецепту <em>необязательно</em></span><textarea value={context} onChange={(event) => setContext(event.target.value)} placeholder="Например: рис не должен развариться; готовлю на двоих" rows={2} /></label>
             <div className="safety-note"><span aria-hidden="true">i</span><p>Проверка ищет совпадения по названиям продуктов. Это не медицинская рекомендация и не гарантия от скрытых ингредиентов.</p></div>
             {error && <div className="error-box" role="alert">{error}<small>Ваш запрос остался в форме.</small></div>}
             <button className="button button-primary submit-button" type="submit" disabled={loading}>{loading ? <><span className="spinner" /> Готовим идею…</> : <>Подобрать рецепт <span aria-hidden="true">↗</span></>}</button>
-            <p className="account-hint">{token ? `История сохранится в аккаунте ${email}` : <>Можно попробовать без входа. <button type="button" onClick={() => { setAuthMode("register"); setAccountOpen(true); }}>Войдите</button>, чтобы сохранять историю и отзывы.</>}</p>
+            <p className="account-hint">{token ? `История сохранится в аккаунте ${email}` : <>Можно попробовать без входа. <button type="button" onClick={() => setAccountOpen(true)}>Войдите</button>, чтобы сохранять историю и отзывы.</>}</p>
           </form>
         </section>
 
         <section className="result-panel" aria-live="polite">
           {recipe ? <article className="recipe-result">
+            <div className="recipe-navigation"><button className="text-button" type="button" disabled={loading || recipeAction} onClick={() => { setView("form"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>← Изменить запрос</button><button className="button button-outline" type="button" onClick={regenerateRecipe} disabled={loading || recipeAction}>{loading ? "Готовим…" : "Другой рецепт по тем же вводным"}</button></div>
+            {error && <div className="error-box" role="alert">{error}<small>Текущий рецепт остался на экране.</small></div>}
             <div className="result-topline"><span className="result-label"><i /> {recipe.generator === "ai" ? "РЕЦЕПТ ГОТОВ" : "ДЕМО-РЕЖИМ"}</span>{recipe.preparation_time_minutes && <span className="time-badge">◷ {recipe.preparation_time_minutes} мин</span>}</div>
             <h2>{recipe.title}</h2>
-            <div className="recipe-tags">{recipe.difficulty && <span>Сложность: {DIFFICULTY[recipe.difficulty - 1]}</span>}{recipe.mode === "preferences" && <span>По пожеланиям</span>}</div>
+            <div className="recipe-tags">{recipe.difficulty && <span>Сложность: {DIFFICULTY[5 - recipe.difficulty]}</span>}{recipe.mode === "preferences" && <span>По пожеланиям</span>}</div>
             {recipe.missing_products.length > 0 && <div className="missing-box"><strong>Можно докупить</strong><span>{recipe.missing_products.join(" · ")}</span></div>}
             <div className="result-columns"><div className="recipe-section"><h3><span>01</span> Ингредиенты</h3><ul>{recipe.ingredients.map((item, index) => <li key={`${item.name}-${index}`}><span>{item.name}</span>{item.quantity && <small>{item.quantity}</small>}</li>)}</ul></div>
               <div className="recipe-section steps-section"><h3><span>02</span> Приготовление</h3><ol>{recipe.steps.map((step, index) => <li key={`${index}-${step.instruction}`}><i>{String(index + 1).padStart(2, "0")}</i><div>{step.instruction}{step.duration_minutes && <small>{step.duration_minutes} мин</small>}</div></li>)}</ol></div></div>
             {recipe.equipment && recipe.equipment.length > 0 && <p className="recipe-footnote">Учитываем технику: {recipe.equipment.join(", ")}</p>}
             <p className="recipe-warning">{recipe.warning}</p>
-            {token && recipe.id && <div className="recipe-actions"><button className="button button-secondary" type="button" onClick={saveRecipe} disabled={recipe.is_saved}>{recipe.is_saved ? "В книге рецептов ✓" : "Сохранить в книгу"}</button><button className="text-button" type="button" onClick={shareRecipe}>↗ Поделиться</button></div>}
+            {token && recipe.id && <div className="recipe-actions"><button className="button button-secondary" type="button" onClick={saveRecipe} disabled={recipe.is_saved || recipeAction || loading}>{recipe.is_saved ? "В книге рецептов ✓" : "Сохранить в книгу"}</button><button className="text-button" type="button" onClick={shareRecipe} disabled={recipeAction || loading}>↗ Поделиться</button><button className="text-button recipe-delete" type="button" onClick={deleteRecipe} disabled={recipeAction || loading}>Удалить рецепт</button></div>}
 
             <div className="feedback-box"><div className="feedback-heading"><div><p className="section-overline">ВАШЕ МНЕНИЕ</p><h3>Как вам результат?</h3></div><span>помогает улучшать подбор</span></div>
-              <div className="rating-row"><div><span>Понравился</span><div className="choice-buttons"><button className={liked === true ? "choice active" : "choice"} onClick={() => setLiked(true)} type="button">Да</button><button className={liked === false ? "choice active" : "choice"} onClick={() => setLiked(false)} type="button">Нет</button></div></div>
-                <div><span>Подходит мне</span><div className="choice-buttons"><button className={suitable === true ? "choice active" : "choice"} onClick={() => setSuitable(true)} type="button">Да</button><button className={suitable === false ? "choice active" : "choice"} onClick={() => setSuitable(false)} type="button">Нет</button></div></div></div>
-              <label className="field review-field"><span>Комментарий <em>необязательно</em></span><textarea rows={2} value={review} onChange={(event) => setReview(event.target.value)} placeholder="Что понравилось или что изменить?" /></label>
-              {token && recipe.id ? <button className="button button-secondary" type="button" onClick={saveRating}>{ratingSaved ? "Оценка сохранена ✓" : "Сохранить отзыв"}</button> : <p className="login-prompt">Войдите, чтобы сохранить оценку и отзыв.</p>}
+              <div className="rating-row"><div><span>Понравился</span><div className="choice-buttons"><button className={liked === true ? "choice active" : "choice"} onClick={() => { setLiked(true); setRatingSaved(false); }} type="button">Да</button><button className={liked === false ? "choice active" : "choice"} onClick={() => { setLiked(false); setRatingSaved(false); }} type="button">Нет</button></div></div>
+                <div><span>Подходит мне</span><div className="choice-buttons"><button className={suitable === true ? "choice active" : "choice"} onClick={() => { setSuitable(true); setRatingSaved(false); }} type="button">Да</button><button className={suitable === false ? "choice active" : "choice"} onClick={() => { setSuitable(false); setRatingSaved(false); }} type="button">Нет</button></div></div></div>
+              <label className="field review-field"><span>Комментарий <em>необязательно</em></span><textarea rows={2} value={review} onChange={(event) => { setReview(event.target.value); setRatingSaved(false); }} placeholder="Что понравилось или что изменить?" /></label>
+              {token && recipe.id ? <button className="button button-secondary" type="button" onClick={saveRating} disabled={loading || recipeAction || (liked === null && suitable === null && !review.trim())}>{ratingSaved ? "Оценка сохранена ✓" : "Сохранить отзыв"}</button> : <p className="login-prompt">Войдите, чтобы сохранить оценку и отзыв.</p>}
             </div>
 
-            <div className="refine-box"><div className="feedback-heading"><div><p className="section-overline">ЕЩЁ ОДИН ШАГ</p><h3>Хотите уточнить?</h3></div></div>
-              <div className="refine-options"><button className={refinement === "clarify" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("clarify")} type="button">Спросить</button><button className={refinement === "adjust" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("adjust")} type="button">Немного изменить</button><button className={refinement === "replace" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("replace")} type="button">Другой рецепт</button></div>
-              <div className="refine-input"><input value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder={refinement === "clarify" ? "Что объяснить подробнее?" : "Например: без лука, но с грибами"} /><button className="button button-dark" onClick={refineRecipe} disabled={loading || !instruction.trim()} type="button">Отправить <span>→</span></button></div>
+            <div className="refine-box"><div className="feedback-heading"><div><p className="section-overline">ДОРАБОТАТЬ РЕЦЕПТ</p><h3>Что изменить или уточнить?</h3></div></div>
+              <div className="refine-options"><button className={refinement === "clarify" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("clarify")} type="button">Задать вопрос</button><button className={refinement === "adjust" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("adjust")} type="button">Немного изменить</button><button className={refinement === "replace" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("replace")} type="button">Заменить рецепт</button></div>
+              <div className="refine-input"><textarea value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder={refinement === "clarify" ? "Что объяснить подробнее?" : "Например: замени рис на булгур; сделай соус менее острым"} rows={3} /><button className="button button-dark" onClick={refineRecipe} disabled={loading || recipeAction || !instruction.trim()} type="button">{loading ? "Отправляем…" : "Отправить пожелание →"}</button></div>
             </div>
             {token && recipe.id && shareMessage && <div className="share-row"><small>{shareMessage}</small>{shareLink && <a className="share-link" href={shareLink}>{shareLink}</a>}</div>}
-          </article> : <div className="result-empty"><div className="empty-art"><span className="empty-ring ring-a"/><span className="empty-ring ring-b"/><span className="empty-center">✳</span><span className="empty-spark spark-a">✦</span><span className="empty-spark spark-b">·</span></div><p className="section-overline">ВАША СЛЕДУЮЩАЯ ИДЕЯ</p><h2>{error ? "Запрос не сработал" : "Здесь будет вкусно."}</h2><p>{error ? "Поправьте запрос и отправьте его ещё раз." : "Выберите продукты или расскажите, чего хочется — соберём рецепт под вашу кухню."}</p><div className="empty-rule"/><span className="empty-caption">ОТ ПРОДУКТОВ ДО ГОТОВОГО БЛЮДА</span></div>}
+          </article> : <div className="result-empty"><div className="empty-art"><span className="empty-ring ring-a"/><span className="empty-ring ring-b"/><span className="empty-center">✳</span><span className="empty-spark spark-a">✦</span><span className="empty-spark spark-b">·</span></div><p className="section-overline">РЕЦЕПТ ПОЯВИТСЯ ЗДЕСЬ</p><h2>{error ? "Не удалось получить рецепт" : "Что приготовим?"}</h2><p>{error ? "Проверьте запрос и попробуйте ещё раз." : "Выберите продукты или опишите блюдо, которое хочется приготовить."}</p><div className="empty-rule"/><span className="empty-caption">МОЖНО НАЧАТЬ БЕЗ ВХОДА</span></div>}
         </section>
-      </div>
+      </div>}
 
-      {token && <section className="history-section"><div className="history-heading"><div><p className="section-overline">ВАШИ ИДЕИ</p><h2>Недавние рецепты</h2></div><span>{history.length} {history.length === 1 ? "рецепт" : "рецептов"}</span></div>{history.length ? <div className="history-list">{history.slice(0, 6).map((item) => <button className="history-item" key={item.id} onClick={() => openHistory(item)}><span className="history-bullet">✳</span><span><strong>{item.title}</strong><small>{item.mode === "from_products" ? "Из продуктов дома" : "По пожеланиям"}</small></span><span className="history-arrow">↗</span></button>)}</div> : <p className="history-empty">Сгенерируйте первый рецепт — он появится здесь.</p>}</section>}
+      {token && view === "form" && <section className="history-section"><div className="history-heading"><div><p className="section-overline">ВАШИ ИДЕИ</p><h2>Недавние рецепты</h2></div><button className="text-button" type="button" onClick={() => setView("library")}>Открыть книгу →</button></div>{historyError && <div className="error-box" role="alert">{historyError}<button type="button" className="text-button" onClick={() => setAccountRefresh((value) => value + 1)}>Повторить загрузку</button></div>}{historyLoading ? <p role="status">Загружаем историю…</p> : history.length ? <div className="history-list">{history.slice(0, 6).map((item) => <button className="history-item" disabled={loading} type="button" key={item.id} onClick={() => openHistory(item)}><span className="history-bullet">✳</span><span><strong>{item.title}</strong><small>{item.mode === "from_products" ? "Из продуктов дома" : "По пожеланиям"}</small></span><span className="history-arrow">↗</span></button>)}</div> : !historyError && <p className="history-empty">Сгенерируйте первый рецепт — он появится здесь.</p>}</section>}
 
       <footer className="footer"><a className="brand footer-brand" href="#top"><span className="brand-symbol">sb</span><span>smartbite</span></a><span>Идеи для кухни, которая у вас есть.</span><span>Рецепты требуют проверки перед приготовлением.</span></footer>
 
       {notice && <div className="toast" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Закрыть уведомление">×</button></div>}
       {error && accountOpen && <div className="toast toast-error" role="alert">{error}<button onClick={() => setError("")} aria-label="Закрыть уведомление">×</button></div>}
-      {accountOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAccountOpen(false); }}><section className="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title"><button className="modal-close" onClick={() => setAccountOpen(false)} aria-label="Закрыть">×</button>{token ? <><p className="section-overline">АККАУНТ</p><h2 id="account-title">Вы вошли как</h2><p className="modal-email">{email}</p><p className="modal-copy">История генераций и отзывы сохраняются в этом аккаунте.</p><button className="button button-dark modal-submit" onClick={logout}>Выйти</button></> : <><p className="section-overline">ВАШИ РЕЦЕПТЫ</p><h2 id="account-title">{authMode === "login" ? "С возвращением." : "Создать аккаунт."}</h2><p className="modal-copy">Сохраняйте историю и возвращайтесь к любимым идеям.</p><div className="auth-switch"><button className={authMode === "login" ? "active" : ""} onClick={() => setAuthMode("login")}>Войти</button><button className={authMode === "register" ? "active" : ""} onClick={() => setAuthMode("register")}>Регистрация</button></div><form onSubmit={authenticate}><label className="field"><span>Электронная почта</span><input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" required /></label><label className="field"><span>Пароль</span><input type="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} minLength={authMode === "register" ? 8 : 1} required /></label><button className="button button-primary modal-submit" disabled={loading}>{loading ? "Подождите…" : authMode === "login" ? "Войти в аккаунт" : "Создать аккаунт"}</button></form><p className="modal-footnote">Вход по почте и паролю позволяет сохранять историю рецептов и отзывы.</p></>}</section></div>}
+      {accountOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAccountOpen(false); }}><section className="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title"><button className="modal-close" onClick={() => setAccountOpen(false)} aria-label="Закрыть">×</button>{token ? <><p className="section-overline">АККАУНТ</p><h2 id="account-title">{profileSetup ? "Что вам не предлагать?" : "Настройки профиля"}</h2><p className="modal-email">{email}</p><p className="modal-copy">{profileSetup ? "Укажите продукты, которые вы не едите постоянно. Их можно изменить позже. Этот список применяется к любому способу подбора." : "Постоянные исключения будут учитываться во всех запросах. Для разового исключения используйте поле в режиме «По настроению»."}</p><label className="field"><span>Не предлагать постоянно <em>необязательно</em></span><textarea rows={3} value={profileExclusions} onChange={(event) => setProfileExclusions(event.target.value)} placeholder="Например: арахис, креветки" /></label><label className="field"><span>Предпочтения <em>необязательно</em></span><input value={preferences} onChange={(event) => setPreferences(event.target.value)} placeholder="Например: неострое, без жарки" /></label><button className="button button-primary modal-submit" onClick={saveProfile} disabled={loading}>{loading ? "Сохраняем…" : "Сохранить профиль"}</button>{profileSetup && <button className="text-button modal-skip" type="button" onClick={skipProfileSetup}>Пропустить, заполню позже</button>}<button className="button button-dark modal-submit" onClick={logout} disabled={loading || recipeAction}>Выйти</button></> : <AccountAccess email={email} onEmailChange={setEmail} onAuthenticated={completeAuthentication} initialVerification={needsVerification} /> }</section></div>}
     </main>
   );
 }

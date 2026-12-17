@@ -1,4 +1,4 @@
-"""Bounded execution for blocking recipe generators."""
+"""Выполнение блокирующих генераторов с ограничением времени и параллельности."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -12,11 +12,11 @@ DEFAULT_GENERATION_TIMEOUT_SECONDS = 30
 
 
 class GenerationBusy(RuntimeError):
-    """All generator slots are occupied; no request was queued."""
+    """Все слоты генератора заняты; запрос не поставлен в очередь."""
 
 
 class GenerationTimedOut(TimeoutError):
-    """The generator exceeded the shared request time limit."""
+    """Генератор превысил общий лимит времени запроса."""
 
 
 class GenerationRunner:

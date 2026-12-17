@@ -18,6 +18,11 @@ class User(Base):
     password_salt: Mapped[str] = mapped_column(String(64))
     password_hash: Mapped[str] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    email_codes: Mapped[list["EmailCodeRow"]] = relationship(
+        cascade="all, delete-orphan"
+    )
 
     profile: Mapped["Profile"] = relationship(
         back_populates="user", cascade="all, delete-orphan", uselist=False
@@ -31,6 +36,26 @@ class User(Base):
     usage_events: Mapped[list["UsageEvent"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+
+
+class EmailCodeRow(Base):
+    __tablename__ = "email_codes"
+    __table_args__ = (
+        CheckConstraint("purpose IN ('email_verification', 'password_reset')", name="ck_email_code_purpose"),
+        CheckConstraint("delivery_status IN ('pending', 'accepted', 'failed')", name="ck_email_code_delivery"),
+        CheckConstraint("failed_attempts >= 0 AND revision >= 0", name="ck_email_code_counters"),
+    )
+
+    email: Mapped[str] = mapped_column(ForeignKey("users.email", ondelete="CASCADE"), primary_key=True)
+    purpose: Mapped[str] = mapped_column(String(30), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    delivery_status: Mapped[str] = mapped_column(String(12))
+    failed_attempts: Mapped[int] = mapped_column(Integer)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    issue_id: Mapped[str] = mapped_column(String(32))
+    revision: Mapped[int] = mapped_column(Integer)
 
 
 class Profile(Base):

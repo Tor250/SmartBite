@@ -21,6 +21,15 @@ class AuthResult:
     access_token: str
 
 
+class EmailNotVerified(ValueError):
+    """Пароль верен, но владение адресом ещё не подтверждено."""
+
+
+def validate_password(password: str) -> None:
+    if len(password) < 8 or len(password) > 128:
+        raise ValueError("Пароль должен содержать от 8 до 128 символов.")
+
+
 def hash_password(password: str, salt: bytes | None = None) -> tuple[str, str]:
     salt = salt or secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ROUNDS)
@@ -40,7 +49,7 @@ def token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def _new_session(db: Session, user: User) -> str:
+def new_session(db: Session, user: User) -> str:
     token = secrets.token_urlsafe(32)
     db.add(
         LoginSession(
@@ -52,12 +61,11 @@ def _new_session(db: Session, user: User) -> str:
     return token
 
 
-def register_user(db: Session, email: str, password: str) -> AuthResult:
+def create_user(db: Session, email: str, password: str) -> User:
     normalized_email = email.strip().casefold()
     if len(normalized_email) > 320 or not _EMAIL_RE.fullmatch(normalized_email):
         raise ValueError("Укажите корректный адрес электронной почты.")
-    if len(password) < 8 or len(password) > 128:
-        raise ValueError("Пароль должен содержать от 8 до 128 символов.")
+    validate_password(password)
     if db.scalar(select(User).where(User.email == normalized_email)):
         raise ValueError("Аккаунт с таким адресом уже существует.")
 
@@ -66,18 +74,25 @@ def register_user(db: Session, email: str, password: str) -> AuthResult:
     user.profile = Profile(preferences=[], exclusions=[])
     db.add(user)
     db.flush()
-    token = _new_session(db, user)
+    return user
+
+
+def register_user(db: Session, email: str, password: str) -> AuthResult:
+    user = create_user(db, email, password)
+    token = new_session(db, user)
     db.commit()
     db.refresh(user)
     return AuthResult(user=user, access_token=token)
 
 
-def login_user(db: Session, email: str, password: str) -> AuthResult:
+def login_user(db: Session, email: str, password: str, *, require_verified: bool = False) -> AuthResult:
     normalized_email = email.strip().casefold()
     user = db.scalar(select(User).where(User.email == normalized_email))
     if user is None or not verify_password(password, user.password_salt, user.password_hash):
         raise ValueError("Неверный адрес или пароль.")
-    token = _new_session(db, user)
+    if require_verified and user.email_verified_at is None:
+        raise EmailNotVerified("Подтвердите адрес электронной почты.")
+    token = new_session(db, user)
     db.commit()
     return AuthResult(user=user, access_token=token)
 

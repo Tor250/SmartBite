@@ -1,4 +1,4 @@
-"""Qwen REST adapter for the provider-neutral recipe generation boundary."""
+"""REST-адаптер Qwen для общего интерфейса генерации рецептов."""
 import copy
 import json
 import os
@@ -15,7 +15,7 @@ MAX_PROVIDER_RESPONSE_BYTES = 100_000
 
 
 def _strict_schema() -> dict:
-    """Return the shared recipe schema with Qwen's strict-object constraints."""
+    """Общая схема рецепта с ограничениями строгого формата Qwen."""
     schema = copy.deepcopy(RECIPE_RESPONSE_SCHEMA)
 
     def close_objects(node: dict) -> None:
@@ -35,7 +35,7 @@ QWEN_RECIPE_RESPONSE_SCHEMA = _strict_schema()
 
 
 class QwenRecipeJsonClient:
-    """Call Alibaba Model Studio's OpenAI-compatible chat completions API."""
+    """Вызов совместимого с OpenAI API Alibaba Model Studio."""
 
     def __init__(self, api_key: str, model: str, base_url: str = DEFAULT_BASE_URL, opener=urlopen):
         self._api_key = api_key

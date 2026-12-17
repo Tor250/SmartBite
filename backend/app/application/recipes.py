@@ -11,11 +11,11 @@ from ..safety import (
 
 
 class RecipeRequestError(ValueError):
-    """The command is incomplete or the candidate cannot safely be shown."""
+    """Запрос неполон или полученный рецепт не прошёл проверку."""
 
 
 class RecipeSafetyCheckError(RuntimeError):
-    """The checker failed, so the candidate must remain unavailable."""
+    """Проверка завершилась с ошибкой; рецепт нельзя показывать."""
 
 
 @dataclass(frozen=True)
@@ -121,6 +121,9 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator) 
     unlisted_mentions = mentioned_known_ingredients(
         " ".join([draft.title, *(step.instruction for step in steps)])
     ) - listed_ingredients
+    if command.mode == "from_products":
+        # Вода для варки или промывания — способ приготовления, а не продукт из запасов.
+        unlisted_mentions.discard("вода")
     if unlisted_mentions:
         raise RecipeRequestError(
             "В названии или шагах упомянут продукт, которого нет в списке ингредиентов."

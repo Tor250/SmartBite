@@ -1,8 +1,9 @@
-"""Provider-neutral JSON Schema for generated recipe drafts."""
+"""Общая JSON Schema черновика рецепта для адаптеров генерации."""
 
 RECIPE_RESPONSE_SCHEMA = {
     "type": "object",
     "properties": {
+        "status": {"type": "string", "enum": ["recipe", "rejected"]},
         "title": {"type": "string"},
         "preparation_time_minutes": {"type": ["integer", "null"]},
         "ingredients": {
@@ -29,5 +30,5 @@ RECIPE_RESPONSE_SCHEMA = {
         },
         "missing_products": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["title", "preparation_time_minutes", "ingredients", "steps", "missing_products"],
+    "required": ["status", "title", "preparation_time_minutes", "ingredients", "steps", "missing_products"],
 }

@@ -3,6 +3,8 @@ __pycache__
 .pytest_cache
 .coverage
 smartbite.db
+**/*.db
+.backups
 .env
 .env.*
 .npmrc
