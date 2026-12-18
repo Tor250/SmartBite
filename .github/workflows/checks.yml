@@ -76,3 +76,35 @@ jobs:
       - name: Остановка тестового окружения
         if: always()
         run: docker compose --env-file /dev/null -p smartbite-smoke down -v
+
+  vps-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Синтетические настройки VPS
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          values = {
+              "PUBLIC_ORIGIN": "https://smartbite.example.test",
+              "ACME_EMAIL": "owner@example.test",
+              "POSTGRES_PASSWORD": "ab" * 32,
+              "SMARTBITE_EMAIL_CODE_SECRET": "synthetic-independent-vps-email-secret",
+              "SMARTBITE_IMAGE_TAG": "check",
+          }
+          Path(".env.ci.production").write_text("".join(f"{key}={value}\n" for key, value in values.items()))
+          PY
+      - name: Проверка конфигурации сервера
+        run: python3 scripts/check_vps_config.py --env-file .env.ci.production --allow-demo
+      - name: Запуск VPS-конфигурации без внешних сервисов
+        run: docker compose --env-file .env.ci.production -p smartbite-vps-check -f compose.production.yaml -f deploy/compose.check.yaml up --build -d --wait --wait-timeout 180
+      - name: Проверка сайта и API через Caddy
+        run: python3 scripts/check_running_stack.py --api-url http://localhost:18080 --web-url http://localhost:18080
+      - name: Проверка миграций PostgreSQL
+        run: docker compose --env-file .env.ci.production -p smartbite-vps-check -f compose.production.yaml -f deploy/compose.check.yaml exec -T backend python -m alembic check
+      - name: Журналы при ошибке
+        if: failure()
+        run: docker compose --env-file .env.ci.production -p smartbite-vps-check -f compose.production.yaml -f deploy/compose.check.yaml logs --no-color --tail 100
+      - name: Остановка тестового окружения VPS
+        if: always()
+        run: docker compose --env-file .env.ci.production -p smartbite-vps-check -f compose.production.yaml -f deploy/compose.check.yaml down -v

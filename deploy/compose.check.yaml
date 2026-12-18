@@ -1,0 +1,17 @@
+services:
+  db:
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql/data:size=192m
+  backend:
+    environment:
+      GEMINI_API_KEY: ""
+      DASHSCOPE_API_KEY: ""
+      SMARTBITE_GENERATOR_ADAPTER: ""
+      SMARTBITE_SMTP_USERNAME: ""
+      SMARTBITE_SMTP_PASSWORD: ""
+  proxy:
+    environment:
+      PUBLIC_ORIGIN: http://localhost
+    ports: !override
+      - "127.0.0.1:18080:80"

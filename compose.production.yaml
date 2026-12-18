@@ -1,0 +1,127 @@
+name: smartbite
+
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 128
+    logging: *logging
+    environment:
+      POSTGRES_DB: smartbite
+      POSTGRES_USER: smartbite
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Заполните POSTGRES_PASSWORD в .env.production}
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=40", "-c", "work_mem=4MB"]
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smartbite -d smartbite"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    image: smartbite-backend:${SMARTBITE_IMAGE_TAG:-local}
+    build: ./backend
+    init: true
+    restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 128
+    logging: *logging
+    environment:
+      DATABASE_URL: postgresql+psycopg://smartbite:${POSTGRES_PASSWORD:?Заполните POSTGRES_PASSWORD в .env.production}@db:5432/smartbite
+      SMARTBITE_CORS_ORIGINS: ${PUBLIC_ORIGIN:?Укажите HTTPS-адрес сайта без завершающего слеша}
+      SMARTBITE_EMAIL_CODE_SECRET: ${SMARTBITE_EMAIL_CODE_SECRET:?Задайте отдельный секрет кодов}
+      SMARTBITE_ADMIN_EMAILS: ${SMARTBITE_ADMIN_EMAILS:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      SMARTBITE_GEMINI_MODEL: ${SMARTBITE_GEMINI_MODEL:-gemini-3.5-flash-lite}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      SMARTBITE_QWEN_MODEL: ${SMARTBITE_QWEN_MODEL:-qwen3.8-flash}
+      SMARTBITE_QWEN_BASE_URL: ${SMARTBITE_QWEN_BASE_URL:-https://dashscope-intl.aliyuncs.com/compatible-mode/v1}
+      SMARTBITE_GENERATOR_ADAPTER: ${SMARTBITE_GENERATOR_ADAPTER:-}
+      SMARTBITE_SMTP_HOST: ${SMARTBITE_SMTP_HOST:-smtp.gmail.com}
+      SMARTBITE_SMTP_PORT: ${SMARTBITE_SMTP_PORT:-465}
+      SMARTBITE_SMTP_TLS: ${SMARTBITE_SMTP_TLS:-ssl}
+      SMARTBITE_SMTP_USERNAME: ${SMARTBITE_SMTP_USERNAME:-}
+      SMARTBITE_SMTP_PASSWORD: ${SMARTBITE_SMTP_PASSWORD:-}
+    command: ["sh", "-c", "python -m alembic upgrade head && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
+    networks:
+      - app
+      - data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    image: smartbite-frontend:${SMARTBITE_IMAGE_TAG:-local}
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ""
+    init: true
+    restart: unless-stopped
+    mem_limit: 384m
+    pids_limit: 128
+    logging: *logging
+    networks:
+      - app
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    pids_limit: 128
+    logging: *logging
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Укажите HTTPS-адрес сайта}
+      ACME_EMAIL: ${ACME_EMAIL:?Укажите контактный email для сертификата}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy-config:/config
+    networks:
+      - app
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+
+networks:
+  app:
+  data:
+    internal: true
+
+volumes:
+  database:
+  certificates:
+  caddy-config:

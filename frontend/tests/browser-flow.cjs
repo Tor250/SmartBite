@@ -21,7 +21,7 @@ async function run() {
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await context.route(`${apiOrigin}/**`, async (route) => {
+    await context.route(`${apiOrigin}/api/**`, async (route) => {
       const response = await route.fetch({ url: route.request().url().replace(apiOrigin, proxy) });
       await route.fulfill({ response });
     });
@@ -151,6 +151,12 @@ async function run() {
     await page.screenshot({ path: `${screenshots}/library-mobile.png`, fullPage: true });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     await page.getByRole("button", { name: "Включить ночную расцветку" }).click();
+    await page.waitForFunction(() => {
+      const shell = document.querySelector('.page-shell[data-theme="night"]');
+      return shell && getComputedStyle(shell).backgroundColor === "rgb(23, 27, 27)"
+        && getComputedStyle(shell).color === "rgb(240, 240, 230)";
+    });
+    assert.equal(await page.locator(".library-card h2").evaluate((heading) => getComputedStyle(heading).color), "rgb(240, 240, 230)");
     await page.screenshot({ path: `${screenshots}/library-night-mobile.png`, fullPage: true });
     await page.locator(".library-card").click();
     await page.locator(".recipe-result h2").waitFor();

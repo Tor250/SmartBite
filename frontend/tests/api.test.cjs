@@ -10,7 +10,7 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function client(fetch) {
+function client(fetch, apiUrl = "https://api.example.test") {
   const exports = {};
   const clock = {
     active: false,
@@ -28,7 +28,7 @@ function client(fetch) {
   };
   vm.runInNewContext(compiled, {
     exports, fetch, window: clock, AbortController, Error,
-    process: { env: { NEXT_PUBLIC_API_URL: "https://api.example.test" } },
+    process: { env: { NEXT_PUBLIC_API_URL: apiUrl } },
     crypto: { randomUUID: () => "synthetic-request-id" },
   });
   return { ...exports, clock };
@@ -54,6 +54,16 @@ test("JSON-запрос передаёт корреляцию, токен и з�
   assert.equal(sent.init.headers.Authorization, "Bearer synthetic-token");
   assert.equal(sent.init.headers["X-Request-ID"], "synthetic-request-id");
   assert.equal(api.clock.active, false);
+});
+
+test("На сервере API доступен по относительному пути того же сайта", async () => {
+  let sent;
+  const api = client(async (url) => {
+    sent = url;
+    return response({ status: "ok" });
+  }, "");
+  await api.api("/api/health");
+  assert.equal(sent, "/api/health");
 });
 
 test("Ошибка API сохраняет код, HTTP-статус и понятный текст", async () => {
