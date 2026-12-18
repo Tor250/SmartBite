@@ -12,3 +12,4 @@ def test_github_checks_require_manual_launch_and_explicit_container_choice():
         assert workflow["jobs"][name]["if"] == "${{ inputs.containers }}"
     assert workflow["concurrency"]["cancel-in-progress"] == "true"
     assert all(int(job["timeout-minutes"]) <= 15 for job in workflow["jobs"].values())
+    assert any("scripts/backup_database.py" in step.get("run", "") for step in workflow["jobs"]["vps-smoke"]["steps"])

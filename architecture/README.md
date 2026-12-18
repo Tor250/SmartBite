@@ -20,4 +20,5 @@
 - [ADR-009: личные страницы и дополнительная проверка](ADR-009-personal-area-and-review.md)
 - [ADR-010: размещение данных и поставщики](ADR-010-data-location-and-providers.md)
 - [ADR-011: расчёт КБЖУ](ADR-011-nutrition.md)
+- [ADR-012: копии БД и проверка восстановления](ADR-012-database-backups.md)
 - [Покрытие требований реализацией](requirements-coverage.md)

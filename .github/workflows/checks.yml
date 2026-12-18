@@ -117,6 +117,11 @@ jobs:
         run: python3 scripts/check_running_stack.py --api-url http://localhost:18080 --web-url http://localhost:18080
       - name: Проверка миграций PostgreSQL
         run: docker compose --env-file .env.ci.production -p smartbite-vps-check -f compose.production.yaml -f deploy/compose.check.yaml exec -T backend python -m alembic check
+      - name: Копирование и восстановление тестовой БД
+        run: >-
+          python3 scripts/backup_database.py --env-file .env.ci.production
+          --project smartbite-vps-check --compose-file compose.production.yaml
+          --compose-file deploy/compose.check.yaml --output-dir /tmp/smartbite-ci-backups
       - name: Журналы при ошибке
         if: failure()
         run: docker compose --env-file .env.ci.production -p smartbite-vps-check -f compose.production.yaml -f deploy/compose.check.yaml logs --no-color --tail 100
