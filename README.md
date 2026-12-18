@@ -48,6 +48,8 @@ Docker запускает production-сборку Next.js. Публичный а
 
 Запуск с PostgreSQL и HTTPS описан в [deploy/README.md](deploy/README.md). Для сервера используется отдельный `compose.production.yaml`.
 
+Работа с ноутбука через SSH и отдельное серверное окружение проверок описаны в [deploy/DEVELOPMENT.md](deploy/DEVELOPMENT.md).
+
 ## Запуск без Docker
 
 Нужны Python 3.12 и Node.js 22. Runtime backend закреплён в `backend/requirements.lock`; эти версии проверяются в Docker и CI.

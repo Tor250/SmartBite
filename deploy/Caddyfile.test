@@ -1,0 +1,9 @@
+:80 {
+    @backend path /api /api/* /docs /docs/* /redoc /redoc/* /openapi.json /__tests/*
+    handle @backend {
+        reverse_proxy test-api:8000
+    }
+    handle {
+        reverse_proxy test-frontend:3000
+    }
+}

@@ -15,3 +15,6 @@ frontend/.next/
 frontend/out/
 **/*.tsbuildinfo
 output/
+deploy/test-results/
+.smartbite-development
+.smartbite-development.lock

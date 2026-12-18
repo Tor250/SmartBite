@@ -9,7 +9,7 @@ const screenshots = process.env.SMARTBITE_TEST_SCREENSHOTS || "/tmp/smartbite-br
 async function run() {
   mkdirSync(screenshots, { recursive: true });
   const browser = await chromium.launch({
-    executablePath: process.env.SMARTBITE_CHROME_PATH || "/usr/bin/google-chrome",
+    executablePath: process.env.SMARTBITE_CHROME_PATH === "bundled" ? undefined : process.env.SMARTBITE_CHROME_PATH || "/usr/bin/google-chrome",
     headless: true, args: ["--no-sandbox"],
   });
   try {

@@ -1,0 +1,41 @@
+# Не публикует порты и не меняет сетевые маршруты VPS.
+services:
+  backend:
+    environment:
+      SMARTBITE_GEMINI_PROXY_URL: http://gemini-egress:3128
+    networks:
+      - gemini-link
+    depends_on:
+      gemini-egress:
+        condition: service_started
+
+  gemini-egress:
+    image: ghcr.io/xtls/xray-core:26.11.9@sha256:d42420dca2014cbd06e24daad8a039b455b7d9e905cda1cf871254cfffda2149
+    user: "${SMARTBITE_XRAY_UID:?Укажите UID владельца закрытого конфига}:${SMARTBITE_XRAY_GID:?Укажите GID владельца закрытого конфига}"
+    command: ["run", "-config", "/etc/xray/config.json"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    pids_limit: 64
+    logging:
+      driver: local
+      options:
+        max-size: "1m"
+        max-file: "2"
+    volumes:
+      - type: bind
+        source: ${SMARTBITE_XRAY_CONFIG_FILE:?Укажите закрытый JSON-конфиг Xray}
+        target: /etc/xray/config.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - gemini-link
+      - gemini-out
+
+networks:
+  gemini-link:
+    internal: true
+  gemini-out:

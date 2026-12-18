@@ -1,0 +1,6 @@
+FROM mcr.microsoft.com/playwright:v1.66.0-noble
+WORKDIR /checks
+RUN npm install --no-audit --no-fund --save-exact playwright@1.66.0
+COPY frontend/tests/browser-flow.cjs frontend/tests/browser-network.cjs ./
+ENV SMARTBITE_CHROME_PATH=bundled
+CMD ["node", "browser-flow.cjs"]

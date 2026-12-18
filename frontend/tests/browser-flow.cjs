@@ -10,7 +10,7 @@ const password = "synthetic-test-password-123";
 
 async function run() {
   mkdirSync(screenshots, { recursive: true });
-  const browser = await chromium.launch({ executablePath: process.env.SMARTBITE_CHROME_PATH || "/usr/bin/google-chrome", headless: true, args: ["--no-sandbox"] });
+  const browser = await chromium.launch({ executablePath: process.env.SMARTBITE_CHROME_PATH === "bundled" ? undefined : process.env.SMARTBITE_CHROME_PATH || "/usr/bin/google-chrome", headless: true, args: ["--no-sandbox"] });
   let inspectedPage;
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
