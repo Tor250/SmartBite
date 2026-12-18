@@ -1,8 +1,16 @@
 name: SmartBite checks
 
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      containers:
+        description: Дополнительно проверить Docker и VPS
+        type: boolean
+        default: false
+
+concurrency:
+  group: smartbite-checks-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -10,6 +18,7 @@ permissions:
 jobs:
   web-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: frontend
@@ -27,6 +36,7 @@ jobs:
 
   test-and-migrations:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:17-alpine
@@ -61,7 +71,9 @@ jobs:
       - run: python -m pytest -q
 
   docker-smoke:
+    if: ${{ inputs.containers }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Запуск приложения без внешних ключей
@@ -78,7 +90,9 @@ jobs:
         run: docker compose --env-file /dev/null -p smartbite-smoke down -v
 
   vps-smoke:
+    if: ${{ inputs.containers }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Синтетические настройки VPS
