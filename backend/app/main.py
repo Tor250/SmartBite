@@ -107,6 +107,7 @@ class PresentationMvpRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     products: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(min_length=1, max_length=40)
     exclusions: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default_factory=list, max_length=30)
+    request_context: str | None = Field(default=None, max_length=1000)
 
 
 class IngredientResponse(BaseModel):
@@ -457,7 +458,7 @@ async def generate_presentation_mvp_recipe(
 ) -> JSONResponse:
     """Обособленный сценарий показа: подбор рецепта только из введённых продуктов."""
     return await generate_mvp_recipe(
-        MvpGenerateRequest(products=request.products, exclusions=request.exclusions),
+        MvpGenerateRequest(products=request.products, exclusions=request.exclusions, request_context=request.request_context),
         http_request,
     )
 

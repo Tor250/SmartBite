@@ -58,7 +58,11 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator) 
     if any(len(item) > 80 for item in equipment):
         raise RecipeRequestError("Название техники слишком длинное.")
     if equipment:
-        description_parts.append("Доступная техника: " + ", ".join(equipment) + ". Используй только её.")
+        description_parts.append(
+            "Для этого рецепта пользователь выбрал варианты приготовления: " + ", ".join(equipment)
+            + ". Выбери подходящий вариант из списка; использовать все сразу не нужно. "
+            "Не требуй другую специальную технику. Кастрюля или сковорода на плите подразумевает использование плиты."
+        )
     request_context = command.request_context.strip() if command.request_context else None
     if request_context:
         description_parts.append("Дополнительный контекст пользователя: " + request_context)

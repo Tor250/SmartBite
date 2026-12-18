@@ -26,3 +26,14 @@ test("Повторное открытие не накапливает описа
   const value = "Сложность приготовления: от легко до сложно. Сложность приготовления: от средне до сложно.";
   assert.deepEqual(read(value), { text: "", min: 3, max: 5 });
 });
+
+test("Комментарий для нового варианта необязателен, а для уточнения требуется", () => {
+  assert.match(exportsForTest.refinementInstruction("replace", "   "), /другой рецепт/);
+  assert.equal(exportsForTest.refinementInstruction("adjust", "   "), "");
+  assert.equal(exportsForTest.refinementInstruction("clarify", "   "), "");
+});
+
+test("Свободный комментарий передаётся целиком с сохранением строк", () => {
+  const comment = "  Хочу суп вместо запеканки.\nНа двоих, соус отдельно.  ";
+  assert.equal(exportsForTest.refinementInstruction("replace", comment), comment.trim());
+});

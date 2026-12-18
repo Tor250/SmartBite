@@ -27,10 +27,14 @@ async function run() {
     const products = page.getByLabel("Продукты", { exact: true });
     const submit = page.getByRole("button", { name: "Подобрать рецепт", exact: false });
     await products.fill("рис, томат");
+    const comment = page.getByLabel("Пожелания к рецепту", { exact: false });
+    const wishes = "На двоих.\nСоус подать отдельно.";
+    await comment.fill(wishes);
     const initialRequest = page.waitForRequest(`${api}/api/v1/mvp/recipes/generate`);
     await submit.click();
     const request = await initialRequest;
     assert.ok(request.headers()["x-request-id"]);
+    assert.equal(request.postDataJSON().request_context, wishes);
     await page.locator(".mvp-result.has-recipe h2").waitFor();
     const title = await page.locator(".mvp-result.has-recipe h2").innerText();
 
@@ -39,6 +43,7 @@ async function run() {
     await page.locator(".mvp-error").waitFor();
     assert.match(await page.locator(".mvp-error").innerText(), /связаться|соединение/);
     assert.equal(await products.inputValue(), "рис, томат");
+    assert.equal(await comment.inputValue(), wishes);
     assert.equal(await page.locator(".mvp-result.has-recipe h2").innerText(), title);
     assert.equal(await submit.isEnabled(), true);
 
@@ -49,6 +54,7 @@ async function run() {
     }), { times: 1 });
     await submit.click();
     await page.locator(".mvp-error").filter({ hasText: "временно недоступен" }).waitFor();
+    assert.equal(await comment.inputValue(), wishes);
     assert.equal(await page.locator(".mvp-result.has-recipe h2").innerText(), title);
     assert.equal(await submit.isEnabled(), true);
     const repeated = page.waitForResponse(`${api}/api/v1/mvp/recipes/generate`);

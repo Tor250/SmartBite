@@ -1039,6 +1039,12 @@ components:
           type: array
           maxItems: 30
           title: Exclusions
+        request_context:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Request Context
       additionalProperties: false
       type: object
       required:

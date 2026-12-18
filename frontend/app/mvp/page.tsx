@@ -22,6 +22,7 @@ function parseProducts(value: string): string[] {
 export default function MvpPage() {
   const [products, setProducts] = useState("");
   const [exclusions, setExclusions] = useState("");
+  const [comment, setComment] = useState("");
   const [recipe, setRecipe] = useState<Recipe | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -39,7 +40,7 @@ export default function MvpPage() {
     try {
       const result = await api<Recipe>("/api/v1/mvp/recipes/generate", {
         method: "POST",
-        body: JSON.stringify({ products: items, exclusions: parseProducts(exclusions) }),
+        body: JSON.stringify({ products: items, exclusions: parseProducts(exclusions), request_context: comment.trim() || null }),
       });
       setRecipe(result);
     } catch (caught) {
@@ -76,6 +77,9 @@ export default function MvpPage() {
             maxLength={1000}
           />
           <p className="mvp-hint">Разделяйте продукты запятыми, точкой с запятой или переносом строки.</p>
+          <label htmlFor="mvp-comment">Пожелания к рецепту <span>(необязательно)</span></label>
+          <textarea id="mvp-comment" value={comment} onChange={(event) => setComment(event.target.value)} maxLength={1000} rows={4} placeholder="Опишите своими словами: на сколько человек, какого вкуса хочется и что ещё учесть." />
+          <p className="mvp-hint">Можно дополнить пожелания и подобрать рецепт ещё раз.</p>
           <label htmlFor="mvp-exclusions">Исключить из рецепта <span>(необязательно)</span></label>
           <input
             id="mvp-exclusions"

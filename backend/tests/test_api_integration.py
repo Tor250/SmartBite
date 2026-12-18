@@ -101,6 +101,18 @@ def test_anonymous_preferences_generation_marks_products_to_buy(api_client):
     assert response.json()["missing_products"] == ["томат", "лук"]
 
 
+def test_presentation_mvp_accepts_free_comment_without_extra_filters(api_client):
+    comment = "На двоих.\nСоус подать отдельно, хочу рассыпчатый рис."
+    response = api_client.post("/api/v1/mvp/recipes/generate", json={
+        "products": ["рис", "томат"], "request_context": comment,
+    })
+    assert response.status_code == 200
+    assert response.json()["request_context"] == comment
+    assert api_client.post("/api/v1/mvp/recipes/generate", json={
+        "products": ["рис"], "request_context": "x" * 1001,
+    }).status_code == 422
+
+
 def test_anonymous_generation_returns_requested_cooking_context(api_client):
     response = api_client.post(
         "/api/v1/recipes/generate",

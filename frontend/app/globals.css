@@ -101,6 +101,10 @@ button:disabled { cursor: wait; opacity: .58; }
 .equipment-extra { margin-top: 7px; }
 .equipment-more { min-height: 26px; padding: 4px 9px; border: 1px dashed var(--olive); background: transparent; color: var(--olive-dark); cursor: pointer; font-size: 9px; }
 .equipment-choice { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 4px 8px; border: 1px solid var(--line-soft); color: var(--ink-muted); cursor: pointer; font-size: 9px; }
+.equipment-custom { margin-top: 16px; }
+.equipment-custom-row { display: flex; align-items: center; gap: 10px; }
+.equipment-custom-row input { min-width: 0; }
+.equipment-custom-row .button { flex: none; font-size: 14px; }
 .equipment-choice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .equipment-choice.selected { border-color: var(--olive); background: var(--selected-bg); color: var(--olive-dark); }
 .checkmark { width: 12px; height: 12px; display: grid; place-items: center; border: 1px solid #bfc2b8; font-size: 8px; }

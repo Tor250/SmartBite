@@ -44,8 +44,23 @@ async function run() {
     };
 
     await page.goto(web);
-    await page.getByLabel("Что есть дома?").fill("рис, томат");
+    await page.getByLabel("Из каких продуктов готовим?").fill("рис, томат");
+    const freeComment = "На двоих.\nХочу рассыпчатый рис, соус подать отдельно.";
+    await page.getByLabel("Что ещё учесть?", { exact: false }).fill(freeComment);
+    await page.getByRole("checkbox", { name: "Сковорода на плите", exact: true }).check();
+    await page.getByRole("checkbox", { name: "Духовка", exact: true }).check();
+    await page.getByRole("button", { name: "+ Другой вариант", exact: true }).click();
+    await page.getByLabel("Свой вариант", { exact: true }).fill("Казан");
+    await page.getByRole("button", { name: "Добавить", exact: true }).click();
+    await page.getByLabel("Свой вариант", { exact: true }).fill("  кАзАн  ");
+    assert.equal(await page.getByRole("button", { name: "Добавить", exact: true }).isDisabled(), true);
+    await page.getByLabel("Свой вариант", { exact: true }).fill("");
+    await page.screenshot({ path: `${screenshots}/request-desktop.png`, fullPage: true });
+    const initialRequest = page.waitForRequest(`${apiOrigin}/api/v1/recipes/generate`);
     await page.getByRole("button", { name: "Подобрать рецепт", exact: false }).first().click();
+    const initialPayload = (await initialRequest).postDataJSON();
+    assert.ok(initialPayload.request_context.includes(freeComment));
+    assert.deepEqual(initialPayload.equipment, ["Сковорода на плите", "Духовка", "Казан"]);
     await page.locator(".recipe-result h2").waitFor();
     await page.getByRole("button", { name: "Задать вопрос", exact: true }).click();
     await page.getByPlaceholder("Что объяснить подробнее?").fill("Как проверить готовность риса?");
@@ -55,7 +70,17 @@ async function run() {
     assert.equal(anonymousResponse.status(), 200);
     const refinementPayload = anonymousResponse.request().postDataJSON();
     assert.equal(refinementPayload.source.mode, "from_products");
+    assert.ok(refinementPayload.source.request_context.includes(freeComment));
     assert.deepEqual(refinementPayload.recipe.ingredients.map((item) => item.name), ["рис", "томат"]);
+    await page.getByRole("button", { name: "Другой рецепт по тем же вводным", exact: true }).click();
+    const replacementComment = "Хочу другое блюдо.\nСоус подать отдельно.";
+    await page.getByLabel("Что учесть в новом рецепте?", { exact: false }).fill(replacementComment);
+    const replacement = page.waitForResponse(`${apiOrigin}/api/v1/recipes/refine`);
+    await page.getByRole("button", { name: "Предложить другой рецепт", exact: false }).click();
+    const replacementResponse = await replacement;
+    assert.equal(replacementResponse.status(), 200);
+    assert.equal(replacementResponse.request().postDataJSON().instruction, replacementComment);
+    assert.equal(replacementResponse.request().postDataJSON().scope, "replace");
     await page.getByRole("button", { name: "Изменить запрос", exact: false }).click();
     await page.getByRole("button", { name: "Войти", exact: true }).first().click();
     await dialog.getByRole("button", { name: "Регистрация", exact: true }).click();
@@ -73,7 +98,14 @@ async function run() {
     await dialog.getByRole("button", { name: "Пропустить, заполню позже" }).click();
     await dialog.waitFor({ state: "hidden" });
 
-    await page.getByLabel("Что есть дома?").fill("рис, томат");
+    await openAccount();
+    await dialog.getByLabel("Предпочтения в еде", { exact: false }).fill("итальянская кухня");
+    await dialog.getByLabel("Продукты, которые не предлагать", { exact: false }).fill("молоко");
+    await page.screenshot({ path: `${screenshots}/profile-desktop.png`, fullPage: true });
+    await dialog.getByRole("button", { name: "Сохранить профиль", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.getByLabel("Вкусы и стиль", { exact: false }).fill("неострое");
+    await page.getByLabel("Из каких продуктов готовим?").fill("рис, томат");
     await page.getByRole("button", { name: "Подобрать рецепт", exact: false }).first().click();
     await page.locator(".recipe-result h2").waitFor();
     const title = await page.locator(".recipe-result h2").innerText();
@@ -89,7 +121,7 @@ async function run() {
     await page.getByRole("button", { name: "Сохранить в книгу", exact: true }).click();
     await page.getByRole("button", { name: "В книге рецептов ✓" }).waitFor();
     await page.locator(".rating-row > div").first().getByRole("button", { name: "Да", exact: true }).click();
-    await page.getByLabel("Комментарий", { exact: false }).fill("Приготовлю ещё");
+    await page.locator(".feedback-box").getByLabel("Комментарий", { exact: false }).fill("Приготовлю ещё");
     await page.getByRole("button", { name: "Сохранить отзыв", exact: true }).click();
     await page.getByRole("button", { name: "Оценка сохранена ✓" }).waitFor();
     await page.getByRole("button", { name: "Поделиться", exact: false }).click();
@@ -109,9 +141,13 @@ async function run() {
     await page.getByLabel("Найти рецепт").fill("томат");
     await page.locator(".library-card").click();
     await page.locator(".recipe-result h2").waitFor();
-    assert.equal(await page.getByLabel("Комментарий", { exact: false }).inputValue(), "Приготовлю ещё");
+    assert.equal(await page.locator(".feedback-box").getByLabel("Комментарий", { exact: false }).inputValue(), "Приготовлю ещё");
     await page.getByRole("button", { name: "Изменить запрос", exact: false }).click();
-    assert.equal(await page.getByLabel("Что есть дома?").inputValue(), "рис, томат");
+    assert.equal(await page.getByLabel("Из каких продуктов готовим?").inputValue(), "рис, томат");
+    await openAccount();
+    assert.equal(await dialog.getByLabel("Предпочтения в еде", { exact: false }).inputValue(), "итальянская кухня");
+    assert.equal(await dialog.getByLabel("Продукты, которые не предлагать", { exact: false }).inputValue(), "молоко");
+    await dialog.getByRole("button", { name: "Закрыть", exact: true }).click();
 
     await page.getByRole("tab", { name: "По настроению", exact: false }).click();
     await page.getByLabel("Чего хочется?").fill("быстрый ужин");
@@ -128,7 +164,7 @@ async function run() {
     assert.equal(await dialog.getByLabel("Предпочтения", { exact: false }).inputValue(), "без жарки");
     await dialog.getByRole("button", { name: "Выйти", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
-    assert.equal(await page.getByLabel("Что есть дома?").inputValue(), "");
+    assert.equal(await page.getByLabel("Из каких продуктов готовим?").inputValue(), "");
     assert.equal(await page.locator(".history-section").count(), 0);
     assert.equal(await page.evaluate(() => sessionStorage.getItem("smartbite-token")), null);
 
