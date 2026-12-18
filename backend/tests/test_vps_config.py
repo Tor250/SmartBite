@@ -4,12 +4,27 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 
 path = Path(__file__).resolve().parents[2] / "scripts" / "check_vps_config.py"
 spec = importlib.util.spec_from_file_location("smartbite_vps_config_test", path)
 vps = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(vps)
+
+
+def test_preview_only_opens_loopback_and_keeps_real_services():
+    # Предпросмотр не должен подменять генератор или постоянную PostgreSQL.
+    preview = Path(__file__).resolve().parents[2] / "deploy" / "compose.preview.yaml"
+    config = yaml.load(preview.read_text(), Loader=yaml.BaseLoader)
+    assert set(config["services"]) == {"backend", "proxy"}
+    assert config["services"]["backend"]["environment"] == {
+        "SMARTBITE_CORS_ORIGINS": "http://localhost:3002",
+    }
+    assert config["services"]["proxy"] == {
+        "environment": {"PUBLIC_ORIGIN": "http://localhost"},
+        "ports": ["127.0.0.1:8080:80"],
+    }
 
 
 @pytest.fixture

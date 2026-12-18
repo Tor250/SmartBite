@@ -1,0 +1,11 @@
+# Доступ только через SSH-туннель до подключения домена и HTTPS.
+# Настройки PostgreSQL, почты и генератора остаются из основного Compose.
+services:
+  backend:
+    environment:
+      SMARTBITE_CORS_ORIGINS: http://localhost:3002
+  proxy:
+    environment:
+      PUBLIC_ORIGIN: http://localhost
+    ports: !override
+      - "127.0.0.1:8080:80"
