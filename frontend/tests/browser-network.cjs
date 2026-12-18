@@ -19,11 +19,15 @@ async function run() {
     page.on("pageerror", (error) => errors.push(error.message));
     const network = await context.newCDPSession(page);
     await network.send("Network.enable");
-    await network.send("Network.emulateNetworkConditions", {
+    const edge = process.env.SMARTBITE_TEST_NETWORK_PROFILE === "edge";
+    await network.send("Network.emulateNetworkConditions", edge ? {
+      offline: false, latency: 800, downloadThroughput: 24 * 1024,
+      uploadThroughput: 8 * 1024, connectionType: "cellular2g",
+    } : {
       offline: false, latency: 300, downloadThroughput: 80 * 1024,
       uploadThroughput: 30 * 1024, connectionType: "cellular3g",
     });
-    await page.goto(`${web}/mvp`);
+    await page.goto(`${web}/mvp`, { timeout: 60000 });
     const products = page.getByLabel("Продукты", { exact: true });
     const submit = page.getByRole("button", { name: "Подобрать рецепт", exact: false });
     await products.fill("рис, томат");
@@ -66,6 +70,7 @@ async function run() {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     await page.screenshot({ path: `${screenshots}/mvp-network-mobile.png`, fullPage: true });
     assert.deepEqual(errors, []);
+    console.log(`Профиль сети: ${edge ? "EDGE, 800 мс, 24/8 КБ/с" : "3G, 300 мс, 80/30 КБ/с"}`);
     console.log("Браузер: медленная сеть, обрыв связи, HTTP 503, повторная попытка, сохранение ввода и результата, корреляция и мобильный экран — успешно.");
   } finally { await browser.close(); }
 }

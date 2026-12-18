@@ -79,6 +79,13 @@ def test_smtp_sender_reports_recipient_rejection(monkeypatch):
     assert smtp.message["Subject"] == "Восстановление пароля SmartBite"
 
 
+def test_smtp_login_code_has_separate_subject(monkeypatch):
+    smtp = FakeSMTP()
+    monkeypatch.setattr("app.smtp_sender.smtplib.SMTP", lambda *_args, **_kwargs: smtp)
+    assert SMTPCodeSender(settings()).send_code("cook@example.test", CodePurpose.LOGIN, "123456") is DeliveryStatus.ACCEPTED
+    assert smtp.message["Subject"] == "Код входа в SmartBite"
+
+
 def test_smtp_ssl_connection_skips_starttls(monkeypatch):
     smtp = FakeSMTP()
     calls = []

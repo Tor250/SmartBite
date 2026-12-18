@@ -6,6 +6,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from .recipe_schema import RECIPE_RESPONSE_SCHEMA
+from .provider_http import proxy_opener
 
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
@@ -15,10 +16,14 @@ MAX_PROVIDER_RESPONSE_BYTES = 100_000
 class GeminiRecipeJsonClient:
     """Вызов Gemini Generate Content без передачи типов поставщика в прикладной код."""
 
-    def __init__(self, api_key: str, model: str, opener=urlopen):
+    def __init__(self, api_key: str, model: str, opener=urlopen, response_schema=None):
         self._api_key = api_key
         self._model = model
         self._opener = opener
+        self._response_schema = response_schema if response_schema is not None else RECIPE_RESPONSE_SCHEMA
+
+    def for_schema(self, schema: dict):
+        return GeminiRecipeJsonClient(self._api_key, self._model, self._opener, schema)
 
     def request_json(self, system_instruction: str, input_json: str) -> str:
         endpoint = (
@@ -32,7 +37,7 @@ class GeminiRecipeJsonClient:
                 "responseFormat": {
                     "text": {
                         "mimeType": "APPLICATION_JSON",
-                        "schema": RECIPE_RESPONSE_SCHEMA,
+                        "schema": self._response_schema,
                     }
                 },
                 "temperature": 0.3,
@@ -72,4 +77,5 @@ def create_client() -> GeminiRecipeJsonClient:
         raise RuntimeError("Задайте GEMINI_API_KEY для подключения Gemini API.")
 
     model = os.getenv("SMARTBITE_GEMINI_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
-    return GeminiRecipeJsonClient(api_key, model)
+    proxy = os.getenv("SMARTBITE_GEMINI_PROXY_URL", "").strip()
+    return GeminiRecipeJsonClient(api_key, model, proxy_opener(proxy) if proxy else urlopen)

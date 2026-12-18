@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from ..recipe_review import RecipeReviewer, ReviewRejected
 
 from ..generator import RecipeDraft, RecipeGenerator, RecipeIngredient, RecipeStep, is_valid_quantity
 from ..safety import (
@@ -28,6 +29,9 @@ class GenerateRecipeCommand:
     difficulty: int | None = None
     equipment: list[str] | None = None
     request_context: str | None = None
+    ai_review_enabled: bool = False
+    health_context: list[str] | None = None
+    provider: str = "default"
 
 
 @dataclass(frozen=True)
@@ -40,9 +44,10 @@ class GeneratedRecipe:
     difficulty: int | None = None
     equipment: list[str] | None = None
     request_context: str | None = None
+    review_status: str = "not_requested"
 
 
-def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator) -> GeneratedRecipe:
+def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, reviewer: RecipeReviewer | None = None) -> GeneratedRecipe:
     products = [item.strip() for item in command.products if item.strip()]
     preferences = [item.strip() for item in command.preferences if item.strip()]
     description_parts = [command.description.strip()] if command.description and command.description.strip() else []
@@ -59,9 +64,9 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator) 
         raise RecipeRequestError("Название техники слишком длинное.")
     if equipment:
         description_parts.append(
-            "Для этого рецепта пользователь выбрал варианты приготовления: " + ", ".join(equipment)
+            "Для этого рецепта пользователь выбрал способы и кухонные принадлежности: " + ", ".join(equipment)
             + ". Выбери подходящий вариант из списка; использовать все сразу не нужно. "
-            "Не требуй другую специальную технику. Кастрюля или сковорода на плите подразумевает использование плиты."
+            "Не требуй другую специальную технику. Кастрюля или сковорода на плите подразумевает использование плиты. Формы, коврики и другая посуда уточняют приготовление и не являются приборами нагрева."
         )
     request_context = command.request_context.strip() if command.request_context else None
     if request_context:
@@ -125,6 +130,9 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator) 
     unlisted_mentions = mentioned_known_ingredients(
         " ".join([draft.title, *(step.instruction for step in steps)])
     ) - listed_ingredients
+    for generic, specific in {"мука": {"пшеница"}, "хлеб": {"ржаной хлеб"}, "рыба": {"лосось"}}.items():
+        if listed_ingredients & specific:
+            unlisted_mentions.discard(generic)
     if command.mode == "from_products":
         # Вода для варки или промывания — способ приготовления, а не продукт из запасов.
         unlisted_mentions.discard("вода")
@@ -146,7 +154,7 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator) 
         if outside_inventory:
             raise RecipeRequestError("В рецепте появились продукты, которых нет в вашем списке.")
 
-    return GeneratedRecipe(
+    candidate = GeneratedRecipe(
         title=draft.title.strip(),
         ingredients=ingredients,
         preparation_time_minutes=draft.preparation_time_minutes,
@@ -160,3 +168,14 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator) 
         equipment=equipment,
         request_context=request_context,
     )
+    if command.ai_review_enabled:
+        if reviewer is None:
+            raise RecipeSafetyCheckError("Дополнительная ИИ-проверка не настроена. Рецепт не показан.")
+        try:
+            reviewer.check(candidate, exclusions=command.exclusions, preferences=preferences,
+                           equipment=equipment, context=request_context, health_context=command.health_context or [])
+        except ReviewRejected as error:
+            raise RecipeRequestError(str(error)) from error
+        except Exception as error:
+            raise RecipeSafetyCheckError("Дополнительная проверка недоступна. Рецепт не показан; попробуйте ещё раз.") from error
+    return replace(candidate, review_status="passed") if command.ai_review_enabled else candidate

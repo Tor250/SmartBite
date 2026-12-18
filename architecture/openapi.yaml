@@ -202,6 +202,150 @@ paths:
           description: Successful Response
       security:
       - HTTPBearer: []
+  /api/auth/login/code/request:
+    post:
+      tags:
+      - Аккаунт
+      summary: Request Login Code
+      operationId: request_login_code_api_auth_login_code_request_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailRequest'
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          description: Код неверен, истёк или уже использован
+        '429':
+          description: Слишком частый запрос кода; срок повтора указан в Retry-After
+        '503':
+          description: Отправка почты не настроена или недоступна
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/auth/login/code/verify:
+    post:
+      tags:
+      - Аккаунт
+      summary: Verify Login Code
+      operationId: verify_login_code_api_auth_login_code_verify_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CodeRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Код неверен, истёк или уже использован
+        '429':
+          description: Слишком частый запрос кода; срок повтора указан в Retry-After
+        '503':
+          description: Отправка почты не настроена или недоступна
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/nutrition/catalog:
+    get:
+      tags:
+      - КБЖУ
+      summary: Catalog
+      operationId: catalog_api_nutrition_catalog_get
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+          default: ''
+          title: Q
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Food'
+                title: Response Catalog Api Nutrition Catalog Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/nutrition/product/{barcode}:
+    get:
+      tags:
+      - КБЖУ
+      summary: Product
+      operationId: product_api_nutrition_product__barcode__get
+      parameters:
+      - name: barcode
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Barcode
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Food'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/nutrition/estimate:
+    post:
+      tags:
+      - КБЖУ
+      summary: Calculate
+      operationId: calculate_api_nutrition_estimate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstimateRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NutritionResult'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/health:
     get:
       summary: Health
@@ -348,6 +492,86 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
       security:
       - HTTPBearer: []
+  /api/recipes/page:
+    get:
+      summary: Paged Recipes
+      operationId: paged_recipes_api_recipes_page_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: kind
+        in: query
+        required: false
+        schema:
+          enum:
+          - history
+          - saved
+          type: string
+          default: history
+          title: Kind
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 12
+          title: Page Size
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+          default: ''
+          title: Q
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipePage'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/recipes/import:
+    post:
+      summary: Save Transient Recipe
+      operationId: save_transient_recipe_api_recipes_import_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveTransientRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
   /api/recipes:
     get:
       summary: List Recipes
@@ -405,6 +629,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/recipes/refine-transient:
+    post:
+      summary: Refine Transient Recipe
+      operationId: refine_transient_recipe_api_recipes_refine_transient_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnonymousRefineRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MvpRecipeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
   /api/recipes/{recipe_id}/refine:
     post:
       summary: Refine Recipe
@@ -538,6 +787,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      summary: Unsave Recipe
+      operationId: unsave_recipe_api_recipes__recipe_id__save_delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: recipe_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Recipe Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/recipes/{recipe_id}:
     get:
       summary: Get Recipe
@@ -617,6 +891,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/generation/options:
+    get:
+      summary: Generation Options
+      operationId: generation_options_api_generation_options_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /api/cooking/options:
+    get:
+      summary: Cooking Options
+      operationId: cooking_options_api_cooking_options_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+  /api/generation/capabilities:
+    get:
+      summary: Generation Capabilities
+      operationId: generation_capabilities_api_generation_capabilities_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenerationCapabilities'
 components:
   schemas:
     AnalyticsResponse:
@@ -700,6 +1005,54 @@ components:
       - user_id
       - email
       title: AuthResponse
+    CalculatedItem:
+      properties:
+        name:
+          type: string
+          title: Name
+        grams:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Grams
+        food_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Food Id
+        product:
+          anyOf:
+          - $ref: '#/components/schemas/Food'
+          - type: 'null'
+        nutrients:
+          anyOf:
+          - $ref: '#/components/schemas/Facts'
+          - type: 'null'
+      type: object
+      required:
+      - name
+      - grams
+      - food_id
+      - product
+      - nutrients
+      title: CalculatedItem
+    CodeRequest:
+      properties:
+        email:
+          type: string
+          maxLength: 320
+          minLength: 3
+          pattern: ^\s*[^\s@]+@[^\s@]+\.[^\s@]+\s*$
+          title: Email
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+          title: Code
+      type: object
+      required:
+      - email
+      - code
+      title: CodeRequest
     Credentials:
       properties:
         email:
@@ -753,6 +1106,76 @@ components:
       - code
       - password
       title: EmailVerificationRequest
+    EstimateRequest:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/NutritionItem'
+          type: array
+          maxItems: 40
+          minItems: 1
+          title: Items
+        servings:
+          type: integer
+          maximum: 20.0
+          minimum: 1.0
+          title: Servings
+          default: 1
+      type: object
+      required:
+      - items
+      title: EstimateRequest
+    Facts:
+      properties:
+        kcal:
+          type: number
+          title: Kcal
+        protein:
+          type: number
+          title: Protein
+        fat:
+          type: number
+          title: Fat
+        carbs:
+          type: number
+          title: Carbs
+      type: object
+      required:
+      - kcal
+      - protein
+      - fat
+      - carbs
+      title: Facts
+    Food:
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        per_100g:
+          $ref: '#/components/schemas/Facts'
+        source:
+          type: string
+          title: Source
+        source_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Url
+        kind:
+          type: string
+          title: Kind
+      type: object
+      required:
+      - id
+      - name
+      - per_100g
+      - source
+      - source_url
+      - kind
+      title: Food
     GenerateRequest:
       properties:
         mode:
@@ -812,10 +1235,33 @@ components:
             maxLength: 1000
           - type: 'null'
           title: Request Context
+        provider:
+          anyOf:
+          - type: string
+            enum:
+            - default
+            - gemini
+            - qwen
+          - type: 'null'
+          title: Provider
+        ai_review_enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Ai Review Enabled
       type: object
       required:
       - mode
       title: GenerateRequest
+    GenerationCapabilities:
+      properties:
+        health_context_available:
+          type: boolean
+          title: Health Context Available
+      type: object
+      required:
+      - health_context_available
+      title: GenerationCapabilities
     HTTPValidationError:
       properties:
         detail:
@@ -840,6 +1286,41 @@ components:
       - name
       - quantity
       title: IngredientResponse
+    Label:
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Name
+        kcal:
+          type: number
+          maximum: 1000.0
+          minimum: 0.0
+          title: Kcal
+        protein:
+          type: number
+          maximum: 100.0
+          minimum: 0.0
+          title: Protein
+        fat:
+          type: number
+          maximum: 100.0
+          minimum: 0.0
+          title: Fat
+        carbs:
+          type: number
+          maximum: 100.0
+          minimum: 0.0
+          title: Carbs
+      type: object
+      required:
+      - name
+      - kcal
+      - protein
+      - fat
+      - carbs
+      title: Label
     MessageResponse:
       properties:
         message:
@@ -851,6 +1332,14 @@ components:
       title: MessageResponse
     MvpGenerateRequest:
       properties:
+        provider:
+          type: string
+          enum:
+          - default
+          - gemini
+          - qwen
+          title: Provider
+          default: default
         mode:
           type: string
           enum:
@@ -909,6 +1398,10 @@ components:
             maxLength: 1000
           - type: 'null'
           title: Request Context
+        ai_review_enabled:
+          type: boolean
+          title: Ai Review Enabled
+          default: false
       additionalProperties: false
       type: object
       title: MvpGenerateRequest
@@ -967,6 +1460,21 @@ components:
           - demo
           - ai
           title: Generator
+        provider:
+          type: string
+          enum:
+          - default
+          - gemini
+          - qwen
+          title: Provider
+          default: default
+        review_status:
+          type: string
+          enum:
+          - not_requested
+          - passed
+          title: Review Status
+          default: not_requested
       type: object
       required:
       - mode
@@ -976,6 +1484,77 @@ components:
       - warning
       - generator
       title: MvpRecipeResponse
+    NutritionItem:
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+        quantity:
+          anyOf:
+          - type: string
+            maxLength: 40
+          - type: 'null'
+          title: Quantity
+        food_id:
+          anyOf:
+          - type: string
+            maxLength: 40
+          - type: 'null'
+          title: Food Id
+        grams:
+          anyOf:
+          - type: number
+            maximum: 10000.0
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Grams
+        label:
+          anyOf:
+          - $ref: '#/components/schemas/Label'
+          - type: 'null'
+      type: object
+      required:
+      - name
+      title: NutritionItem
+    NutritionResult:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/CalculatedItem'
+          type: array
+          title: Items
+        servings:
+          type: integer
+          title: Servings
+        complete:
+          type: boolean
+          title: Complete
+        missing:
+          items:
+            type: string
+          type: array
+          title: Missing
+        total:
+          $ref: '#/components/schemas/Facts'
+        per_serving:
+          anyOf:
+          - $ref: '#/components/schemas/Facts'
+          - type: 'null'
+        note:
+          type: string
+          title: Note
+      type: object
+      required:
+      - items
+      - servings
+      - complete
+      - missing
+      - total
+      - per_serving
+      - note
+      title: NutritionResult
     PasswordResetRequest:
       properties:
         email:
@@ -991,7 +1570,7 @@ components:
         password:
           type: string
           maxLength: 128
-          minLength: 8
+          minLength: 10
           title: Password
       type: object
       required:
@@ -1053,6 +1632,14 @@ components:
       description: Узкий HTTP-контракт демонстрационного сценария MVP.
     ProfileResponse:
       properties:
+        provider:
+          type: string
+          enum:
+          - default
+          - gemini
+          - qwen
+          title: Provider
+          default: default
         preferences:
           items:
             type: string
@@ -1065,6 +1652,48 @@ components:
           type: array
           maxItems: 30
           title: Exclusions
+        allergies:
+          items:
+            type: string
+          type: array
+          maxItems: 30
+          title: Allergies
+        conditions:
+          items:
+            type: string
+          type: array
+          maxItems: 30
+          title: Conditions
+        medications:
+          items:
+            type: string
+          type: array
+          maxItems: 30
+          title: Medications
+        use_preferences:
+          type: boolean
+          title: Use Preferences
+          default: true
+        learn_from_feedback:
+          type: boolean
+          title: Learn From Feedback
+          default: true
+        collect_statistics:
+          type: boolean
+          title: Collect Statistics
+          default: true
+        save_history:
+          type: boolean
+          title: Save History
+          default: true
+        ai_review_enabled:
+          type: boolean
+          title: Ai Review Enabled
+          default: false
+        share_health_context:
+          type: boolean
+          title: Share Health Context
+          default: false
         email:
           type: string
           title: Email
@@ -1074,6 +1703,14 @@ components:
       title: ProfileResponse
     ProfileUpdate:
       properties:
+        provider:
+          type: string
+          enum:
+          - default
+          - gemini
+          - qwen
+          title: Provider
+          default: default
         preferences:
           items:
             type: string
@@ -1086,6 +1723,48 @@ components:
           type: array
           maxItems: 30
           title: Exclusions
+        allergies:
+          items:
+            type: string
+          type: array
+          maxItems: 30
+          title: Allergies
+        conditions:
+          items:
+            type: string
+          type: array
+          maxItems: 30
+          title: Conditions
+        medications:
+          items:
+            type: string
+          type: array
+          maxItems: 30
+          title: Medications
+        use_preferences:
+          type: boolean
+          title: Use Preferences
+          default: true
+        learn_from_feedback:
+          type: boolean
+          title: Learn From Feedback
+          default: true
+        collect_statistics:
+          type: boolean
+          title: Collect Statistics
+          default: true
+        save_history:
+          type: boolean
+          title: Save History
+          default: true
+        ai_review_enabled:
+          type: boolean
+          title: Ai Review Enabled
+          default: false
+        share_health_context:
+          type: boolean
+          title: Share Health Context
+          default: false
       type: object
       title: ProfileUpdate
     RatingRequest:
@@ -1106,12 +1785,55 @@ components:
             maxLength: 1000
           - type: 'null'
           title: Review
+        taste_score:
+          anyOf:
+          - type: integer
+            maximum: 5.0
+            minimum: 1.0
+          - type: 'null'
+          title: Taste Score
+        clarity_score:
+          anyOf:
+          - type: integer
+            maximum: 5.0
+            minimum: 1.0
+          - type: 'null'
+          title: Clarity Score
       type: object
       title: RatingRequest
+    RecipePage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/RecipeResponse'
+          type: array
+          title: Items
+        total:
+          type: integer
+          title: Total
+        page:
+          type: integer
+          title: Page
+        page_size:
+          type: integer
+          title: Page Size
+        pages:
+          type: integer
+          title: Pages
+      type: object
+      required:
+      - items
+      - total
+      - page
+      - page_size
+      - pages
+      title: RecipePage
     RecipeResponse:
       properties:
         id:
-          type: integer
+          anyOf:
+          - type: integer
+          - type: 'null'
           title: Id
         mode:
           type: string
@@ -1209,6 +1931,37 @@ components:
             type: string
           type: array
           title: Request Exclusions
+        taste_score:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Taste Score
+        clarity_score:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Clarity Score
+        created_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Created At
+        provider:
+          type: string
+          enum:
+          - default
+          - gemini
+          - qwen
+          title: Provider
+          default: default
+        review_status:
+          type: string
+          enum:
+          - not_requested
+          - passed
+          title: Review Status
+          default: not_requested
       type: object
       required:
       - id
@@ -1257,6 +2010,20 @@ components:
             maxLength: 1000
           - type: 'null'
           title: Request Context
+        provider:
+          anyOf:
+          - type: string
+            enum:
+            - default
+            - gemini
+            - qwen
+          - type: 'null'
+          title: Provider
+        ai_review_enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Ai Review Enabled
       type: object
       required:
       - scope
@@ -1356,6 +2123,17 @@ components:
       - message
       - email
       title: RegistrationResponse
+    SaveTransientRequest:
+      properties:
+        source:
+          $ref: '#/components/schemas/MvpGenerateRequest'
+        recipe:
+          $ref: '#/components/schemas/RefinementSource'
+      type: object
+      required:
+      - source
+      - recipe
+      title: SaveTransientRequest
     ShareResponse:
       properties:
         share_url:
@@ -1431,6 +2209,11 @@ components:
         type:
           type: string
           title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
       type: object
       required:
       - loc

@@ -48,6 +48,13 @@ erDiagram
     PROFILES {
         int id PK
         int user_id FK,UK
+        bool use_preferences
+        bool learn_from_feedback
+        bool collect_statistics
+        bool save_history
+        bool ai_review_enabled
+        bool share_health_context
+        string provider
     }
     PROFILE_SETTINGS {
         int profile_id PK,FK
@@ -67,6 +74,8 @@ erDiagram
         int user_id FK
         string mode
         bool is_saved
+        string provider
+        string review_status
         string share_token UK
         string description
         string title
@@ -116,6 +125,8 @@ erDiagram
         bool suitable
         bool liked
         string review
+        int taste_score
+        int clarity_score
         datetime created_at
     }
     USAGE_EVENTS {
@@ -132,8 +143,8 @@ erDiagram
 | --- | --- |
 | `users` | Учётная запись. `id` — первичный ключ, `email` уникален; `email_verified_at` хранит время подтверждения адреса. |
 | `email_codes` | Один актуальный выпуск на адрес и цель. Составной ключ `(email, purpose)`, внешний ключ на `users.email`. Хранятся HMAC-хеш, идентификатор выпуска, версия, срок, число попыток и статус. Записи удаляются вместе с аккаунтом. |
-| `profiles` | Один профиль на пользователя. `user_id` — внешний ключ и уникальный столбец. |
-| `profile_settings` | По одному значению предпочтения или исключения в строке. Первичный ключ: `(profile_id, kind, position)`; `kind` ограничен значениями `preference` и `exclusion`. Позиция сохраняет исходный порядок. |
+| `profiles` | Один профиль и независимые настройки персонализации/данных на пользователя. `provider` выбирает настроенного поставщика; `user_id` — внешний ключ и уникальный столбец. |
+| `profile_settings` | По одному значению вкусов, исключений, аллергий, заболеваний или препаратов в строке. Первичный ключ: `(profile_id, kind, position)`; `kind` ограничен значениями `preference`, `exclusion`, `allergy`, `condition`, `medication`. Позиция сохраняет исходный порядок. |
 | `login_sessions` | Сессии пользователя. Хранится хеш токена; `token_hash` уникален. |
 | `recipes` | Основные атрибуты рецепта и его владелец. Время приготовления может отсутствовать. |
 | `recipe_input_products` | Продукты, указанные для запроса. Ключ `(recipe_id, position)`. |
@@ -176,3 +187,5 @@ ORM сохраняет удобное для приложения предста
 Миграция `d7c4a1e82b90` переносит существующие списки профиля и рецептов в дочерние таблицы, сохраняя значения и порядок. Автоматические интеграционные тесты проверяют миграцию вперёд и назад на SQLite. Отдельные тесты PostgreSQL запускаются в CI и проверяют сохранение, восстановление порядка и ограничения связей в целевой СУБД.
 
 При выдаче и сохранении рецепта backend проверяет его ингредиенты по активным исключениям. В текущей модели книга и оценки принадлежат владельцу рецепта. Целевая таблица связей расширит книгу так, чтобы пользователь мог сохранить полученный по ссылке рецепт в своей коллекции.
+
+Миграции `91dc2b790fa6`, `ab41d1b795c2` и `dc02510e2a38` добавляют настройки данных, оценки вкуса/понятности, цель кода `login` и поставщика. История использует составной индекс `(user_id, created_at, id)`. КБЖУ рассчитываются отдельно; таблиц сохранённых уточнений расчёта пока нет.

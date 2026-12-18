@@ -104,4 +104,6 @@ class SMTPCodeSender:
     def _subject(purpose: CodePurpose) -> str:
         if purpose is CodePurpose.EMAIL_VERIFICATION:
             return "Подтверждение адреса SmartBite"
+        if purpose is CodePurpose.LOGIN:
+            return "Код входа в SmartBite"
         return "Восстановление пароля SmartBite"

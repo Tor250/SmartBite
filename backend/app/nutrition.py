@@ -1,0 +1,138 @@
+"""Приблизительные КБЖУ по данным продуктов, без участия генератора рецептов."""
+from collections import OrderedDict, deque
+from dataclasses import dataclass
+import json
+from math import isfinite
+from pathlib import Path
+import re
+from threading import Lock
+from time import monotonic
+from urllib.request import Request, urlopen
+
+CATALOG = json.loads((Path(__file__).parent / "data/nutrition.json").read_text())["products"]
+BY_ID = {item["id"]: item for item in CATALOG}
+KEYS = ("kcal", "protein", "fat", "carbs")
+
+
+def normalized(value: str) -> str:
+    return " ".join(value.casefold().replace("ё", "е").split())
+
+
+def find_product(name: str):
+    value = normalized(name)
+    return next((item for item in CATALOG if value in [normalized(alias) for alias in item["aliases"] + [item["name"]]]), None)
+
+
+def quantity_grams(value: str | None) -> float | None:
+    match = re.fullmatch(r"\s*(\d+(?:[.,]\d+)?)\s*(г|кг|g|kg)\s*", value or "", flags=re.I)
+    if match:
+        amount = float(match[1].replace(",", ".")) * (1000 if match[2].casefold() in {"кг", "kg"} else 1)
+        return amount if 0 < amount <= 10000 else None
+    return None
+
+
+class NutritionUnavailable(RuntimeError):
+    pass
+
+
+class ProductNotFound(ValueError):
+    pass
+
+
+class OpenFoodFactsCatalog:
+    """Ограниченный по размеру и времени кеш публичных этикеток по штрихкоду."""
+    def __init__(self, opener=urlopen, clock=monotonic):
+        self.opener, self.clock = opener, clock
+        self.cache = OrderedDict()
+        self.calls = deque()
+        self.lock = Lock()
+
+    def cached(self, barcode: str) -> dict:
+        # Расчёт выполняется локально: загрузка этикетки — отдельное действие.
+        with self.lock:
+            value = self.cache.get(barcode)
+            if value and self.clock() - value[0] < 86400:
+                self.cache.move_to_end(barcode)
+                return value[1]
+        raise ProductNotFound("Сначала найдите товар по штрихкоду; сохранённая этикетка отсутствует или устарела.")
+
+    def get(self, barcode: str) -> dict:
+        if not re.fullmatch(r"\d{8,14}", barcode):
+            raise ProductNotFound("Укажите штрихкод из 8–14 цифр.")
+        now = self.clock()
+        with self.lock:
+            if barcode in self.cache:
+                created, product = self.cache[barcode]
+                if now - created < 86400:
+                    self.cache.move_to_end(barcode)
+                    return product
+                del self.cache[barcode]
+            while self.calls and now - self.calls[0] >= 60:
+                self.calls.popleft()
+            if len(self.calls) >= 30:
+                raise NutritionUnavailable("Поиск товаров временно занят. Используйте данные этикетки или повторите через минуту.")
+            self.calls.append(now)
+        url = f"https://world.openfoodfacts.org/api/v2/product/{barcode}.json?fields=product_name,brands,nutriments,nutrition_data_per,product_quantity_unit"
+        request = Request(url, headers={"User-Agent": "SmartBite/0.1 (https://github.com/Tor250/SmartBite)", "Accept": "application/json"})
+        try:
+            with self.opener(request, timeout=5) as response:
+                raw = response.read(128001)
+            if len(raw) > 128000:
+                raise ValueError
+            body = json.loads(raw)
+            if body.get("status") != 1:
+                raise ProductNotFound("Товар не найден. Можно ввести данные этикетки вручную.")
+            value = body["product"]
+            facts = value["nutriments"]
+            per_100g = {"kcal": facts["energy-kcal_100g"], "protein": facts["proteins_100g"], "fat": facts["fat_100g"], "carbs": facts["carbohydrates_100g"]}
+            if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not isfinite(v) or v < 0 or v > (1000 if k == "kcal" else 100) for k, v in per_100g.items()):
+                raise ValueError
+            name = value.get("product_name")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError
+            # API нормализует нутриенты к 100 г/мл. Для жидкостей массу нужно уточнить по этикетке.
+            if value.get("nutrition_data_per") == "100ml" or value.get("product_quantity_unit", "").casefold() in {"ml", "l", "мл", "л"}:
+                raise ProductNotFound("На этикетке данные на 100 мл. Уточните массу и КБЖУ на 100 г вручную.")
+            product = dict(id="off:" + barcode, name=name[:200], per_100g=per_100g, kind="label",
+                           source="Open Food Facts (ODbL)", source_url=f"https://world.openfoodfacts.org/product/{barcode}")
+        except ProductNotFound:
+            raise
+        except Exception as error:
+            raise NutritionUnavailable("Каталог товаров недоступен или данные неполны. Используйте этикетку или усреднённый продукт.") from error
+        with self.lock:
+            self.cache[barcode] = (now, product)
+            while len(self.cache) > 256:
+                self.cache.popitem(last=False)
+        return product
+
+
+def estimate(items: list[dict], servings: int, labels: OpenFoodFactsCatalog) -> dict:
+    rows, totals, missing = [], dict.fromkeys(KEYS, 0.0), []
+    for item in items:
+        product_id = item.get("food_id")
+        custom = item.get("label")
+        if custom:
+            product = dict(id="manual", name=custom["name"], per_100g={key: custom[key] for key in KEYS},
+                           kind="label", source="Этикетка — данные пользователя", source_url=None)
+        elif product_id and product_id.startswith("off:"):
+            product = labels.cached(product_id[4:])
+        elif product_id:
+            product = BY_ID.get(product_id)
+        else:
+            product = find_product(item["name"])
+        grams = item.get("grams")
+        if grams is None:
+            grams = quantity_grams(item.get("quantity"))
+        if product is None or grams is None:
+            missing.append(item["name"])
+        values = {key: round(product["per_100g"][key] * grams / 100, 2) for key in KEYS} if product is not None and grams is not None else None
+        if values:
+            for key in KEYS:
+                totals[key] += values[key]
+        rows.append(dict(name=item["name"], grams=grams, food_id=product["id"] if product else None, product=product, nutrients=values))
+    totals = {key: round(value, 1) for key, value in totals.items()}
+    complete = not missing
+    return dict(items=rows, servings=servings, complete=complete, missing=missing,
+                total=totals, per_serving={key: round(value / servings, 1) for key, value in totals.items()} if complete else None,
+                note="Приблизительный расчёт по массе ингредиентов до приготовления. Изменение массы и потери при готовке не учтены."
+                     if complete else "Расчёт неполный: выберите продукт и массу для каждого ингредиента. Показана только известная часть.")

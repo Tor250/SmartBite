@@ -26,8 +26,25 @@ class EmailNotVerified(ValueError):
 
 
 def validate_password(password: str) -> None:
-    if len(password) < 8 or len(password) > 128:
-        raise ValueError("Пароль должен содержать от 8 до 128 символов.")
+    if len(password.strip()) < 10 or len(password) > 128:
+        raise ValueError("Пароль должен содержать от 10 до 128 символов.")
+    compact = "".join(character for character in password.casefold() if character.isalnum())
+    weak = {"password", "password123", "password1234", "password12345", "qwerty12345", "qwertyuiop",
+            "admin12345", "letmein12345", "welcome123", "пароль12345", "йцукенгшщз"}
+    letters = "".join(character for character in compact if character.isalpha())
+    weak_word = letters in {"password", "qwerty", "admin", "letmein", "welcome", "пароль", "йцукен", "test"}
+    sequential = len(letters) >= 4 and any(letters in alphabet or letters in alphabet[::-1] for alphabet in (
+        "abcdefghijklmnopqrstuvwxyz", "qwertyuiopasdfghjklzxcvbnm", "абвгдеёжзийклмнопрстуфхцчшщъыьэюя", "йцукенгшщзхъфывапролджэячсмитьбю"))
+    if not compact or compact.isdigit() or compact in weak or weak_word or sequential or max((compact.count(c) for c in set(compact)), default=0) >= len(compact) * 0.8 or any(
+        compact == (compact[:width] * (len(compact) // width + 1))[:len(compact)]
+        for width in range(1, min(9, len(compact) // 2 + 1))
+    ):
+        raise ValueError("Выберите менее предсказуемый пароль: без простых повторов и последовательностей.")
+    kinds = sum((any(c.isalpha() for c in password), any(c.isdigit() for c in password),
+                 any(not c.isalnum() and not c.isspace() for c in password)))
+    phrase = len(password) >= 20 and len(password.split()) >= 4
+    if kinds < 2 and not phrase:
+        raise ValueError("Используйте несколько слов или сочетание букв с цифрами или символами.")
 
 
 def hash_password(password: str, salt: bytes | None = None) -> tuple[str, str]:

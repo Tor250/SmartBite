@@ -502,3 +502,64 @@ body[data-theme="night"] { background: #171b1b; color: #f0f0e6; }
   .library-tabs button { flex: 1; padding: 12px; }
   .recipe-delete { margin-left: 0; }
 }
+
+.main-nav { display: flex; flex-wrap: wrap; gap: 20px; font-size: 15px; }
+.main-nav a { color: var(--ink-muted); text-decoration: none; padding: 8px 0; }
+.main-nav a[aria-current="page"] { color: var(--ink); border-bottom: 2px solid var(--olive); }
+.account-chip { text-decoration: none; }
+.profile-page { padding: 40px 0 64px; }
+.profile-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 28px 0; align-items: start; }
+.profile-card { background: var(--paper); border: 1px solid var(--line); padding: 28px; }
+.profile-card > p { line-height: 1.65; color: var(--ink-muted); margin-bottom: 24px; }
+.profile-card h2 { font-size: 24px; margin-bottom: 14px; }
+.profile-card .field small { font-size: 13px; line-height: 1.5; }
+.profile-toggle { display: flex; align-items: flex-start; gap: 12px; margin: 24px 0; cursor: pointer; }
+.profile-toggle input { flex: 0 0 20px; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--olive); }
+.profile-toggle strong, .profile-toggle small { display: block; }
+.profile-toggle strong { font-size: 15px; line-height: 1.5; }
+.profile-toggle small { font-size: 13px; color: var(--ink-muted); line-height: 1.55; margin-top: 5px; }
+.profile-success { color: var(--olive-dark); padding: 16px 0; }
+.score-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.score-fields select { padding: 12px; background: var(--paper); color: var(--ink); border: 1px solid var(--line); font: inherit; }
+.library-tabs a { display: block; padding: 12px 18px; text-decoration: none; color: var(--ink-muted); }
+.library-tabs a[aria-current="page"] { background: var(--selected-bg); color: var(--ink); }
+.pagination { display: flex; justify-content: center; align-items: center; gap: 20px; margin: 32px 0; }
+@media (max-width: 700px) { .profile-columns { grid-template-columns: 1fr; } .profile-card { padding: 20px; } .main-nav { gap: 12px; font-size: 14px; } .topbar { flex-wrap: wrap; gap: 18px; } .top-actions { flex-wrap: wrap; justify-content: flex-end; } .pagination { gap: 10px; font-size: 13px; } .pagination .button { padding: 12px; } }
+.password-hint { color: var(--ink-muted); font-size: 13px; line-height: 1.5; }
+@media (max-width: 700px) { .topbar { height: auto; min-height: 84px; padding: 18px 0; } .top-actions { width: 100%; justify-content: space-between; gap: 12px; } .main-nav { order: 3; flex-basis: 100%; } }
+.field > label { display: block; font-size: 14px; font-weight: 650; margin-bottom: 8px; }
+.nutrition-panel { margin: 30px 0; padding: 24px; border: 1px solid var(--line); background: var(--surface-soft); }
+.nutrition-note, .nutrition-sources { color: var(--ink-muted); font-size: 14px; line-height: 1.65; }
+.nutrition-totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 20px 0; }
+.nutrition-totals strong { font-size: 23px; display: block; }
+.nutrition-totals span { display: block; font-size: 13px; margin-top: 6px; color: var(--ink-muted); }
+.nutrition-details summary, .nutrition-item summary { cursor: pointer; font-size: 14px; margin: 14px 0; line-height: 1.5; }
+.nutrition-details form { margin-top: 20px; }
+.nutrition-item { border: 1px solid var(--line); margin: 20px 0; padding: 18px; min-width: 0; }
+.nutrition-item legend { font-weight: 650; padding: 0 8px; font-size: 14px; }
+.nutrition-row { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; }
+.nutrition-row select { width: 100%; max-width: 100%; font: inherit; background: var(--surface); color: var(--ink); padding: 12px; border: 1px solid var(--line); }
+.nutrition-label-fields { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.nutrition-label-fields .field input, .nutrition-row .field input { min-width: 0; }
+.nutrition-sources { padding-left: 18px; margin-bottom: 0; }
+.nutrition-sources a { color: inherit; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .nutrition-panel { padding: 16px; } .nutrition-totals { grid-template-columns: repeat(2, 1fr); } .nutrition-row { grid-template-columns: 1fr; } .nutrition-label-fields { grid-template-columns: repeat(2, 1fr); } .nutrition-item .equipment-custom-row { flex-wrap: wrap; } }
+.field > select { width: 100%; padding: 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--input-border); font: inherit; }
+.equipment-picker { padding: 18px; margin-top: 14px; border: 1px solid var(--line); background: var(--surface-soft); }
+.equipment-catalog { max-height: 270px; overflow-y: auto; padding: 0 5px 5px 0; }
+.equipment-catalog h3 { font-size: 13px; margin: 14px 0 8px; color: var(--ink-muted); }
+.equipment-choice .checkmark { color: transparent; }
+.equipment-choice.selected .checkmark { color: var(--surface); }
+.help-page { padding: 48px 0; }
+.help-page > h1 { font-size: clamp(30px, 4vw, 46px); }
+.help-page .profile-card { height: 100%; }
+.help-page .profile-card a { color: inherit; }
+.help-page .profile-card li { color: var(--ink-muted); line-height: 1.65; margin: 12px 0; }
+.profile-delete { margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--line); }
+.profile-delete h2 { font-size: 20px; }
+.profile-delete p { color: var(--ink-muted); font-size: 14px; line-height: 1.6; }
+.profile-page .field input, .profile-page .field textarea, .nutrition-panel .field input,
+.nutrition-panel select, .nutrition-panel .equipment-custom-row input,
+.library-search input { font: inherit; font-size: 16px; }
+.nutrition-panel .field > span { font-size: 14px; }
+.profile-page .button, .profile-delete .text-button { font-size: 14px; }

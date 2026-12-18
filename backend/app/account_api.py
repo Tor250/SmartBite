@@ -45,7 +45,7 @@ class EmailVerificationRequest(CodeRequest):
 
 
 class PasswordResetRequest(CodeRequest):
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=10, max_length=128)
 
 
 class MessageResponse(BaseModel):
@@ -193,6 +193,7 @@ def reset_password(request: PasswordResetRequest, db: Session = Depends(get_db),
     user.email_verified_at = utc_now()
     db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
     SQLCodeStore(db).delete(email, CodePurpose.EMAIL_VERIFICATION)
+    SQLCodeStore(db).delete(email, CodePurpose.LOGIN)
     db.commit()
     return MessageResponse(message="Пароль изменён. Войдите с новым паролем.")
 
@@ -202,3 +203,28 @@ def logout(credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
            db: Session = Depends(get_db)) -> None:
     if credentials is not None:
         revoke_session(db, credentials.credentials)
+
+
+@router.post("/login/code/request", response_model=MessageResponse, status_code=202, responses=ERROR_RESPONSES)
+def request_login_code(request: EmailRequest, db: Session = Depends(get_db), service: EmailCodeService = Depends(code_service)) -> MessageResponse:
+    user = db.scalar(select(User).where(User.email == request.email.strip().casefold()))
+    if user is not None:
+        result = _issue(service, db, user.email, CodePurpose.LOGIN)
+        db.commit()
+        if result.delivery_status is DeliveryStatus.FAILED:
+            raise HTTPException(503, detail="Не удалось отправить письмо. Повторите попытку через минуту.")
+    return MessageResponse(message="Если адрес зарегистрирован, письмо с кодом входа отправлено.")
+
+
+@router.post("/login/code/verify", response_model=AuthResponse, responses=ERROR_RESPONSES)
+def verify_login_code(request: CodeRequest, db: Session = Depends(get_db), service: EmailCodeService = Depends(code_service)) -> AuthResponse:
+    email = request.email.strip().casefold()
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        raise HTTPException(400, detail={"code": "CODE_INVALID", "message": "Код неверен, истёк или уже использован. Запросите новый код."})
+    _verify(service, db, email, CodePurpose.LOGIN, request.code)
+    if user.email_verified_at is None:
+        user.email_verified_at = utc_now()
+    token = new_session(db, user)
+    db.commit()
+    return _session_response(user, token)

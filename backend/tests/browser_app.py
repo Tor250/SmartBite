@@ -19,6 +19,7 @@ from app.account_api import get_code_sender
 from app.database import Base, get_db
 from app.email_codes import DeliveryStatus
 from app.generator import DemoRecipeGenerator
+from app.recipe_review import JsonRecipeReviewer
 
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -52,6 +53,20 @@ async def test_db():
 
 app = main.app
 main.generator = DemoRecipeGenerator()
+
+
+class TestReviewClient:
+    def __init__(self):
+        self.payloads = []
+
+    def request_json(self, _instruction, payload):
+        import json
+        self.payloads.append(json.loads(payload))
+        return '{"verdict":"approved","message":"Синтетическая проверка."}'
+
+
+review_client = TestReviewClient()
+main.reviewer = JsonRecipeReviewer(review_client)
 app.dependency_overrides[get_db] = test_db
 app.dependency_overrides[get_code_sender] = lambda: mailbox
 
@@ -62,3 +77,8 @@ def test_code(email: str, purpose: str):
     if code is None:
         raise HTTPException(404)
     return {"code": code}
+
+
+@app.get("/__tests/reviews", include_in_schema=False)
+def test_reviews():
+    return review_client.payloads

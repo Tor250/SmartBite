@@ -19,6 +19,7 @@ _EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 class CodePurpose(str, Enum):
     EMAIL_VERIFICATION = "email_verification"
     PASSWORD_RESET = "password_reset"
+    LOGIN = "login"
 
 
 class DeliveryStatus(str, Enum):

@@ -62,7 +62,7 @@ class RequestLoggingMiddleware:
                 "event": "http_request_finished",
                 "request_id": request_id,
                 "method": scope.get("method", ""),
-                "path": scope.get("path", ""),
+                "path": getattr(scope.get("route"), "path", "/<unmatched>"),
                 "status_code": status_code,
                 "duration_ms": round((time.perf_counter() - started) * 1000, 2),
             }

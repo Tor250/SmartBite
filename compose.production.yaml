@@ -42,6 +42,7 @@ services:
       SMARTBITE_EMAIL_CODE_SECRET: ${SMARTBITE_EMAIL_CODE_SECRET:?Задайте отдельный секрет кодов}
       SMARTBITE_ADMIN_EMAILS: ${SMARTBITE_ADMIN_EMAILS:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      SMARTBITE_GEMINI_PROXY_URL: ${SMARTBITE_GEMINI_PROXY_URL:-}
       SMARTBITE_GEMINI_MODEL: ${SMARTBITE_GEMINI_MODEL:-gemini-3.5-flash-lite}
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
       SMARTBITE_QWEN_MODEL: ${SMARTBITE_QWEN_MODEL:-qwen3.8-flash}
@@ -52,7 +53,7 @@ services:
       SMARTBITE_SMTP_TLS: ${SMARTBITE_SMTP_TLS:-ssl}
       SMARTBITE_SMTP_USERNAME: ${SMARTBITE_SMTP_USERNAME:-}
       SMARTBITE_SMTP_PASSWORD: ${SMARTBITE_SMTP_PASSWORD:-}
-    command: ["sh", "-c", "python -m alembic upgrade head && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
+    command: ["sh", "-c", "python -m alembic upgrade head && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log --proxy-headers --forwarded-allow-ips='*'"]
     networks:
       - app
       - data

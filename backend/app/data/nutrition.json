@@ -1,0 +1,525 @@
+{
+  "dataset": "https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_csv_2018-04.zip",
+  "sha256": "b80817294b8850530aaedf2e515c02593b1824f763a0ff356e5c2081643e6fd0",
+  "products": [
+    {
+      "id": "usda:168877",
+      "name": "Рис белый сухой",
+      "aliases": [
+        "рис",
+        "белый рис",
+        "риса"
+      ],
+      "per_100g": {
+        "fat": 0.66,
+        "carbs": 79.95,
+        "kcal": 365.0,
+        "protein": 7.13
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/168877/nutrients",
+      "source_description": "Rice, white, long-grain, regular, raw, enriched",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:168878",
+      "name": "Рис белый варёный",
+      "aliases": [
+        "рис варёный",
+        "вареный рис"
+      ],
+      "per_100g": {
+        "protein": 2.69,
+        "fat": 0.28,
+        "carbs": 28.17,
+        "kcal": 130.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/168878/nutrients",
+      "source_description": "Rice, white, long-grain, regular, enriched, cooked",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:170685",
+      "name": "Гречневая крупа сухая",
+      "aliases": [
+        "гречка",
+        "гречневая крупа"
+      ],
+      "per_100g": {
+        "protein": 11.73,
+        "fat": 2.71,
+        "carbs": 74.95,
+        "kcal": 346.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/170685/nutrients",
+      "source_description": "Buckwheat groats, roasted, dry",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:170686",
+      "name": "Гречка варёная",
+      "aliases": [
+        "гречка варёная"
+      ],
+      "per_100g": {
+        "fat": 0.62,
+        "carbs": 19.94,
+        "kcal": 92.0,
+        "protein": 3.38
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/170686/nutrients",
+      "source_description": "Buckwheat groats, roasted, cooked",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:172686",
+      "name": "Хлеб пшеничный",
+      "aliases": [
+        "хлеб",
+        "пшеничный хлеб",
+        "хлеб пшеничный"
+      ],
+      "per_100g": {
+        "protein": 10.67,
+        "fat": 4.53,
+        "carbs": 47.54,
+        "kcal": 274.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/172686/nutrients",
+      "source_description": "Bread, wheat",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:172684",
+      "name": "Хлеб ржаной",
+      "aliases": [
+        "ржаной хлеб",
+        "хлеб ржаной"
+      ],
+      "per_100g": {
+        "kcal": 259.0,
+        "protein": 8.5,
+        "fat": 3.3,
+        "carbs": 48.3
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/172684/nutrients",
+      "source_description": "Bread, rye",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:170026",
+      "name": "Картофель сырой",
+      "aliases": [
+        "картофель",
+        "картошка",
+        "картофеля"
+      ],
+      "per_100g": {
+        "fat": 0.09,
+        "kcal": 77.0,
+        "protein": 2.05,
+        "carbs": 17.49
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/170026/nutrients",
+      "source_description": "Potatoes, flesh and skin, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:170457",
+      "name": "Помидор сырой",
+      "aliases": [
+        "томат",
+        "помидор",
+        "помидоры",
+        "томаты"
+      ],
+      "per_100g": {
+        "carbs": 3.89,
+        "kcal": 18.0,
+        "fat": 0.2,
+        "protein": 0.88
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/170457/nutrients",
+      "source_description": "Tomatoes, red, ripe, raw, year round average",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:170000",
+      "name": "Лук репчатый сырой",
+      "aliases": [
+        "лук",
+        "репчатый лук"
+      ],
+      "per_100g": {
+        "fat": 0.1,
+        "carbs": 9.34,
+        "kcal": 40.0,
+        "protein": 1.1
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/170000/nutrients",
+      "source_description": "Onions, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:170393",
+      "name": "Морковь сырая",
+      "aliases": [
+        "морковь",
+        "моркови"
+      ],
+      "per_100g": {
+        "protein": 0.93,
+        "fat": 0.24,
+        "carbs": 9.58,
+        "kcal": 41.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/170393/nutrients",
+      "source_description": "Carrots, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:168409",
+      "name": "Огурец с кожурой",
+      "aliases": [
+        "огурец",
+        "огурцы"
+      ],
+      "per_100g": {
+        "carbs": 3.63,
+        "kcal": 15.0,
+        "fat": 0.11,
+        "protein": 0.65
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/168409/nutrients",
+      "source_description": "Cucumber, with peel, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:171077",
+      "name": "Куриная грудка без кожи, сырая",
+      "aliases": [
+        "куриная грудка",
+        "куриное филе"
+      ],
+      "per_100g": {
+        "fat": 2.62,
+        "kcal": 120.0,
+        "protein": 22.5,
+        "carbs": 0.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/171077/nutrients",
+      "source_description": "Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:175167",
+      "name": "Лосось сырой (выращенный)",
+      "aliases": [
+        "лосось",
+        "сёмга"
+      ],
+      "per_100g": {
+        "kcal": 208.0,
+        "fat": 13.42,
+        "protein": 20.42,
+        "carbs": 0.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/175167/nutrients",
+      "source_description": "Fish, salmon, Atlantic, farmed, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:174030",
+      "name": "Говяжий фарш 10% жира, сырой",
+      "aliases": [
+        "говяжий фарш"
+      ],
+      "per_100g": {
+        "fat": 10.0,
+        "carbs": 0.0,
+        "protein": 20.0,
+        "kcal": 176.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/174030/nutrients",
+      "source_description": "Beef, ground, 90% lean meat / 10% fat, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:171287",
+      "name": "Яйцо куриное сырое",
+      "aliases": [
+        "яйцо",
+        "яйца",
+        "куриное яйцо"
+      ],
+      "per_100g": {
+        "kcal": 143.0,
+        "protein": 12.56,
+        "fat": 9.51,
+        "carbs": 0.72
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/171287/nutrients",
+      "source_description": "Egg, whole, raw, fresh",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:171265",
+      "name": "Молоко 3,25%",
+      "aliases": [
+        "молоко"
+      ],
+      "per_100g": {
+        "fat": 3.25,
+        "carbs": 4.8,
+        "kcal": 61.0,
+        "protein": 3.15
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/171265/nutrients",
+      "source_description": "Milk, whole, 3.25% milkfat, with added vitamin D",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:171284",
+      "name": "Йогурт натуральный цельномолочный",
+      "aliases": [
+        "йогурт",
+        "натуральный йогурт"
+      ],
+      "per_100g": {
+        "kcal": 61.0,
+        "protein": 3.47,
+        "fat": 3.25,
+        "carbs": 4.66
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/171284/nutrients",
+      "source_description": "Yogurt, plain, whole milk",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:173410",
+      "name": "Масло сливочное солёное",
+      "aliases": [
+        "сливочное масло"
+      ],
+      "per_100g": {
+        "kcal": 717.0,
+        "fat": 81.11,
+        "carbs": 0.06,
+        "protein": 0.85
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/173410/nutrients",
+      "source_description": "Butter, salted",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:171025",
+      "name": "Масло подсолнечное",
+      "aliases": [
+        "подсолнечное масло",
+        "растительное масло"
+      ],
+      "per_100g": {
+        "protein": 0.0,
+        "fat": 100.0,
+        "carbs": 0.0,
+        "kcal": 884.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/171025/nutrients",
+      "source_description": "Oil, sunflower, linoleic, (approx. 65%)",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:171413",
+      "name": "Масло оливковое",
+      "aliases": [
+        "оливковое масло"
+      ],
+      "per_100g": {
+        "fat": 100.0,
+        "carbs": 0.0,
+        "kcal": 884.0,
+        "protein": 0.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/171413/nutrients",
+      "source_description": "Oil, olive, salad or cooking",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:169655",
+      "name": "Сахар-песок",
+      "aliases": [
+        "сахар"
+      ],
+      "per_100g": {
+        "protein": 0.0,
+        "fat": 0.0,
+        "kcal": 387.0,
+        "carbs": 99.98
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/169655/nutrients",
+      "source_description": "Sugars, granulated",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:168894",
+      "name": "Мука пшеничная общего назначения",
+      "aliases": [
+        "мука",
+        "пшеничная мука"
+      ],
+      "per_100g": {
+        "protein": 10.33,
+        "fat": 0.98,
+        "carbs": 76.31,
+        "kcal": 364.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/168894/nutrients",
+      "source_description": "Wheat flour, white, all-purpose, enriched, bleached",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:169705",
+      "name": "Овёс сухой",
+      "aliases": [
+        "овёс",
+        "овсяная крупа"
+      ],
+      "per_100g": {
+        "protein": 16.89,
+        "fat": 6.9,
+        "carbs": 66.27,
+        "kcal": 389.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/169705/nutrients",
+      "source_description": "Oats (Includes foods for USDA's Food Distribution Program)",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:172420",
+      "name": "Чечевица сухая",
+      "aliases": [
+        "чечевица"
+      ],
+      "per_100g": {
+        "fat": 1.06,
+        "protein": 24.63,
+        "carbs": 63.35,
+        "kcal": 352.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/172420/nutrients",
+      "source_description": "Lentils, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:169736",
+      "name": "Макароны сухие",
+      "aliases": [
+        "макароны",
+        "паста"
+      ],
+      "per_100g": {
+        "carbs": 74.67,
+        "kcal": 371.0,
+        "fat": 1.51,
+        "protein": 13.04
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/169736/nutrients",
+      "source_description": "Pasta, dry, enriched",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:173944",
+      "name": "Банан без кожуры",
+      "aliases": [
+        "банан",
+        "бананы"
+      ],
+      "per_100g": {
+        "carbs": 22.84,
+        "kcal": 89.0,
+        "protein": 1.09,
+        "fat": 0.33
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/173944/nutrients",
+      "source_description": "Bananas, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:171688",
+      "name": "Яблоко с кожурой",
+      "aliases": [
+        "яблоко",
+        "яблоки"
+      ],
+      "per_100g": {
+        "carbs": 13.81,
+        "kcal": 52.0,
+        "fat": 0.17,
+        "protein": 0.26
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/171688/nutrients",
+      "source_description": "Apples, raw, with skin (Includes foods for USDA's Food Distribution Program)",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:173468",
+      "name": "Соль поваренная",
+      "aliases": [
+        "соль"
+      ],
+      "per_100g": {
+        "protein": 0.0,
+        "fat": 0.0,
+        "carbs": 0.0,
+        "kcal": 0.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/173468/nutrients",
+      "source_description": "Salt, table",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:173647",
+      "name": "Вода питьевая",
+      "aliases": [
+        "вода"
+      ],
+      "per_100g": {
+        "fat": 0.0,
+        "carbs": 0.0,
+        "kcal": 0.0,
+        "protein": 0.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/173647/nutrients",
+      "source_description": "Beverages, water, tap, drinking",
+      "kind": "generic"
+    }
+  ]
+}

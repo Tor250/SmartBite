@@ -1,16 +1,18 @@
 import secrets
+import json
+from pathlib import Path
 from os import getenv
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from .auth_service import resolve_session
 from .account_api import router as account_router
@@ -32,14 +34,19 @@ from .generator import (
     configured_recipe_generator,
 )
 from .generation_runner import GenerationBusy, GenerationRunner, GenerationTimedOut
-from .models import Profile, Recipe, RecipeRating, UsageEvent, User, utc_now
+from .models import Profile, Recipe, RecipeIngredientRow, RecipeRating, UsageEvent, User, utc_now
 from .observability import RequestLoggingMiddleware, configure_logging
 from .safety import check_ingredients
+from .nutrition_api import router as nutrition_router
+from .personalization import personal_context
+from .recipe_review import JsonRecipeReviewer
+from .providers import ProviderUnavailable, options as provider_options, select_provider
 
 
 configure_logging()
 app = FastAPI(title="SmartBite API", version="1.0.0")
 app.include_router(account_router)
+app.include_router(nutrition_router)
 cors_origins = [
     value.strip()
     for value in getenv(
@@ -60,6 +67,7 @@ app.add_middleware(RequestLoggingMiddleware)
 
 bearer = HTTPBearer(auto_error=False)
 generator = configured_recipe_generator()
+reviewer = JsonRecipeReviewer(generator.client) if hasattr(generator, "client") else None
 generation_runner = GenerationRunner()
 USER_WARNING = (
     "Проверка учитывает только названия из ограниченного словаря. "
@@ -68,9 +76,22 @@ USER_WARNING = (
 )
 
 
+ProviderName = Literal["default", "gemini", "qwen"]
+
+
 class ProfileUpdate(BaseModel):
+    provider: ProviderName = "default"
     preferences: list[str] = Field(default_factory=list, max_length=30)
     exclusions: list[str] = Field(default_factory=list, max_length=30)
+    allergies: list[str] = Field(default_factory=list, max_length=30)
+    conditions: list[str] = Field(default_factory=list, max_length=30)
+    medications: list[str] = Field(default_factory=list, max_length=30)
+    use_preferences: bool = True
+    learn_from_feedback: bool = True
+    collect_statistics: bool = True
+    save_history: bool = True
+    ai_review_enabled: bool = False
+    share_health_context: bool = False
 
 
 class ProfileResponse(ProfileUpdate):
@@ -86,9 +107,12 @@ class GenerateRequest(BaseModel):
     difficulty: int | None = Field(default=None, ge=1, le=5)
     equipment: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(default_factory=list, max_length=12)
     request_context: str | None = Field(default=None, max_length=1000)
+    provider: ProviderName | None = None
+    ai_review_enabled: bool | None = None
 
 
 class MvpGenerateRequest(BaseModel):
+    provider: ProviderName = "default"
     model_config = ConfigDict(extra="forbid")
 
     mode: Literal["from_products", "preferences"] = "from_products"
@@ -99,6 +123,7 @@ class MvpGenerateRequest(BaseModel):
     difficulty: int | None = Field(default=None, ge=1, le=5)
     equipment: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(default_factory=list, max_length=12)
     request_context: str | None = Field(default=None, max_length=1000)
+    ai_review_enabled: bool = False
 
 
 class PresentationMvpRequest(BaseModel):
@@ -132,12 +157,16 @@ class MvpRecipeResponse(BaseModel):
     request_context: str | None = None
     warning: str
     generator: Literal["demo", "ai"]
+    provider: ProviderName = "default"
+    review_status: Literal["not_requested", "passed"] = "not_requested"
 
 
 class RatingRequest(BaseModel):
     suitable: bool | None = None
     liked: bool | None = None
     review: str | None = Field(default=None, max_length=1000)
+    taste_score: Annotated[int, Field(strict=True, ge=1, le=5)] | None = None
+    clarity_score: Annotated[int, Field(strict=True, ge=1, le=5)] | None = None
 
 
 class RefineRecipeRequest(BaseModel):
@@ -146,6 +175,8 @@ class RefineRecipeRequest(BaseModel):
     difficulty: int | None = Field(default=None, ge=1, le=5)
     equipment: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(default_factory=list, max_length=12)
     request_context: str | None = Field(default=None, max_length=1000)
+    provider: ProviderName | None = None
+    ai_review_enabled: bool | None = None
 
 
 class RefinementIngredient(BaseModel):
@@ -213,7 +244,7 @@ class AnalyticsResponse(BaseModel):
 
 
 class RecipeResponse(BaseModel):
-    id: int
+    id: int | None
     mode: Literal["from_products", "preferences"]
     is_saved: bool
     title: str
@@ -234,6 +265,24 @@ class RecipeResponse(BaseModel):
     description: str | None = None
     request_preferences: list[str] = Field(default_factory=list)
     request_exclusions: list[str] = Field(default_factory=list)
+    taste_score: int | None = None
+    clarity_score: int | None = None
+    created_at: datetime | None = None
+    provider: ProviderName = "default"
+    review_status: Literal["not_requested", "passed"] = "not_requested"
+
+
+class RecipePage(BaseModel):
+    items: list[RecipeResponse]
+    total: int
+    page: int
+    page_size: int
+    pages: int
+
+
+class SaveTransientRequest(BaseModel):
+    source: MvpGenerateRequest
+    recipe: RefinementSource
 
 
 def recipe_response(recipe: Recipe, rating: RecipeRating | None = None) -> RecipeResponse:
@@ -250,7 +299,7 @@ def recipe_response(recipe: Recipe, rating: RecipeRating | None = None) -> Recip
         steps=[_step_response(item) for item in recipe.steps],
         missing_products=recipe.missing_products,
         warning=USER_WARNING,
-        generator="demo" if isinstance(generator, DemoRecipeGenerator) else "ai",
+        generator="demo" if (recipe.provider in (None, "default") and isinstance(generator, DemoRecipeGenerator)) else "ai",
         suitable=rating.suitable if rating else None,
         liked=rating.liked if rating else None,
         review=rating.review if rating else None,
@@ -262,6 +311,11 @@ def recipe_response(recipe: Recipe, rating: RecipeRating | None = None) -> Recip
         description=recipe.description,
         request_preferences=recipe.request_preferences,
         request_exclusions=recipe.request_exclusions,
+        taste_score=rating.taste_score if rating else None,
+        clarity_score=rating.clarity_score if rating else None,
+        created_at=recipe.created_at,
+        provider=recipe.provider or "default",
+        review_status=recipe.review_status or "not_requested",
     )
 
 
@@ -289,15 +343,16 @@ async def current_user(
 
 def _feedback_preferences(db: Session, user_id: int) -> list[str]:
     recent = db.execute(
-        select(RecipeRating.liked, RecipeRating.suitable, Recipe.title)
+        select(RecipeRating.liked, RecipeRating.suitable, Recipe.title, RecipeRating.taste_score, RecipeRating.clarity_score)
         .join(Recipe, Recipe.id == RecipeRating.recipe_id)
         .where(RecipeRating.user_id == user_id)
         .order_by(RecipeRating.created_at.desc())
         .limit(10)
     ).all()
-    liked = [title for liked_value, _suitable, title in recent if liked_value is True][:3]
-    disliked = [title for liked_value, _suitable, title in recent if liked_value is False][:3]
-    unsuitable = [title for _liked, suitable, title in recent if suitable is False][:3]
+    liked = [title for liked_value, _suitable, title, taste, _clarity in recent if liked_value is True or (taste or 0) >= 4][:3]
+    disliked = [title for liked_value, _suitable, title, taste, _clarity in recent if liked_value is False or (taste is not None and taste <= 2)][:3]
+    unsuitable = [title for _liked, suitable, title, _taste, _clarity in recent if suitable is False][:3]
+    unclear = [title for _liked, _suitable, title, _taste, clarity in recent if clarity is not None and clarity <= 2][:3]
     context = []
     if liked:
         context.append("Ранее пользователю понравились рецепты: " + ", ".join(liked) + ".")
@@ -305,6 +360,8 @@ def _feedback_preferences(db: Session, user_id: int) -> list[str]:
         context.append("Ранее пользователю не понравились рецепты: " + ", ".join(disliked) + ".")
     if unsuitable:
         context.append("Пользователь отметил как неподходящие рецепты: " + ", ".join(unsuitable) + ".")
+    if unclear:
+        context.append("Ранее были непонятны инструкции в рецептах: " + ", ".join(unclear) + ". Объясняй приготовление подробнее.")
     return context
 
 
@@ -328,15 +385,16 @@ async def admin_analytics(
         raise HTTPException(status_code=403, detail="Доступ к аналитике закрыт.")
 
     since = utc_now() - timedelta(days=30)
-    users_total = db.scalar(select(func.count(User.id))) or 0
-    users_recent = db.scalar(select(func.count(User.id)).where(User.created_at >= since)) or 0
-    recipes_total = db.scalar(select(func.count(Recipe.id))) or 0
+    eligible = select(Profile.user_id).where(Profile.collect_statistics.is_(True))
+    users_total = db.scalar(select(func.count(User.id)).where(User.id.in_(eligible))) or 0
+    users_recent = db.scalar(select(func.count(User.id)).where(User.id.in_(eligible), User.created_at >= since)) or 0
+    recipes_total = db.scalar(select(func.count(Recipe.id)).where(Recipe.user_id.in_(eligible))) or 0
     rating_totals = db.execute(
         select(
             func.count(RecipeRating.id),
             func.coalesce(func.sum(case((RecipeRating.liked.is_(True), 1), else_=0)), 0),
             func.coalesce(func.sum(case((RecipeRating.suitable.is_(True), 1), else_=0)), 0),
-        )
+        ).where(RecipeRating.user_id.in_(eligible))
     ).one()
     top_recipes = db.execute(
         select(
@@ -346,6 +404,7 @@ async def admin_analytics(
             func.sum(case((RecipeRating.suitable.is_(True), 1), else_=0)).label("suitable"),
         )
         .join(RecipeRating, RecipeRating.recipe_id == Recipe.id)
+        .where(Recipe.user_id.in_(eligible))
         .group_by(Recipe.title)
         .order_by(
             func.sum(case((RecipeRating.liked.is_(True), 1), else_=0)).desc(),
@@ -370,7 +429,9 @@ async def admin_analytics(
 @app.post("/api/v1/recipes/generate", response_model=MvpRecipeResponse)
 async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request) -> JSONResponse:
     try:
+        chosen_generator, chosen_reviewer = _runtime(request.provider)
         command = GenerateRecipeCommand(
+            provider=request.provider,
             mode=request.mode,
             products=[item.strip() for item in request.products if item.strip()],
             description=request.description.strip() if request.description else None,
@@ -379,8 +440,9 @@ async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request
             difficulty=request.difficulty,
             equipment=request.equipment,
             request_context=request.request_context,
+            ai_review_enabled=request.ai_review_enabled,
         )
-        candidate = await generation_runner.run(generate_recipe_use_case, command, generator)
+        candidate = await generation_runner.run(generate_recipe_use_case, command, chosen_generator, chosen_reviewer)
     except GenerationBusy:
         return JSONResponse(
             status_code=503,
@@ -445,8 +507,10 @@ async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request
         difficulty=candidate.difficulty,
         equipment=candidate.equipment or [],
         request_context=candidate.request_context,
+        review_status=candidate.review_status,
+        provider=request.provider,
         warning=USER_WARNING,
-        generator="demo" if isinstance(generator, DemoRecipeGenerator) else "ai",
+        generator="demo" if isinstance(chosen_generator, DemoRecipeGenerator) else "ai",
     )
     return JSONResponse(content=response.model_dump(mode="json"))
 
@@ -463,30 +527,42 @@ async def generate_presentation_mvp_recipe(
     )
 
 
+def profile_response(user: User) -> ProfileResponse:
+    profile = user.profile
+    data = {"provider": profile.provider if profile else "default"}
+    for name in ("preferences", "exclusions", "allergies", "conditions", "medications"):
+        data[name] = getattr(profile, name) if profile else []
+    for name in ("use_preferences", "learn_from_feedback", "collect_statistics", "save_history"):
+        data[name] = bool(getattr(profile, name)) if profile else True
+    for name in ("ai_review_enabled", "share_health_context"):
+        data[name] = bool(getattr(profile, name)) if profile else False
+    return ProfileResponse(email=user.email, **data)
+
+
 @app.get("/api/profile", response_model=ProfileResponse)
 async def get_profile(user: User = Depends(current_user)) -> ProfileResponse:
-    profile = user.profile or Profile(user_id=user.id, preferences=[], exclusions=[])
-    return ProfileResponse(email=user.email, preferences=profile.preferences, exclusions=profile.exclusions)
+    return profile_response(user)
 
 
 @app.put("/api/profile", response_model=ProfileResponse)
-async def update_profile(
-    values: ProfileUpdate,
-    user: User = Depends(current_user),
-    db: Session = Depends(get_db),
-) -> ProfileResponse:
-    preferences = [item.strip() for item in values.preferences if item.strip()]
-    exclusions = [item.strip() for item in values.exclusions if item.strip()]
-    if any(len(item) > 100 for item in preferences + exclusions):
-        raise HTTPException(status_code=422, detail="Каждое значение должно быть короче 100 символов.")
+async def update_profile(values: ProfileUpdate, user: User = Depends(current_user), db: Session = Depends(get_db)) -> ProfileResponse:
+    if values.share_health_context and not _health_context_allowed():
+        raise HTTPException(422, detail="Передача сведений о здоровье внешней модели на этом сервере отключена.")
     profile = user.profile
     if profile is None:
         profile = Profile(user_id=user.id)
+        user.profile = profile
         db.add(profile)
-    profile.preferences = preferences
-    profile.exclusions = exclusions
+    for name, value in values.model_dump(exclude_unset=True).items():
+        if isinstance(value, list):
+            value = list(dict.fromkeys(item.strip() for item in value if item.strip()))
+            if any(len(item) > 100 for item in value):
+                raise HTTPException(status_code=422, detail="Каждое значение должно быть короче 100 символов.")
+        if name == "provider":
+            _runtime(value)
+        setattr(profile, name, value)
     db.commit()
-    return ProfileResponse(email=user.email, preferences=preferences, exclusions=exclusions)
+    return profile_response(user)
 
 
 @app.delete("/api/account", status_code=204)
@@ -501,10 +577,13 @@ async def generate_recipe(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> RecipeResponse:
+    provider = request.provider or (user.profile.provider if user.profile else "default")
+    chosen_generator, chosen_reviewer = _runtime(provider)
     products = [item.strip() for item in request.products if item.strip()]
     description = request.description.strip() if request.description else None
-    preferences = (user.profile.preferences if user.profile else []) + _feedback_preferences(db, user.id)
-    exclusions = user.profile.exclusions if user.profile else []
+    profile = user.profile
+    personal = personal_context(profile, _feedback_preferences(db, user.id) if profile and profile.learn_from_feedback else [], allow_health_context=_health_context_allowed())
+    preferences, exclusions = personal.preferences, personal.exclusions
     try:
         candidate = await generation_runner.run(
             generate_recipe_use_case,
@@ -517,8 +596,11 @@ async def generate_recipe(
                 difficulty=request.difficulty,
                 equipment=request.equipment,
                 request_context=request.request_context,
+                ai_review_enabled=request.ai_review_enabled if request.ai_review_enabled is not None else bool(profile and profile.ai_review_enabled),
+                health_context=personal.health_context,
+                provider=provider,
             ),
-            generator,
+            chosen_generator, chosen_reviewer,
         )
     except RecipeSafetyCheckError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
@@ -554,20 +636,88 @@ async def generate_recipe(
         requested_difficulty=candidate.difficulty,
         equipment=candidate.equipment or [],
         request_context=candidate.request_context,
+        review_status=candidate.review_status,
+        provider=provider,
     )
+    if profile and not profile.save_history:
+        recipe.is_saved = False
+        return recipe_response(recipe)
     has_previous_request = db.scalar(select(UsageEvent.id).where(UsageEvent.user_id == user.id).limit(1))
     db.add(recipe)
     db.flush()
-    db.add(
-        UsageEvent(
+    if not profile or profile.collect_statistics:
+        db.add(
+          UsageEvent(
             user_id=user.id,
             event_type="recipe_shown_repeat" if has_previous_request else "recipe_shown_first",
             occurred_at=utc_now(),
+          )
         )
-    )
     db.commit()
     db.refresh(recipe)
     return recipe_response(recipe)
+
+
+@app.get("/api/recipes/page", response_model=RecipePage)
+async def paged_recipes(
+    kind: Literal["history", "saved"] = "history",
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=12, ge=1, le=50),
+    q: str = Query(default="", max_length=100),
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+) -> RecipePage:
+    filters = [Recipe.user_id == user.id]
+    if kind == "saved":
+        filters.append(Recipe.is_saved.is_(True))
+    search = q.strip()
+    if search:
+        pattern = "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        filters.append(Recipe.title.ilike(pattern, escape="\\") | Recipe.ingredient_rows.any(RecipeIngredientRow.name.ilike(pattern, escape="\\")))
+    total = db.scalar(select(func.count(Recipe.id)).where(*filters)) or 0
+    query = select(Recipe).where(*filters).order_by(Recipe.created_at.desc(), Recipe.id.desc())
+    query = query.options(*(selectinload(getattr(Recipe, name)) for name in (
+        "rating", "input_product_rows", "ingredient_rows", "step_rows", "missing_product_rows", "equipment_rows", "request_settings")))
+    records = db.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()
+    return RecipePage(items=[recipe_response(record, record.rating) for record in records],
+                      total=total, page=page, page_size=page_size, pages=max(1, (total + page_size - 1) // page_size))
+
+
+@app.post("/api/recipes/import", response_model=RecipeResponse, status_code=201)
+async def save_transient_recipe(request: SaveTransientRequest, user: User = Depends(current_user), db: Session = Depends(get_db)) -> RecipeResponse:
+    personal = personal_context(user.profile, [], allow_health_context=_health_context_allowed())
+    source = request.source
+    _, chosen_reviewer = _runtime(source.provider)
+
+    class SuppliedGenerator:
+        def generate(self, *_args):
+            return request.recipe.to_draft()
+
+    try:
+        candidate = await generation_runner.run(generate_recipe_use_case, GenerateRecipeCommand(
+            mode=source.mode, products=source.products, description=source.description,
+            preferences=personal.preferences + source.preferences, exclusions=personal.exclusions + source.exclusions,
+            difficulty=source.difficulty, equipment=source.equipment, request_context=source.request_context,
+            ai_review_enabled=source.ai_review_enabled or bool(user.profile and user.profile.ai_review_enabled),
+            health_context=personal.health_context,
+        ), SuppliedGenerator(), chosen_reviewer)
+    except RecipeSafetyCheckError as error:
+        raise HTTPException(503, detail=str(error)) from error
+    except RecipeRequestError as error:
+        raise HTTPException(422, detail=str(error)) from error
+    except (GenerationBusy, GenerationTimedOut) as error:
+        raise HTTPException(503, detail="Проверка занята. Попробуйте позже.") from error
+    record = Recipe(user_id=user.id, mode=source.mode, is_saved=True,
+        input_products=source.products, description=source.description,
+        request_preferences=source.preferences, request_exclusions=source.exclusions,
+        title=candidate.title, ingredients=[dict(name=item.name, quantity=item.quantity) for item in candidate.ingredients],
+        steps=[dict(instruction=item.instruction, duration_minutes=item.duration_minutes) for item in candidate.steps],
+        preparation_time_minutes=candidate.preparation_time_minutes, missing_products=candidate.missing_products,
+        requested_difficulty=candidate.difficulty, equipment=candidate.equipment or [], request_context=candidate.request_context,
+        review_status=candidate.review_status, provider=source.provider)
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return recipe_response(record)
 
 
 @app.get("/api/recipes", response_model=list[RecipeResponse])
@@ -587,8 +737,9 @@ async def recipe_history(user: User = Depends(current_user), db: Session = Depen
 
 
 async def _run_refinement(command: RefineRecipeCommand):
+    chosen_generator, chosen_reviewer = _runtime(command.request.provider)
     try:
-        return await generation_runner.run(refine_recipe_use_case, command, generator)
+        return await generation_runner.run(refine_recipe_use_case, command, chosen_generator, chosen_reviewer)
     except RecipeSafetyCheckError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     except (RecipeRequestError, RecipeRefusedError) as error:
@@ -617,9 +768,29 @@ async def refine_anonymous_recipe(request: AnonymousRefineRequest) -> MvpRecipeR
         steps=[_step_response(item) for item in candidate.steps],
         missing_products=candidate.missing_products,
         difficulty=candidate.difficulty, equipment=candidate.equipment or [],
-        request_context=candidate.request_context, warning=USER_WARNING,
-        generator="demo" if isinstance(generator, DemoRecipeGenerator) else "ai",
+        request_context=candidate.request_context, provider=source.provider, review_status=candidate.review_status, warning=USER_WARNING,
+        generator="demo" if (source.provider == "default" and isinstance(generator, DemoRecipeGenerator)) else "ai",
     )
+
+
+@app.post("/api/recipes/refine-transient", response_model=MvpRecipeResponse)
+async def refine_transient_recipe(request: AnonymousRefineRequest, user: User = Depends(current_user), db: Session = Depends(get_db)) -> MvpRecipeResponse:
+    source = request.source
+    profile = user.profile
+    personal = personal_context(profile, _feedback_preferences(db, user.id) if profile and profile.learn_from_feedback else [], allow_health_context=_health_context_allowed())
+    candidate = await _run_refinement(RefineRecipeCommand(
+        source=request.recipe.to_draft(),
+        request=GenerateRecipeCommand(mode=source.mode, products=source.products, description=source.description,
+            preferences=personal.preferences + source.preferences, exclusions=personal.exclusions + source.exclusions,
+            difficulty=source.difficulty, equipment=source.equipment, request_context=source.request_context,
+            ai_review_enabled=source.ai_review_enabled or bool(profile and profile.ai_review_enabled), health_context=personal.health_context, provider=source.provider),
+        scope=request.scope, instruction=request.instruction))
+    return MvpRecipeResponse(mode=source.mode, title=candidate.title,
+        ingredients=[IngredientResponse(name=item.name, quantity=item.quantity) for item in candidate.ingredients],
+        steps=[_step_response(item) for item in candidate.steps], preparation_time_minutes=candidate.preparation_time_minutes,
+        missing_products=candidate.missing_products, difficulty=candidate.difficulty, equipment=candidate.equipment or [],
+        request_context=candidate.request_context, provider=source.provider, warning=USER_WARNING, review_status=candidate.review_status,
+        generator="demo" if (source.provider == "default" and isinstance(generator, DemoRecipeGenerator)) else "ai")
 
 
 @app.post("/api/recipes/{recipe_id}/refine", response_model=RecipeResponse, responses={404: {"description": "Рецепт не найден"}, 503: {"description": "Генератор или проверка временно недоступны"}})
@@ -633,15 +804,19 @@ async def refine_recipe(
     if source is None:
         raise HTTPException(status_code=404, detail="Рецепт не найден.")
     profile = user.profile
+    personal = personal_context(profile, _feedback_preferences(db, user.id) if profile and profile.learn_from_feedback else [], allow_health_context=_health_context_allowed())
     command = GenerateRecipeCommand(
         mode=source.mode,
         products=source.input_products,
         description=source.description,
-        preferences=(profile.preferences if profile else []) + source.request_preferences + _feedback_preferences(db, user.id),
-        exclusions=(profile.exclusions if profile else []) + source.request_exclusions,
+        preferences=personal.preferences + source.request_preferences,
+        exclusions=personal.exclusions + source.request_exclusions,
         difficulty=request.difficulty if "difficulty" in request.model_fields_set else source.requested_difficulty,
         equipment=request.equipment if "equipment" in request.model_fields_set else source.equipment,
         request_context=request.request_context if "request_context" in request.model_fields_set else source.request_context,
+        ai_review_enabled=request.ai_review_enabled if request.ai_review_enabled is not None else bool(profile and profile.ai_review_enabled),
+        health_context=personal.health_context,
+        provider=request.provider or source.provider,
     )
     candidate = await _run_refinement(RefineRecipeCommand(
         source=RecipeDraft(
@@ -664,7 +839,12 @@ async def refine_recipe(
         missing_products=candidate.missing_products,
         requested_difficulty=candidate.difficulty,
         equipment=candidate.equipment or [], request_context=candidate.request_context,
+        review_status=candidate.review_status,
+        provider=command.provider,
     )
+    if profile and not profile.save_history:
+        refined.is_saved = False
+        return recipe_response(refined)
     db.add(refined)
     db.commit()
     db.refresh(refined)
@@ -681,7 +861,7 @@ async def share_recipe(
     record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id))
     if record is None:
         raise HTTPException(status_code=404, detail="Рецепт не найден.")
-    exclusions = (user.profile.exclusions if user.profile else []) + record.request_exclusions
+    exclusions = (user.profile.exclusions + user.profile.allergies if user.profile else []) + record.request_exclusions
     check = check_ingredients([item["name"] for item in record.ingredients], exclusions)
     if not check.allowed:
         raise HTTPException(status_code=422, detail="Рецепт не прошёл повторную проверку и не опубликован.")
@@ -711,7 +891,7 @@ async def read_shared_recipe(share_token: str, db: Session = Depends(get_db)) ->
     record = db.scalar(select(Recipe).where(Recipe.share_token == share_token))
     if record is None:
         raise HTTPException(status_code=404, detail="Ссылка недействительна или отозвана.")
-    exclusions = (record.user.profile.exclusions if record.user and record.user.profile else []) + record.request_exclusions
+    exclusions = (record.user.profile.exclusions + record.user.profile.allergies if record.user and record.user.profile else []) + record.request_exclusions
     check = check_ingredients([item["name"] for item in record.ingredients], exclusions)
     if not check.allowed:
         raise HTTPException(status_code=404, detail="Рецепт больше недоступен по этой ссылке.")
@@ -734,7 +914,7 @@ async def save_recipe(
     record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id))
     if record is None:
         raise HTTPException(status_code=404, detail="Рецепт не найден.")
-    exclusions = (user.profile.exclusions if user.profile else []) + record.request_exclusions
+    exclusions = (user.profile.exclusions + user.profile.allergies if user.profile else []) + record.request_exclusions
     check = check_ingredients([item["name"] if isinstance(item, dict) else item for item in record.ingredients], exclusions)
     if not check.allowed:
         raise HTTPException(status_code=422, detail="Рецепт не прошёл повторную проверку и не сохранён.")
@@ -753,7 +933,7 @@ async def get_recipe(
     record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id))
     if record is None:
         raise HTTPException(status_code=404, detail="Рецепт не найден.")
-    exclusions = (user.profile.exclusions if user.profile else []) + record.request_exclusions
+    exclusions = (user.profile.exclusions + user.profile.allergies if user.profile else []) + record.request_exclusions
     check = check_ingredients([item["name"] if isinstance(item, dict) else item for item in record.ingredients], exclusions)
     if not check.allowed:
         raise HTTPException(status_code=422, detail="Сохранённый рецепт не прошёл повторную проверку.")
@@ -796,6 +976,7 @@ async def rate_recipe(
             suitable=rating.suitable,
             liked=rating.liked,
             review=rating.review.strip() if rating.review else None,
+            taste_score=rating.taste_score, clarity_score=rating.clarity_score,
         ))
     else:
         if "suitable" in provided_feedback:
@@ -804,7 +985,51 @@ async def rate_recipe(
             record.rating.liked = rating.liked
         if "review" in provided_feedback:
             record.rating.review = rating.review.strip() if rating.review else None
+        for name in ("taste_score", "clarity_score"):
+            if name in provided_feedback:
+                setattr(record.rating, name, getattr(rating, name))
         record.rating.created_at = utc_now()
     db.commit()
     db.refresh(record)
     return recipe_response(record, record.rating)
+
+
+@app.delete("/api/recipes/{recipe_id}/save", response_model=RecipeResponse)
+async def unsave_recipe(recipe_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> RecipeResponse:
+    record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id))
+    if record is None:
+        raise HTTPException(404, detail="Рецепт не найден.")
+    record.is_saved = False
+    db.commit()
+    return recipe_response(record, record.rating)
+
+
+def _runtime(provider: str):
+    try:
+        selected = select_provider(provider, generator)
+    except ProviderUnavailable as error:
+        raise HTTPException(422, detail=str(error)) from error
+    return selected, reviewer if provider == "default" else JsonRecipeReviewer(selected.client)
+
+
+@app.get("/api/generation/options")
+def generation_options():
+    return provider_options()
+
+
+@app.get("/api/cooking/options")
+def cooking_options():
+    return json.loads((Path(__file__).parent / "data/cooking-equipment.json").read_text())
+
+
+def _health_context_allowed() -> bool:
+    return getenv("SMARTBITE_ALLOW_HEALTH_CONTEXT", "false").casefold() == "true"
+
+
+class GenerationCapabilities(BaseModel):
+    health_context_available: bool
+
+
+@app.get("/api/generation/capabilities", response_model=GenerationCapabilities)
+def generation_capabilities():
+    return GenerationCapabilities(health_context_available=_health_context_allowed())

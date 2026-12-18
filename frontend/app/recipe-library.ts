@@ -1,5 +1,6 @@
 export type Recipe = {
-  id?: number;
+  id?: number | null;
+  provider?: "default" | "gemini" | "qwen";
   mode: "from_products" | "preferences";
   title: string;
   ingredients: { name: string; quantity: string | null }[];
@@ -14,6 +15,9 @@ export type Recipe = {
   suitable?: boolean | null;
   liked?: boolean | null;
   review?: string | null;
+  taste_score?: number | null;
+  clarity_score?: number | null;
+  review_status?: "not_requested" | "passed";
   input_products?: string[];
   description?: string | null;
   request_context?: string | null;
@@ -30,10 +34,13 @@ export type RecipeRequest = {
   difficulty: number | null;
   equipment: string[];
   request_context: string | null;
+  ai_review_enabled?: boolean;
+  provider?: "default" | "gemini" | "qwen";
 };
 
 export function requestFromRecipe(recipe: Recipe): RecipeRequest {
   return {
+    provider: recipe.provider ?? "default",
     mode: recipe.mode, products: recipe.input_products ?? [], description: recipe.description ?? null,
     preferences: recipe.request_preferences ?? [], exclusions: recipe.request_exclusions ?? [],
     difficulty: recipe.difficulty ?? null, equipment: recipe.equipment ?? [],

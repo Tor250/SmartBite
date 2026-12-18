@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -41,7 +41,7 @@ class User(Base):
 class EmailCodeRow(Base):
     __tablename__ = "email_codes"
     __table_args__ = (
-        CheckConstraint("purpose IN ('email_verification', 'password_reset')", name="ck_email_code_purpose"),
+        CheckConstraint("purpose IN ('email_verification', 'password_reset', 'login')", name="ck_email_code_purpose"),
         CheckConstraint("delivery_status IN ('pending', 'accepted', 'failed')", name="ck_email_code_delivery"),
         CheckConstraint("failed_attempts >= 0 AND revision >= 0", name="ck_email_code_counters"),
     )
@@ -64,6 +64,13 @@ class Profile(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(20), default="default", server_default="default")
+    use_preferences: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    learn_from_feedback: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    collect_statistics: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    save_history: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    ai_review_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    share_health_context: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
     user: Mapped[User] = relationship(back_populates="profile")
     settings: Mapped[list["ProfileSetting"]] = relationship(
@@ -99,11 +106,15 @@ class Profile(Base):
         ]
         self.settings = retained + replacements
 
+    allergies = property(lambda self: self._settings_for("allergy"), lambda self, values: self._replace_settings("allergy", values))
+    conditions = property(lambda self: self._settings_for("condition"), lambda self, values: self._replace_settings("condition", values))
+    medications = property(lambda self: self._settings_for("medication"), lambda self, values: self._replace_settings("medication", values))
+
 
 class ProfileSetting(Base):
     __tablename__ = "profile_settings"
     __table_args__ = (
-        CheckConstraint("kind IN ('preference', 'exclusion')", name="ck_profile_setting_kind"),
+        CheckConstraint("kind IN ('preference', 'exclusion', 'allergy', 'condition', 'medication')", name="ck_profile_setting_kind"),
     )
 
     profile_id: Mapped[int] = mapped_column(
@@ -130,6 +141,7 @@ class LoginSession(Base):
 
 class Recipe(Base):
     __tablename__ = "recipes"
+    __table_args__ = (Index("ix_recipes_user_created_id", "user_id", "created_at", "id"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -137,6 +149,8 @@ class Recipe(Base):
     is_saved: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     title: Mapped[str] = mapped_column(String(200))
+    provider: Mapped[str] = mapped_column(String(20), default="default", server_default="default")
+    review_status: Mapped[str] = mapped_column(String(20), default="not_requested", server_default="not_requested")
     preparation_time_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     share_token: Mapped[str | None] = mapped_column(String(64), unique=True, index=True, nullable=True)
     requested_difficulty: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -363,6 +377,8 @@ class RecipeRating(Base):
     recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"), index=True)
     suitable: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     liked: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    taste_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    clarity_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     review: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 

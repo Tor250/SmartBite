@@ -31,6 +31,45 @@ ALIASES: dict[str, set[str]] = {
     "соль": {"соль", "соли", "солью"},
     "вода": {"вода", "воды", "воду", "водой"},
 }
+# Группы относятся к названиям продуктов; это не правила совместимости лекарств.
+ALIASES.update({
+    "морковь": {"морковь", "моркови", "морковью"},
+    "огурец": {"огурец", "огурцы", "огурца", "огурцом", "огурцов"},
+    "хлеб": {"хлеб", "хлеба", "хлебом", "пшеничный хлеб", "пшеничного хлеба"},
+    "ржаной хлеб": {"ржаной хлеб", "ржаного хлеба"},
+    "йогурт": {"йогурт", "йогурта", "йогуртом", "натуральный йогурт"},
+    "кефир": {"кефир", "кефира", "кефиром"},
+    "сыр": {"сыр", "сыра", "сыром", "твердый сыр", "тёртый сыр", "тертый сыр"},
+    "творог": {"творог", "творога", "творогом"},
+    "сметана": {"сметана", "сметаны", "сметаной"},
+    "сливочное масло": {"сливочное масло", "сливочного масла", "сливочным маслом"},
+    "подсолнечное масло": {"подсолнечное масло", "подсолнечного масла", "подсолнечным маслом"},
+    "оливковое масло": {"оливковое масло", "оливкового масла", "оливковым маслом"},
+    "сахар": {"сахар", "сахара", "сахаром", "сахарный песок"},
+    "мука": {"мука", "муки", "мукой"},
+    "овсяная крупа": {"овес", "овёс", "овсяная крупа", "овсяной крупы"},
+    "чечевица": {"чечевица", "чечевицы", "чечевицей"},
+    "макароны": {"макароны", "макарон", "макаронами"},
+    "банан": {"банан", "банана", "бананы", "бананов"},
+    "яблоко": {"яблоко", "яблоки", "яблока", "яблок", "яблоками"},
+    "лосось": {"лосось", "лосося", "лососем", "семга", "сёмга", "семги", "сёмги"},
+    "говяжий фарш": {"говяжий фарш", "говяжьего фарша", "говяжьим фаршем"},
+    "зверобой": {"зверобой", "зверобоя", "зверобоем", "трава зверобоя"},
+    "алкоголь": {"алкоголь", "алкоголя", "алкоголем", "спиртные напитки"},
+    "вино": {"вино", "вина", "вином", "красное вино", "белое вино", "сухое вино", "красного вина", "белого вина"},
+    "пиво": {"пиво", "пива", "пивом"},
+    "спирт": {"спирт", "спирта", "спиртом", "этанол", "этанола"},
+    "водка": {"водка", "водки", "водкой"},
+    "ром": {"ром", "рома", "ромом"},
+    "коньяк": {"коньяк", "коньяка", "коньяком"},
+    "виски": {"виски"},
+    "ликер": {"ликер", "ликёр", "ликера", "ликёра"},
+})
+EXCLUSION_GROUPS = {
+    "алкоголь": {"алкоголь", "вино", "пиво", "спирт", "водка", "ром", "коньяк", "виски", "ликер"},
+    "молоко": {"молоко", "йогурт", "кефир", "сыр", "творог", "сметана", "сливочное масло"},
+    "рыба": {"рыба", "лосось"},
+}
 
 def normalize_ingredient_name(value: str) -> str:
     value = unicodedata.normalize("NFKC", value).casefold().strip()
@@ -59,16 +98,22 @@ def mentioned_known_ingredients(text: str) -> set[str]:
     Не определяет неизвестные словоформы, скрытые компоненты и названия вне словаря.
     """
     normalized_text = normalize_ingredient_name(text)
-    found: set[str] = set()
+    matches = []
     for canonical, variants in ALIASES.items():
         for variant in variants:
             normalized_variant = normalize_ingredient_name(variant)
             if not normalized_variant:
                 continue
             phrase = r"\s+".join(re.escape(word) for word in normalized_variant.split())
-            if re.search(rf"(?<!\w){phrase}(?!\w)", normalized_text):
-                found.add(canonical)
-                break
+            for match in re.finditer(rf"(?<!\w){phrase}(?!\w)", normalized_text):
+                matches.append((match.start(), match.end(), canonical))
+    # "Ржаной хлеб" не должен повторно считаться отдельным пшеничным хлебом.
+    spans = []
+    found = set()
+    for start, end, canonical in sorted(matches, key=lambda match: match[1] - match[0], reverse=True):
+        if not any(start < other_end and end > other_start for other_start, other_end in spans):
+            found.add(canonical)
+            spans.append((start, end))
     return found
 
 
@@ -77,7 +122,7 @@ def contains_excluded_name(text: str, exclusions: list[str]) -> bool:
     normalized_text = normalize_ingredient_name(text)
     for exclusion in exclusions:
         canonical = canonical_name(exclusion)
-        variants = ALIASES[canonical] if canonical else {exclusion}
+        variants = set().union(*(ALIASES[name] for name in EXCLUSION_GROUPS.get(canonical, {canonical}))) if canonical else {exclusion}
         for variant in variants:
             normalized_variant = normalize_ingredient_name(variant)
             if not normalized_variant:
@@ -114,6 +159,8 @@ def check_ingredients(ingredients: list[str], exclusions: list[str]) -> CheckRes
     canonical_exclusions = {
         canonical_name(item) for item in exclusions if canonical_name(item)
     }
+
+    canonical_exclusions = set().union(*(EXCLUSION_GROUPS.get(name, {name}) for name in canonical_exclusions)) if canonical_exclusions else set()
 
     for item in ingredients:
         normalized = normalize_ingredient_name(item)

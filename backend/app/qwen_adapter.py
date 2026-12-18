@@ -14,9 +14,9 @@ REQUEST_TIMEOUT_SECONDS = 25
 MAX_PROVIDER_RESPONSE_BYTES = 100_000
 
 
-def _strict_schema() -> dict:
+def _strict_schema(source=None) -> dict:
     """Общая схема рецепта с ограничениями строгого формата Qwen."""
-    schema = copy.deepcopy(RECIPE_RESPONSE_SCHEMA)
+    schema = copy.deepcopy(source if source is not None else RECIPE_RESPONSE_SCHEMA)
 
     def close_objects(node: dict) -> None:
         if node.get("type") == "object":
@@ -37,11 +37,15 @@ QWEN_RECIPE_RESPONSE_SCHEMA = _strict_schema()
 class QwenRecipeJsonClient:
     """Вызов совместимого с OpenAI API Alibaba Model Studio."""
 
-    def __init__(self, api_key: str, model: str, base_url: str = DEFAULT_BASE_URL, opener=urlopen):
+    def __init__(self, api_key: str, model: str, base_url: str = DEFAULT_BASE_URL, opener=urlopen, response_schema=None):
         self._api_key = api_key
         self._model = model
         self._base_url = base_url.rstrip("/")
         self._opener = opener
+        self._response_schema = _strict_schema(response_schema) if response_schema is not None else QWEN_RECIPE_RESPONSE_SCHEMA
+
+    def for_schema(self, schema: dict):
+        return QwenRecipeJsonClient(self._api_key, self._model, self._base_url, self._opener, schema)
 
     def request_json(self, system_instruction: str, input_json: str) -> str:
         request_body = {
@@ -55,7 +59,7 @@ class QwenRecipeJsonClient:
                 "json_schema": {
                     "name": "smartbite_recipe",
                     "strict": True,
-                    "schema": QWEN_RECIPE_RESPONSE_SCHEMA,
+                    "schema": self._response_schema,
                 },
             },
         }

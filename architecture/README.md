@@ -16,3 +16,8 @@
 - [ADR-008: профиль питания и условия рецепта](ADR-008-profile-and-request-preferences.md)
 
 В [C4-схеме](c4.md) описаны базовый сценарий и текущая структура backend. [Целевая архитектура](target-architecture.md) показывает дальнейшее развитие системы и связи между её основными частями.
+
+- [ADR-009: личные страницы и дополнительная проверка](ADR-009-personal-area-and-review.md)
+- [ADR-010: размещение данных и поставщики](ADR-010-data-location-and-providers.md)
+- [ADR-011: расчёт КБЖУ](ADR-011-nutrition.md)
+- [Покрытие требований реализацией](requirements-coverage.md)

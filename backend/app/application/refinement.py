@@ -7,6 +7,7 @@ import json
 from .recipes import GenerateRecipeCommand, GeneratedRecipe, RecipeRequestError, generate_recipe
 from ..generator import RecipeDraft, RecipeGenerator, RecipeIngredient
 from ..safety import canonical_name, normalize_ingredient_name
+from ..recipe_review import RecipeReviewer
 
 
 @dataclass(frozen=True)
@@ -24,7 +25,7 @@ def _composition(ingredients: list[RecipeIngredient]) -> Counter:
     ) for item in ingredients)
 
 
-def refine_recipe(command: RefineRecipeCommand, generator: RecipeGenerator) -> GeneratedRecipe:
+def refine_recipe(command: RefineRecipeCommand, generator: RecipeGenerator, reviewer: RecipeReviewer | None = None) -> GeneratedRecipe:
     instruction = command.instruction.strip()
     if not instruction:
         raise RecipeRequestError("Напишите, что изменить или уточнить в рецепте.")
@@ -42,7 +43,7 @@ def refine_recipe(command: RefineRecipeCommand, generator: RecipeGenerator) -> G
         f"Исходный рецепт (данные JSON): {context}",
         f"Пожелание пользователя: {instruction}",
     ]))
-    result = generate_recipe(replace(command.request, description=description), generator)
+    result = generate_recipe(replace(command.request, description=description), generator, reviewer)
     if command.scope == "clarify" and _composition(result.ingredients) != _composition(command.source.ingredients):
         raise RecipeRequestError("При уточнении изменился состав или количество ингредиентов. Результат не показан; попробуйте ещё раз.")
     return result

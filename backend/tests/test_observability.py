@@ -40,3 +40,15 @@ def test_request_logs_are_correlated_without_logging_request_data(api_client, ca
     assert record["path"] == "/api/auth/register"
     assert "private@example.org" not in json.dumps(record)
     assert "private-secret-123" not in json.dumps(record)
+
+
+def test_request_logs_hide_share_token_and_unknown_path(api_client, caplog):
+    caplog.set_level(logging.INFO, logger="smartbite.http")
+    api_client.get("/api/shared/recipes/private-share-token")
+    api_client.get("/unknown-private-value?email=private@example.test")
+    records = [json.loads(record.message) for record in caplog.records if record.name == "smartbite.http"]
+    assert records[-2]["path"] == "/api/shared/recipes/{share_token}"
+    assert records[-1]["path"] == "/<unmatched>"
+    assert "private-share-token" not in json.dumps(records)
+    assert "unknown-private-value" not in json.dumps(records)
+    assert "private@example.test" not in json.dumps(records)

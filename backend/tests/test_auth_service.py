@@ -59,7 +59,7 @@ def test_registration_rejects_short_password(db_session):
     try:
         register_user(db_session, "student@example.org", "short")
     except ValueError as error:
-        assert "8" in str(error)
+        assert "10" in str(error)
     else:
         raise AssertionError("Expected short password to be rejected")
 
