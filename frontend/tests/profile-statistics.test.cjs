@@ -53,3 +53,37 @@ test("Режим генератора, защитные настройки и я
   assert.deepEqual(Array.from(payload.exclusions), ["рис", "молоко"]);
   assert.deepEqual(Array.from(payload.medications), ["синтетический препарат"]);
 });
+
+test("Скрытые заболевания и препараты сохраняются точно, без очистки и повторного разбора", () => {
+  const conditions = ["синтетическая запись, с уточнением"];
+  const medications = ["синтетическая запись; не разделять"];
+  const draft = { ...profile.EMPTY_PROFILE, conditions, medications,
+    use_preferences: false, learn_from_feedback: false, save_history: false };
+  const payload = profile.profileUpdatePayload(draft, { preferences: "рис, томат", exclusions: "арахис", allergies: "молоко" }, false);
+  assert.deepEqual(Array.from(payload.conditions), conditions);
+  assert.deepEqual(Array.from(payload.medications), medications);
+  assert.equal(payload.conditions, conditions);
+  assert.equal(payload.medications, medications);
+  assert.equal(payload.use_preferences, false);
+  assert.equal(payload.learn_from_feedback, false);
+  assert.equal(payload.save_history, false);
+  assert.deepEqual(Array.from(payload.preferences), ["рис", "томат"]);
+  assert.deepEqual(Array.from(payload.exclusions), ["арахис"]);
+  assert.deepEqual(Array.from(payload.allergies), ["молоко"]);
+});
+
+test("Недоступные поля не меняются даже при старых текстах формы, разрешённые можно менять и очищать", () => {
+  const draft = { ...profile.EMPTY_PROFILE, conditions: ["прежнее состояние"], medications: ["прежняя запись"] };
+  const unavailable = profile.profileUpdatePayload(draft, { conditions: "не применять", medications: "" }, false);
+  assert.deepEqual(Array.from(unavailable.conditions), ["прежнее состояние"]);
+  assert.deepEqual(Array.from(unavailable.medications), ["прежняя запись"]);
+  const available = profile.profileUpdatePayload(draft, { conditions: "новая синтетическая запись", medications: "" }, true);
+  assert.deepEqual(Array.from(available.conditions), ["новая синтетическая запись"]);
+  assert.deepEqual(Array.from(available.medications), []);
+  assert.deepEqual(draft.conditions, ["прежнее состояние"]);
+  assert.deepEqual(draft.medications, ["прежняя запись"]);
+});
+
+test("Форма передаёт серверную доступность при подготовке обновления профиля", () => {
+  assert.match(source, /profileUpdatePayload\(draft, texts, healthContextAvailable\)/);
+});

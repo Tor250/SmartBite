@@ -15,7 +15,7 @@ RUSSIAN_CATALOG = [
     {**item, "per_100g": {key: item[key] for key in ("kcal", "protein", "fat", "carbs")}, "kind": "label"}
     for item in json.loads((Path(__file__).parent / "data/russian-nutrition.json").read_text())["products"]
 ]
-BY_ID.update({item["id"]: item for item in RUSSIAN_CATALOG})
+RUSSIAN_BY_ID = {item["id"]: item for item in RUSSIAN_CATALOG}
 REFERENCE_IDS = {item["id"] for item in CATALOG}
 KEYS = ("kcal", "protein", "fat", "carbs")
 CHOICE_GROUPS = json.loads((Path(__file__).parent / "data/nutrition-choices.json").read_text())
@@ -203,7 +203,7 @@ def estimate(items: list[dict], servings: int, labels: OpenFoodFactsCatalog, pre
         elif product_id and product_id.startswith("off:"):
             product = labels.cached(product_id[4:])
         elif product_id and product_id.startswith("ru:"):
-            current = BY_ID.get(product_id)
+            current = RUSSIAN_BY_ID.get(product_id)
             selected = getattr(labels, "selected", None)
             product = selected(product_id, current) if callable(selected) else current
         elif product_id:

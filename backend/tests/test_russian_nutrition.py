@@ -162,12 +162,12 @@ def test_russian_snapshot_survives_catalog_changes_removal_and_weight_edit(
 ):
     saved = save_settings(db_session, nutrition_recipe, request(RICE), prefer_russian=True)
     snapshot = saved.model_dump()
-    changed = deepcopy(nutrition.BY_ID[RICE])
+    changed = deepcopy(nutrition.RUSSIAN_BY_ID[RICE])
     changed["per_100g"]["kcal"] = 999
     changed["source"] = "Изменённый текущий каталог"
-    monkeypatch.setitem(nutrition.BY_ID, RICE, changed)
+    monkeypatch.setitem(nutrition.RUSSIAN_BY_ID, RICE, changed)
     assert read_settings(nutrition_recipe, prefer_russian=True).model_dump() == snapshot
-    monkeypatch.delitem(nutrition.BY_ID, RICE)
+    monkeypatch.delitem(nutrition.RUSSIAN_BY_ID, RICE)
     assert read_settings(nutrition_recipe, prefer_russian=True).model_dump() == snapshot
     assert read_settings(nutrition_recipe).items[0].food_id == RICE
     edited = save_settings(db_session, nutrition_recipe, request(RICE, grams=150.0), prefer_russian=True)

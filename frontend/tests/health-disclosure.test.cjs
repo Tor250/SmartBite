@@ -21,7 +21,9 @@ function profileMarkup(available) {
 test("Профиль явно сообщает об отсутствии медицинского подбора и не обещает фильтра по диагнозу", () => {
   const html=profileMarkup(false);
   assert.match(html,/Подбор лечебного питания по диагнозу и проверка сочетаний еды с лекарствами пока не поддерживаются/);
-  assert.match(html,/Заболевания и препараты сохраняются в профиле, но не участвуют в подборе/);
+  assert.match(html,/Для подбора учитываются конкретные пищевые исключения, а не названия диагнозов или лекарств/);
+  assert.doesNotMatch(html, /id="profile-(conditions|medications)"/);
+  for (const name of ["preferences", "exclusions", "allergies"]) assert.ok(html.includes('id="profile-' + name + '"'));
   assert.match(html,/Не указывайте диагнозы и препараты в свободных пожеланиях и вкусах/);
   assert.doesNotMatch(html,/Заполните то, что хотите учитывать/);
   assert.doesNotMatch(html, /Передавать сведения о здоровье для ИИ-проверки/);
@@ -31,7 +33,9 @@ test("Профиль явно сообщает об отсутствии мед�
 test("Разрешённая сервером передача контекста не превращается в медицинскую гарантию", () => {
   const html=profileMarkup(true);
   assert.match(html,/Подбор лечебного питания по диагнозу/);
-  assert.doesNotMatch(html,/Заболевания и препараты сохраняются в профиле, но не участвуют в подборе/);
+  assert.doesNotMatch(html,/Для подбора учитываются конкретные пищевые исключения, а не названия диагнозов или лекарств/);
+  assert.match(html, /id="profile-conditions"/);
+  assert.match(html, /id="profile-medications"/);
   assert.match(html,/Проверка не подтверждает медицинскую безопасность/);
   assert.match(html, /Передавать сведения о здоровье для ИИ-проверки/);
   assert.doesNotMatch(html, /disabled=""[^>]*\/><span><strong>Передавать сведения о здоровье/);
