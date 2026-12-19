@@ -13,6 +13,7 @@ class ApiError extends Error {
 const OWNER = { token: "synthetic-owner-a", email: "reader-a@example.test" };
 const OTHER = { token: "synthetic-owner-b", email: "reader-b@example.test" };
 const CACHE = "smartbite-shared-imports-v1";
+let uuidSequence = 0;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const AccountStub = () => React.createElement("p", null, "Форма входа");
 const ActionsStub = () => React.createElement("p", null, "Сохранение рецепта");
@@ -64,7 +65,8 @@ function harness(options = {}) {
   if (options.owner) storedOwner(storage, options.owner);
   const local = new Map(), slots = [], pending = new Map(), calls = [], navigations = [], listeners = new Map();
   let share = options.share || "synthetic-shared-one";
-  let cursor = 0, dirty = false, tree, uuid = 0, writes = 0;
+  let cursor = 0, dirty = false, tree, writes = 0;
+  const storageFailure = {};
   const changed = (a, b) => !a || !b || a.length !== b.length || a.some((value, i) => !Object.is(value, b[i]));
   const hooks = { ...React,
     useState(initial) {
@@ -87,8 +89,8 @@ function harness(options = {}) {
     },
   };
   const makeStorage = (values) => ({
-    getItem: (key) => values.get(key) ?? null,
-    setItem: (key, value) => values.set(key, String(value)),
+    getItem(key) { if (values === storage && key === CACHE && storageFailure.read) throw new Error("synthetic read"); return values.get(key) ?? null; },
+    setItem(key, value) { if (values === storage && key === CACHE && storageFailure.write) throw new Error("synthetic write"); return values.set(key, values === storage && key === CACHE && storageFailure.corrupt ? "{}" : String(value)); },
     removeItem: (key) => values.delete(key),
   });
   const window = {
@@ -114,7 +116,7 @@ function harness(options = {}) {
   dependencies["../../api"] = fakeApi;
   const Component = load(options.page ? "shared/[token]/page.tsx" : "SharedRecipeActions.tsx", dependencies, {
     window, document: { body: { dataset: {} } },
-    crypto: { randomUUID: () => "00000000-0000-4000-8000-" + String(++uuid).padStart(12, "0") },
+    crypto: { randomUUID: () => "00000000-0000-4000-8000-" + String(++uuidSequence).padStart(12, "0") },
   });
   function render() { cursor = 0; dirty = false; tree = Component({ shareToken: share }); return tree; }
   async function settle() {
@@ -137,7 +139,7 @@ function harness(options = {}) {
   }
   render();
   const result = {
-    storage, calls, navigations, render, settle,
+    storage, storageFailure, calls, navigations, render, settle,
     get writes() { return writes; },
     html: () => renderToStaticMarkup(tree),
     button(label) {
@@ -198,7 +200,7 @@ test("Гость входит на общей странице, после по�
   assert.deepEqual(JSON.parse(saved.init.body), {});
   assert.equal(saved.init.method, "POST");
   assert.match(key(saved), UUID);
-  saved.resolve({ id: 17, author_email: "private-author@example.test", review: "PRIVATE_REVIEW", personal_difficulty: 5 });
+  saved.resolve({ id: 17, is_saved: true, author_email: "private-author@example.test", review: "PRIVATE_REVIEW", personal_difficulty: 5 });
   await h.settle();
   assert.match(h.html(), /Рецепт сохранён в ваше избранное/);
   assert.match(h.html(), /ваша отдельная копия/);
@@ -235,7 +237,7 @@ test("Потерянный ответ повторяется с тем же кл
   const reloaded = await ready(OWNER, { storage: h.storage });
   await reloaded.click("Сохранить в избранное");
   assert.equal(key(imports(reloaded)[0]), original);
-  await reloaded.resolve(1, { id: 33 });
+  await reloaded.resolve(1, { id: 33, is_saved: true });
   assert.match(reloaded.html(), /Рецепт сохранён/);
 });
 
@@ -245,7 +247,7 @@ test("Два нажатия до следующего render отправляю�
   click(); click();
   await h.settle();
   assert.equal(imports(h).length, 1);
-  await h.resolve(1, { id: 34 });
+  await h.resolve(1, { id: 34, is_saved: true });
   assert.equal(h.navigations.length, 0);
   assert.match(h.html(), /Открыть и оценить/);
 });
@@ -273,7 +275,7 @@ test("Новый владелец скрывает прежний результ
 test("Сохранённая копия владельца A и старый обработчик перехода недоступны владельцу B", async () => {
   const h = await ready();
   await h.click("Сохранить в избранное");
-  await h.resolve(1, { id: 55 });
+  await h.resolve(1, { id: 55, is_saved: true });
   const staleOpen = h.button("Открыть и оценить").props.onClick;
   h.updateOwner(OTHER);
   assert.doesNotMatch(h.html(), /Открыть и оценить|Рецепт сохранён/);
@@ -289,7 +291,7 @@ test("Переход по другой ссылке отменяет прежн�
   assert.doesNotMatch(h.html(), /Сохраняем|Открыть и оценить/);
   await h.settle();
   assert.equal(old.init.signal.aborted, true);
-  old.resolve({ id: 66 });
+  old.resolve({ id: 66, is_saved: true });
   await h.settle();
   assert.doesNotMatch(h.html(), /Открыть и оценить|Рецепт сохранён/);
   assert.deepEqual(h.navigations, []);
@@ -303,7 +305,7 @@ test("Закрытая страница игнорирует поздние ус
     h.unmount();
     const writes = h.writes;
     assert.equal(pending.init.signal.aborted, true);
-    if (failure) pending.reject(new ApiError("LATE_FAILURE", 401)); else pending.resolve({ id: 77 });
+    if (failure) pending.reject(new ApiError("LATE_FAILURE", 401)); else pending.resolve({ id: 77, is_saved: true });
     await h.settle();
     assert.equal(h.writes, writes);
     assert.equal(h.storage.get("smartbite-token"), OWNER.token);
@@ -404,7 +406,6 @@ test("Кеш ограничен, проверяет UUID и не хранит д
   const entries = Array.from({ length: 20 }, (_, i) => ({
     owner: OWNER.email, share: "old-" + i, key: "00000000-0000-4000-8000-" + String(i).padStart(12, "0"),
   }));
-  entries.push({ owner: OWNER.email, share: "synthetic-shared-one", key: "not-an-uuid" });
   const storage = new Map([[CACHE, JSON.stringify(entries)]]);
   const h = await ready(OWNER, { storage });
   await h.click("Сохранить в избранное");
@@ -471,4 +472,42 @@ test("Поздний ответ публичной страницы игнори
   second.resolve(publicRecipe({ title: "CLOSED_CARD" }));
   await h.settle();
   assert.equal(h.writes, writes);
+});
+
+test("Unsaved replay открывает прежнюю историю и не возвращает избранное без действия", async () => {
+  const h = await ready(); await h.click("Сохранить в избранное");
+  await h.resolve(1, { id: 86, is_saved: false });
+  assert.match(h.html(), /уже есть в истории, но сейчас не в избранном/);
+  assert.doesNotMatch(h.html(), /Рецепт сохранён в ваше избранное/);
+  assert.equal(h.calls.filter((call) => call.init.method === "PUT").length, 0);
+  await h.click("Открыть и оценить");
+  assert.deepEqual(h.navigations, ["/recipes/86?return_to=%2Fhistory"]); h.unmount();
+});
+
+for (const failure of ["read", "write", "corrupt"]) test("Shared storage " + failure + " блокирует POST", async () => {
+  const h = await ready(); h.storageFailure[failure] = true; await h.click("Сохранить в избранное");
+  assert.equal(imports(h).length, 0); assert.match(h.html(), /Разрешите хранение данных этой вкладки/); h.unmount();
+});
+
+test("Повреждённый ключ текущего owner/share не вращается автоматически", async () => {
+  for (const raw of ["{", "{}", JSON.stringify([{ owner: OWNER.email, share: "synthetic-shared-one", key: "bad-key" }])]) {
+    const h = await ready(); h.storage.set(CACHE, raw); await h.click("Сохранить в избранное");
+    assert.equal(imports(h).length, 0); assert.equal(h.storage.get(CACHE), raw); h.unmount();
+  }
+});
+
+test("Неудачная подготовка новой копии сохраняет явную кнопку; потеря ответа нового POST не вращает ключ", async () => {
+  const h = await ready(); await h.click("Сохранить в избранное"); const original = key(imports(h)[0]);
+  await h.reject(1, new ApiError("Удалено", 409, "IMPORT_DELETED"));
+  h.storageFailure.write = true; await h.click("Сохранить новую копию");
+  assert.equal(imports(h).length, 1); assert.ok(h.button("Сохранить новую копию"));
+  h.storageFailure.write = false; await h.click("Сохранить новую копию"); const fresh = key(imports(h)[1]);
+  assert.notEqual(fresh, original); await h.reject(2, new ApiError("Ответ потерян", 0));
+  await h.click("Сохранить в избранное"); assert.equal(key(imports(h)[2]), fresh); h.unmount();
+});
+
+test("Неполный ответ без is_saved не подтверждает сохранение и не теряет прежний ключ", async () => {
+  const h = await ready(); await h.click("Сохранить в избранное"); const original = key(imports(h)[0]);
+  await h.resolve(1, { id: 87 }); assert.doesNotMatch(h.html(), /Рецепт сохранён/);
+  await h.click("Сохранить в избранное"); assert.equal(key(imports(h)[1]), original); h.unmount();
 });

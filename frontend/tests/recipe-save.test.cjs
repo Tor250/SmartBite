@@ -1,0 +1,350 @@
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const vm = require("node:vm");
+const ts = require("typescript");
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+
+const CACHE = "smartbite-current";
+const OWNER = { token: "synthetic-token-a", email: "reader-a@example.test" };
+const OTHER = { token: "synthetic-token-b", email: "reader-b@example.test" };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+let uuid = 0;
+const nextKey = () => "00000000-0000-4000-8000-" + String(++uuid).padStart(12, "0");
+const source = {
+  mode: "from_products", products: ["рис"], description: "На двоих", preferences: ["неострое"],
+  exclusions: ["молоко"], difficulty: null, difficulty_min: 1, difficulty_max: 4,
+  equipment: ["кастрюля"], request_context: "Соус отдельно", ai_review_enabled: true, provider: "gemini",
+};
+const recipe = {
+  id: null, mode: "from_products", title: "Рис с томатом", ingredients: [{ name: "рис", quantity: "100 г" }],
+  steps: [{ instruction: "Приготовьте рис.", duration_minutes: 20 }], preparation_time_minutes: 20,
+  missing_products: [], estimated_difficulty: 2, warning: "Проверка состава ограничена.", generator: "ai",
+  input_products: ["рис"], is_saved: false,
+};
+class ApiError extends Error {
+  constructor(message, status, code = "") { super(message); this.status = status; this.code = code; }
+}
+const Empty = () => null;
+const Account = () => null;
+const Profile = () => null;
+const PROFILE = { email: OWNER.email, preferences: [], exclusions: [], allergies: [], provider: "default",
+  ai_review_enabled: false, save_history: false };
+function load(filename, dependencies = {}, globals = {}) {
+  const output = ts.transpileModule(readFileSync(path.join(__dirname, "../app", filename), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  const exports = {};
+  vm.runInNewContext(output, { exports, Error, AbortController, URL, URLSearchParams, ...globals,
+    require(name) {
+      if (Object.hasOwn(dependencies, name)) return dependencies[name];
+      if (name === "react/jsx-runtime") return require(name);
+      throw new Error("Неожиданный импорт: " + name);
+    },
+  });
+  return exports;
+}
+const library = load("recipe-library.ts");
+function walk(value) {
+  if (Array.isArray(value)) return value.flatMap(walk);
+  return React.isValidElement(value) ? [value, ...walk(value.props.children)] : [];
+}
+function text(value) {
+  if (value == null || typeof value === "boolean") return "";
+  if (Array.isArray(value)) return value.map(text).join("");
+  return React.isValidElement(value) ? text(value.props.children) : String(value);
+}
+function makeStorage(map, fail) {
+  return {
+    getItem(key) { if (key === CACHE && fail.read) throw new Error("synthetic read"); return map.get(key) ?? null; },
+    setItem(key, value) {
+      if (key === CACHE && fail.write) throw new Error("synthetic write");
+      map.set(key, key === CACHE && fail.corrupt ? "{}" : String(value));
+    },
+    removeItem(key) { map.delete(key); },
+  };
+}
+
+// Выполняются настоящие hooks и обработчики Workspace; браузера, сети и настоящих аккаунтов нет.
+function harness(options = {}) {
+  const storage = options.storage || new Map();
+  const owner = options.owner === null ? null : options.owner || OWNER;
+  if (!options.storage) {
+    if (owner) { storage.set("smartbite-token", owner.token); storage.set("smartbite-email", owner.email); }
+    storage.set(CACHE, JSON.stringify({ recipe: options.recipe || recipe, source, owner: owner?.email || "anonymous" }));
+  }
+  const slots = [], pending = new Map(), calls = [], navigations = [], fail = {};
+  let pathname = "/recipes/current", query = "", cursor = 0, tree, dirty = false, writes = 0, timer = 0;
+  const changed = (a, b) => !a || a.length !== b.length || a.some((value, i) => !Object.is(value, b[i]));
+  const hooks = { ...React,
+    useState(initial) {
+      const index = cursor++;
+      const slot = slots[index] || (slots[index] = { value: typeof initial === "function" ? initial() : initial });
+      return [slot.value, (update) => {
+        const value = typeof update === "function" ? update(slot.value) : update;
+        if (!Object.is(value, slot.value)) { slot.value = value; dirty = true; writes++; }
+      }];
+    },
+    useRef(initial) {
+      const index = cursor++;
+      return (slots[index] || (slots[index] = { ref: { current: initial } })).ref;
+    },
+    useMemo(fn) { cursor++; return fn(); },
+    useEffect(effect, deps) {
+      const index = cursor++, slot = slots[index] || (slots[index] = {});
+      if (changed(slot.deps, deps)) { slot.deps = deps; pending.set(index, effect); }
+    },
+  };
+  const local = new Map([[ "smartbite-profile-setup:" + OWNER.email, "done" ],
+    [ "smartbite-profile-setup:" + OTHER.email, "done" ]]);
+  const window = {
+    sessionStorage: makeStorage(storage, fail), localStorage: makeStorage(local, {}),
+    setTimeout() { return ++timer; }, clearTimeout() {}, scrollTo() {}, confirm: () => true,
+    location: { origin: "https://synthetic.example.test" },
+  };
+  const dependencies = {
+    react: hooks, "./recipe-library": library, "./design-presets": { DEFAULT_DESIGN: "synthetic" },
+    "./library-filters": load("library-filters.ts"), "./recipe-context": load("recipe-context.ts"),
+    "./product-input": { PRODUCT_INPUT_HINT: "Укажите продукты через запятую." }, "./ProfilePage": { default: Profile, EMPTY_PROFILE: PROFILE },
+    "./AccountAccess": { default: Account }, "next/link": { default: ({ children, ...props }) => React.createElement("a", props, children) },
+    "next/navigation": { useRouter: () => ({ push: (href) => navigations.push(href) }),
+      usePathname: () => pathname, useSearchParams: () => new URLSearchParams(query) },
+    "./api": { ApiError, api(url, init = {}, token) {
+      const call = { url, init, token };
+      calls.push(call);
+      if (url === "/api/generation/options") return Promise.resolve([]);
+      if (url === "/api/generation/capabilities") return Promise.resolve({ health_context_available: false });
+      if (url === "/api/profile") return Promise.resolve({ ...PROFILE, email: storage.get("smartbite-email") });
+      if (url.startsWith("/api/recipes/page")) return Promise.resolve({ items: [] });
+      if (url === "/api/admin/operations?period=today") return Promise.reject(new ApiError("Доступ закрыт", 403));
+      if (url === "/api/auth/logout") return Promise.resolve();
+      return new Promise((resolve, reject) => Object.assign(call, { resolve, reject }));
+    } },
+  };
+  for (const name of ["RecipeLibrary", "CookingOptions", "NutritionPanel", "RecipeFeedback", "RecipeDifficulty",
+    "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions"]) dependencies["./" + name] = { default: Empty };
+  const Workspace = load("Workspace.tsx", dependencies, {
+    window, crypto: { randomUUID: nextKey }, navigator: { clipboard: { writeText: async () => {} } },
+    document: { body: { dataset: {} }, getElementById: () => ({ focus() {}, scrollIntoView() {} }) },
+  }).default;
+  function render() { dirty = false; cursor = 0; tree = Workspace({ children: null }); return tree; }
+  async function settle() {
+    let idle = 0;
+    for (let turn = 0; turn < 50; turn++) {
+      let work = false;
+      if (dirty || !tree) { render(); work = true; }
+      if (pending.size) {
+        const effects = [...pending.entries()]; pending.clear(); work = true;
+        for (const [index, effect] of effects) { slots[index].cleanup?.(); slots[index].cleanup = effect(); }
+      }
+      await Promise.resolve();
+      idle = !work && !dirty && !pending.size ? idle + 1 : 0;
+      if (idle >= 4) return;
+    }
+    assert.fail("Цикл render/effect не завершился");
+  }
+  const h = {
+    storage, calls, navigations, fail, render, settle,
+    get writes() { return writes; },
+    html: () => renderToStaticMarkup(tree),
+    button(label) {
+      const node = walk(tree).find((node) => node.type === "button" && text(node) === label);
+      assert.ok(node, "Нет кнопки: " + label); return node;
+    },
+    async click(label) { const button = h.button(label); assert.ok(!button.props.disabled); void button.props.onClick(); await settle(); },
+    async resolve(call, value) { call.resolve(value); await settle(); },
+    async reject(call, error) { call.reject(error); await settle(); },
+    async navigate(url) { const parsed = new URL(url, window.location.origin); pathname = parsed.pathname; query = parsed.search.slice(1); render(); await settle(); },
+    async logout() { await h.navigate("/profile"); const node = walk(tree).find((node) => node.type === Profile); assert.ok(node); await node.props.onLogout(); await settle(); },
+    account() { return walk(tree).find((node) => node.type === Account); },
+    editProducts(value) { const field = walk(tree).find((node) => node.type === "textarea" && node.props.required); assert.ok(field); field.props.onChange({ target: { value } }); },
+    async refineAgain() {
+      const field = walk(tree).find((node) => node.type === "textarea" && node.props.id === "refinement-comment"); assert.ok(field);
+      field.props.onChange({ target: { value: "Поясните шаг" } }); await settle();
+      await h.click("Отправить пожелание →");
+      const call = calls.findLast((call) => call.url === "/api/recipes/refine-transient"); assert.ok(call);
+      await h.resolve(call, { ...recipe });
+    },
+    async login(identity) {
+      await h.click("Войти");
+      const node = walk(tree).find((node) => node.type === Account); assert.ok(node);
+      await node.props.onAuthenticated({ access_token: identity.token, email: identity.email }); await settle();
+    },
+    async generateAgain() {
+      await h.navigate("/");
+      const form = walk(tree).find((node) => node.type === "form"); assert.ok(form);
+      void form.props.onSubmit({ preventDefault() {} }); await settle();
+      const call = calls.findLast((call) => call.url === "/api/recipes/generate"); assert.ok(call);
+      await h.resolve(call, { ...recipe }); await h.navigate("/recipes/current");
+    },
+    unmount() { for (const slot of slots) slot?.cleanup?.(); pending.clear(); },
+  };
+  render(); return h;
+}
+async function ready(options) { const h = harness(options); await h.settle(); return h; }
+const imports = (h) => h.calls.filter((call) => call.url === "/api/recipes/import");
+const saves = (h) => h.calls.filter((call) => call.url.endsWith("/save") && call.init.method === "PUT");
+const key = (call) => call.init.headers["Idempotency-Key"];
+const saved = (id = 41, is_saved = true) => ({ ...recipe, id, is_saved });
+
+test("Transient сохраняет замороженные source/recipe и UUID без второго токена в кеше", async () => {
+  const h = await ready(); await h.click("Сохранить в книгу");
+  const call = imports(h)[0]; assert.match(key(call), UUID);
+  assert.equal(call.init.method, "POST"); assert.equal(call.token, OWNER.token);
+  const body = JSON.parse(call.init.body); assert.deepEqual(body.source, source);
+  assert.equal(body.recipe.title, recipe.title); assert.equal(body.recipe.estimated_difficulty, 2);
+  assert.equal(h.storage.get(CACHE).includes(OWNER.token), false);
+  await h.resolve(call, saved()); assert.match(h.html(), /В книге рецептов ✓|Рецепт добавлен в книгу/);
+  assert.equal(JSON.parse(h.storage.get(CACHE)).importKey, undefined); h.unmount();
+});
+
+test("Потерянный ответ, повтор и remount сохраняют тот же ключ и точное тело", async () => {
+  const h = await ready(); await h.click("Сохранить в книгу"); const first = imports(h)[0];
+  await h.reject(first, new ApiError("Связь прервалась", 0));
+  await h.click("Сохранить в книгу"); const retry = imports(h)[1];
+  assert.equal(key(retry), key(first)); assert.equal(retry.init.body, first.init.body);
+  h.unmount(); const remount = await ready({ storage: h.storage });
+  await remount.click("Сохранить в книгу"); const last = imports(remount)[0];
+  assert.equal(key(last), key(first)); assert.equal(last.init.body, first.init.body);
+  await remount.resolve(last, saved()); assert.equal(saves(remount).length, 0); remount.unmount();
+});
+
+test("Повторный вход того же владельца с новым токеном сохраняет pending operation", async () => {
+  const h = await ready(); await h.click("Сохранить в книгу"); const first = imports(h)[0];
+  await h.reject(first, new ApiError("Связь прервалась", 0)); await h.logout();
+  assert.equal(JSON.parse(h.storage.get(CACHE)).importKey, key(first));
+  assert.equal(h.storage.has("smartbite-token"), false);
+  await h.login({ ...OWNER, token: "synthetic-new-session" }); await h.navigate("/recipes/current");
+  await h.click("Сохранить в книгу"); const retry = imports(h)[1];
+  assert.equal(retry.token, "synthetic-new-session"); assert.equal(key(retry), key(first));
+  assert.equal(retry.init.body, first.init.body); h.unmount();
+});
+
+test("Два нажатия до render отправляют только один POST", async () => {
+  const h = await ready(), handler = h.button("Сохранить в книгу").props.onClick;
+  void handler(); void handler(); await h.settle(); assert.equal(imports(h).length, 1); h.unmount();
+});
+
+for (const failure of ["write", "read", "corrupt"]) test("Storage " + failure + " блокирует незащищённую запись", async () => {
+  const h = await ready(); h.fail[failure] = true; await h.click("Сохранить в книгу");
+  assert.equal(imports(h).length, 0); assert.match(h.html(), /Не удалось подготовить безопасное сохранение/); h.unmount();
+});
+
+test("Повреждённый ключ или другое тело в кеше не подменяют pending operation", async () => {
+  for (const change of [{ importKey: "bad-key" }, { recipe: { ...recipe, title: "Другой рецепт" } }]) {
+    const h = await ready(); const cache = JSON.parse(h.storage.get(CACHE)); h.storage.set(CACHE, JSON.stringify({ ...cache, ...change }));
+    await h.click("Сохранить в книгу"); assert.equal(imports(h).length, 0); h.unmount();
+  }
+});
+
+test("Recipe с ID сохраняется прежним PUT", async () => {
+  const h = await ready({ recipe: saved(52, false) }); await h.click("Сохранить в книгу");
+  assert.equal(imports(h).length, 0); assert.equal(saves(h)[0].url, "/api/recipes/52/save");
+  await h.resolve(saves(h)[0], saved(52)); assert.match(h.html(), /В книге рецептов ✓/); h.unmount();
+});
+
+test("IMPORT_KEY_CONFLICT повторяется с прежним ключом без автоматического нового POST", async () => {
+  const h = await ready(); await h.click("Сохранить в книгу"); const first = imports(h)[0];
+  await h.reject(first, new ApiError("Конфликт", 409, "IMPORT_KEY_CONFLICT"));
+  assert.equal(imports(h).length, 1); assert.doesNotMatch(h.html(), /Сохранить новую копию/);
+  await h.click("Сохранить в книгу"); assert.equal(key(imports(h)[1]), key(first)); h.unmount();
+});
+
+test("IMPORT_DELETED создаёт новый ключ только после явного действия", async () => {
+  const h = await ready(); await h.click("Сохранить в книгу"); const first = imports(h)[0];
+  await h.reject(first, new ApiError("Удалено", 409, "IMPORT_DELETED"));
+  assert.equal(imports(h).length, 1); assert.equal(JSON.parse(h.storage.get(CACHE)).importKey, key(first));
+  await h.click("Сохранить новую копию"); const fresh = imports(h)[1];
+  assert.notEqual(key(fresh), key(first)); assert.equal(fresh.init.body, first.init.body);
+  await h.reject(fresh, new ApiError("Связь прервалась", 0));
+  await h.click("Сохранить в книгу"); assert.equal(key(imports(h)[2]), key(fresh)); h.unmount();
+});
+
+test("Unsaved replay не восстанавливает избранное молча и позволяет явный PUT", async () => {
+  const h = await ready(); await h.click("Сохранить в книгу"); await h.resolve(imports(h)[0], saved(63, false));
+  assert.match(h.html(), /уже есть в истории, но сейчас не в избранном/); assert.doesNotMatch(h.html(), /Рецепт добавлен в книгу/);
+  assert.equal(saves(h).length, 0); await h.click("Сохранить в книгу"); assert.equal(saves(h)[0].url, "/api/recipes/63/save"); h.unmount();
+});
+
+for (const value of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "41"]) test("Некорректный saved.id " + value + " оставляет прежний ключ", async () => {
+  const h = await ready(); await h.click("Сохранить в книгу"); const first = imports(h)[0];
+  await h.resolve(first, saved(value)); assert.equal(h.navigations.length, 0);
+  assert.equal(JSON.parse(h.storage.get(CACHE)).importKey, key(first));
+  await h.click("Сохранить в книгу"); assert.equal(key(imports(h)[1]), key(first)); h.unmount();
+});
+
+for (const action of ["route", "query", "unmount", "identity"]) test("Поздний success/error после " + action + " не меняет состояние", async () => {
+  for (const outcome of ["success", "error"]) {
+    const h = await ready(); await h.click("Сохранить в книгу"); const call = imports(h)[0];
+    if (action === "route") await h.navigate("/help");
+    if (action === "query") await h.navigate("/recipes/current?return_to=%2Fhistory");
+    if (action === "unmount") h.unmount();
+    if (action === "identity") { h.storage.set("smartbite-token", OTHER.token); h.storage.set("smartbite-email", OTHER.email); }
+    const before = { writes: h.writes, cache: h.storage.get(CACHE), nav: [...h.navigations] };
+    if (outcome === "success") call.resolve(saved()); else call.reject(new ApiError("Старая ошибка", 401));
+    await h.settle(); assert.equal(h.writes, before.writes);
+    assert.equal(h.storage.get(CACHE), before.cache); assert.deepEqual(h.navigations, before.nav); h.unmount();
+  }
+});
+
+test("Поздний ответ аккаунта A не возвращает его рецепт в аккаунт B", async () => {
+  const h = await ready(); await h.click("Сохранить в книгу"); const call = imports(h)[0];
+  await h.logout(); await h.login(OTHER); await h.navigate("/recipes/current");
+  const before = { writes: h.writes, cache: h.storage.get(CACHE), nav: [...h.navigations] };
+  await h.resolve(call, saved()); assert.equal(h.writes, before.writes);
+  assert.equal(h.storage.get("smartbite-token"), OTHER.token);
+  assert.equal(h.storage.get(CACHE), before.cache); assert.deepEqual(h.navigations, before.nav); h.unmount();
+});
+
+test("Новый результат с тем же содержимым получает новый ключ; старый finally не снимает busy", async () => {
+  const h = await ready(); await h.generateAgain(); await h.click("Сохранить в книгу"); const old = imports(h)[0];
+  await h.generateAgain(); assert.equal(old.init.signal.aborted, true);
+  await h.click("Сохранить в книгу"); const fresh = imports(h)[1]; assert.notEqual(key(fresh), key(old));
+  assert.equal(fresh.init.body, old.init.body);
+  await h.resolve(old, saved(71)); assert.equal(h.button("Сохранить в книгу").props.disabled, true);
+  assert.equal(fresh.init.signal.aborted, false);
+  await h.resolve(fresh, saved(72)); assert.match(h.html(), /В книге рецептов ✓/);
+  assert.ok(h.navigations.includes("/recipes/72")); assert.ok(!h.navigations.includes("/recipes/71")); h.unmount();
+});
+
+test("Canonical body не зависит от порядка JSON keys; гостевой результат получает ключ своего владельца", () => {
+  const reorder = (value) => Object.fromEntries(Object.entries(value).reverse());
+  assert.equal(library.recipeImportBody(recipe, source), library.recipeImportBody(reorder(recipe), reorder(source)));
+  const map = new Map([[CACHE, JSON.stringify({ recipe, source, owner: "anonymous" })]]);
+  const storage = makeStorage(map, {}), operation = library.prepareRecipeImport(storage, recipe, source, OWNER.email.toUpperCase(), nextKey);
+  assert.match(operation.key, UUID); assert.equal(JSON.parse(map.get(CACHE)).owner, OWNER.email);
+});
+
+test("Save401 сразу открывает вход, сохраняя прежний ключ после подтверждения того же аккаунта", async () => {
+  const h = await ready(); await h.click("Сохранить в книгу"); const first = imports(h)[0];
+  await h.reject(first, new ApiError("Сессия истекла", 401));
+  assert.ok(h.account()); assert.equal(h.storage.has("smartbite-token"), false);
+  assert.equal(JSON.parse(h.storage.get(CACHE)).importKey, key(first));
+  await h.login({ ...OWNER, token: "synthetic-reauthenticated" }); await h.navigate("/recipes/current");
+  await h.click("Сохранить в книгу"); const retry = imports(h)[1];
+  assert.equal(key(retry), key(first)); assert.equal(retry.init.body, first.init.body);
+  assert.equal(retry.token, "synthetic-reauthenticated"); h.unmount();
+});
+
+test("Изменения формы не подменяют исходные условия сохраняемого результата", async () => {
+  const h = await ready(); await h.navigate("/");
+  h.editProducts("совсем другие продукты"); await h.settle(); await h.navigate("/recipes/current");
+  await h.click("Сохранить в книгу");
+  assert.deepEqual(JSON.parse(imports(h)[0].init.body).source, source); h.unmount();
+});
+
+test("Уточнение transient результата открывает новую операцию даже при одинаковом содержимом", async () => {
+  const h = await ready(); await h.click("Сохранить в книгу"); const first = imports(h)[0];
+  await h.reject(first, new ApiError("Связь прервалась", 0));
+  await h.refineAgain(); await h.click("Сохранить в книгу"); const next = imports(h)[1];
+  assert.notEqual(key(next), key(first)); assert.equal(next.init.body, first.init.body); h.unmount();
+});
+
+test("Регистр адреса после remount не меняет владельца или pending key", async () => {
+  const h = await ready(); await h.click("Сохранить в книгу"); const first = imports(h)[0];
+  await h.reject(first, new ApiError("Связь прервалась", 0)); h.storage.set("smartbite-email", OWNER.email.toUpperCase()); h.unmount();
+  const next = await ready({ storage: h.storage }); await next.click("Сохранить в книгу");
+  assert.equal(key(imports(next)[0]), key(first)); assert.equal(imports(next)[0].init.body, first.init.body); next.unmount();
+});

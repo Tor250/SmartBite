@@ -1,6 +1,6 @@
 "use client";
 
-import { CSSProperties, FormEvent, useEffect, useMemo, useState } from "react";
+import { CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_DESIGN } from "./design-presets";
 import { api, ApiError } from "./api";
 import AccountAccess from "./AccountAccess";
@@ -18,7 +18,7 @@ import RequestRestrictions from "./RequestRestrictions";
 import ProfilePage, { EMPTY_PROFILE, ProfileData, ProviderName, ProviderOption } from "./ProfilePage";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { HistoryItem, Recipe, RecipeRequest, requestFromRecipe, updateHistory, retainPresentation, requestAfterGeneration } from "./recipe-library";
+import { HistoryItem, Recipe, RecipeRequest, requestFromRecipe, updateHistory, retainPresentation, requestAfterGeneration, recipeOwner, prepareRecipeImport, pendingRecipeImport } from "./recipe-library";
 import { DIFFICULTY, readRecipeContext, refinementInstruction, combineRecipeWishes } from "./recipe-context";
 
 type Mode = Recipe["mode"];
@@ -31,6 +31,21 @@ function toApiDifficulty(value: number): number {
 
 function splitPreferences(value: string): string[] {
   return value.split(/[\n,;]/).map((item) => item.trim()).filter(Boolean);
+}
+
+
+type RecipeSaveScope = {
+  token: string; owner: string; route: string; recipe: Recipe | null; source: RecipeRequest | null;
+};
+function sameRecipeSaveScope(left: RecipeSaveScope | null, right: RecipeSaveScope): boolean {
+  return !!left && left.token === right.token && left.owner === right.owner && left.route === right.route
+    && left.recipe === right.recipe && left.source === right.source;
+}
+function storedRecipeSaveOwner(scope: RecipeSaveScope): boolean {
+  try {
+    return window.sessionStorage.getItem("smartbite-token") === scope.token
+      && recipeOwner(window.sessionStorage.getItem("smartbite-email") || "") === scope.owner;
+  } catch { return false; }
 }
 
 export default function Workspace({ children }: { children: React.ReactNode }) {
@@ -53,9 +68,11 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [tasteScore, setTasteScore] = useState<number | null>(null);
   const [clarityScore, setClarityScore] = useState<number | null>(null);
   function setView(next: "form" | "recipe" | "library") {
+    invalidateRecipeSave();
     router.push(next === "form" ? "/" : next === "library" ? "/favorites" : recipe?.id ? `/recipes/${recipe.id}` : "/recipes/current");
   }
   function rememberResult(value: Recipe, source: RecipeRequest, returnTo: string | null = returnToLibrary) {
+    invalidateRecipeSave();
     setRecipe(value); setRecipeRequest(source);
     window.sessionStorage.setItem("smartbite-current", JSON.stringify({ recipe: value, source, owner: email || "anonymous" }));
     const destination = value.id ? `/recipes/${value.id}` : "/recipes/current";
@@ -114,6 +131,49 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [theme, setTheme] = useState<ColorTheme>("day");
 
+  const saveAlive = useRef(false);
+  const saveRevision = useRef(0);
+  const saveRequest = useRef<{ controller: AbortController; revision: number } | null>(null);
+  const saveScope = useRef<RecipeSaveScope | null>(null);
+  const [deletedImport, setDeletedImport] = useState<{ scope: RecipeSaveScope; key: string } | null>(null);
+  const currentSaveScope: RecipeSaveScope = {
+    token, owner: recipeOwner(email), route: pathname + "?" + searchParams.toString(), recipe, source: recipeRequest,
+  };
+  if (!sameRecipeSaveScope(saveScope.current, currentSaveScope)) {
+    saveScope.current = currentSaveScope;
+    saveRevision.current += 1;
+  }
+  const renderedSaveRevision = saveRevision.current;
+  const visibleDeletedImport = deletedImport && sameRecipeSaveScope(deletedImport.scope, currentSaveScope)
+    ? deletedImport : null;
+
+  function invalidateRecipeSave() {
+    saveRevision.current += 1;
+    if (saveRequest.current) {
+      saveRequest.current.controller.abort();
+      saveRequest.current = null;
+      setRecipeAction(false);
+    }
+    setDeletedImport(null);
+  }
+  useEffect(() => {
+    saveAlive.current = true;
+    return () => {
+      saveAlive.current = false;
+      saveRevision.current += 1;
+      saveRequest.current?.controller.abort();
+      saveRequest.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (saveRequest.current && saveRequest.current.revision !== saveRevision.current) {
+      saveRequest.current.controller.abort();
+      saveRequest.current = null;
+      setRecipeAction(false);
+    }
+  }, [token, email, currentSaveScope.route, recipe, recipeRequest]);
+
+
   const activeDifficulty = useMemo(() => difficultyMin === 1 && difficultyMax === 5
     ? "Любая"
     : `${DIFFICULTY[difficultyMin - 1]} — ${DIFFICULTY[difficultyMax - 1]}`,
@@ -143,7 +203,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       const saved = window.sessionStorage.getItem("smartbite-current");
       if (saved) {
         const value = JSON.parse(saved);
-        if (value.owner === (savedEmail || "anonymous") && value.recipe?.title && value.source?.mode) {
+        if (typeof value.owner === "string" && recipeOwner(value.owner) === recipeOwner(savedEmail || "anonymous") && value.recipe?.title && value.source?.mode) {
           setRecipe(value.recipe); setRecipeRequest(value.source);
           restoreForm(value.recipe, value.source);
         }
@@ -183,7 +243,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       .catch((caught: unknown) => {
         if (!active) return;
         if (caught instanceof ApiError && (caught.status === 401 || caught.code === "EMAIL_NOT_VERIFIED")) {
-          clearAccount();
+          clearAccount(true);
           setNeedsVerification(caught.code === "EMAIL_NOT_VERIFIED");
           setAccountOpen(true);
         } else {
@@ -220,6 +280,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   async function generateRecipe(): Promise<void> {
+    invalidateRecipeSave();
     setError("");
     setNotice("");
     setLoading(true);
@@ -268,13 +329,20 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   async function completeAuthentication(result: { access_token: string; email: string }) {
+    invalidateRecipeSave();
     window.sessionStorage.setItem("smartbite-token", result.access_token);
     window.sessionStorage.setItem("smartbite-email", result.email);
     setNeedsVerification(false);
     setToken(result.access_token);
     setEmail(result.email);
     setAccountOpen(false);
-    setNotice("Вы вошли в аккаунт.");
+    const pending = pendingRecipeImport(window.sessionStorage, result.email);
+    if (pending) {
+      setRecipe(pending.recipe); setRecipeRequest(pending.source);
+      restoreForm(pending.recipe, pending.source);
+      router.push("/recipes/current");
+      setNotice("Вы вошли. Повторите сохранение: прежний запрос будет проверен без создания дубликата.");
+    } else setNotice("Вы вошли в аккаунт.");
   }
 
   async function saveProfile() {
@@ -308,10 +376,12 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setNotice("Профиль можно заполнить или изменить в любой момент.");
   }
 
-  function clearAccount() {
+  function clearAccount(preservePending = false) {
+    const pending = preservePending && pendingRecipeImport(window.sessionStorage, email);
+    invalidateRecipeSave();
     window.sessionStorage.removeItem("smartbite-token");
     window.sessionStorage.removeItem("smartbite-email");
-    setToken("");
+    setToken(""); setEmail("");
     setHistory([]);
     setHistoryLoading(false);
     setHistoryError("");
@@ -327,7 +397,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setProfileError("");
     setProfileData(EMPTY_PROFILE);
     setAiReview(false); setProvider("default"); setTasteScore(null); setClarityScore(null);
-    window.sessionStorage.removeItem("smartbite-current");
+    if (!pending) window.sessionStorage.removeItem("smartbite-current");
     router.push("/");
     setProfileExclusions("");
     setRequestExclusions("");
@@ -349,8 +419,9 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   async function logout() {
+    invalidateRecipeSave();
     try { await api<void>("/api/auth/logout", { method: "POST" }, token); } catch { /* Локальная сессия всё равно удаляется. */ }
-    clearAccount();
+    clearAccount(true);
     setNotice("Вы вышли из аккаунта.");
   }
 
@@ -374,6 +445,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   async function refineRecipe() {
     const comment = refinementInstruction(refinement, instruction);
     if (!recipe || !recipeRequest || !comment) return;
+    invalidateRecipeSave();
     setError("");
     setLoading(true);
     try {
@@ -444,18 +516,60 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   async function saveRecipe() {
-    if (!recipe || !recipeRequest || !token) return;
-    setError("");
-    setRecipeAction(true);
+    const scope = currentSaveScope;
+    if (!recipe || !recipeRequest || !token || !scope.owner || recipeAction || loading
+      || !saveAlive.current || saveRequest.current || saveRevision.current !== renderedSaveRevision
+      || !sameRecipeSaveScope(saveScope.current, scope) || !storedRecipeSaveOwner(scope)) return;
+    const controller = new AbortController();
+    const flight = { controller, revision: renderedSaveRevision };
+    saveRequest.current = flight;
+    const current = () => saveAlive.current && !controller.signal.aborted
+      && saveRevision.current === flight.revision && sameRecipeSaveScope(saveScope.current, scope)
+      && storedRecipeSaveOwner(scope);
+    setError(""); setNotice(""); setRecipeAction(true);
+    let importKey = "";
     try {
-      const saved = recipe.id
-        ? await api<HistoryItem>(`/api/recipes/${recipe.id}/save`, { method: "PUT" }, token)
-        : await api<HistoryItem>("/api/recipes/import", { method: "POST", body: JSON.stringify({ source: recipeRequest, recipe: { title: recipe.title, ingredients: recipe.ingredients, steps: recipe.steps, preparation_time_minutes: recipe.preparation_time_minutes, missing_products: recipe.missing_products, estimated_difficulty: recipe.estimated_difficulty ?? null } }) }, token);
+      let saved: HistoryItem;
+      if (recipe.id != null) {
+        if (!Number.isSafeInteger(recipe.id) || recipe.id <= 0) throw new Error("Некорректный номер рецепта.");
+        saved = await api<HistoryItem>("/api/recipes/" + recipe.id + "/save", {
+          method: "PUT", signal: controller.signal,
+        }, token);
+      } else {
+        const operation = prepareRecipeImport(window.sessionStorage, recipe, recipeRequest, scope.owner,
+          () => crypto.randomUUID(), visibleDeletedImport?.key);
+        importKey = operation.key;
+        if (visibleDeletedImport) setDeletedImport(null);
+        if (!current()) return;
+        saved = await api<HistoryItem>("/api/recipes/import", {
+          method: "POST", body: operation.body, headers: { "Idempotency-Key": importKey }, signal: controller.signal,
+        }, token);
+      }
+      if (!current()) return;
+      if (!Number.isSafeInteger(saved?.id) || saved.id <= 0 || typeof saved.is_saved !== "boolean")
+        throw new Error("Не удалось подтвердить сохранение. Повторите попытку с тем же рецептом.");
       rememberResult(saved, recipeRequest);
       setHistory((items) => updateHistory(items, saved));
-      setNotice("Рецепт добавлен в книгу.");
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось сохранить рецепт."); }
-    finally { setRecipeAction(false); }
+      setNotice(saved.is_saved ? "Рецепт добавлен в книгу."
+        : "Рецепт уже есть в истории, но сейчас не в избранном. Нажмите «Сохранить в книгу», чтобы добавить его.");
+    } catch (caught) {
+      if (!current()) return;
+      if (caught instanceof ApiError && caught.code === "IMPORT_DELETED" && importKey) {
+        setDeletedImport({ scope, key: importKey });
+        setError("Сохранённая копия была удалена. Если хотите вернуть этот рецепт, нажмите «Сохранить новую копию».");
+      } else if (caught instanceof ApiError && caught.code === "IMPORT_KEY_CONFLICT") {
+        setError("Не удалось подтвердить сохранение. Проверьте историю и избранное перед следующей попыткой.");
+      } else if (caught instanceof ApiError && caught.status === 401) {
+        clearAccount(true);
+        setAccountOpen(true);
+        setError("Войдите снова в тот же аккаунт, чтобы завершить сохранение без дубликата.");
+      } else setError(caught instanceof Error ? caught.message : "Не удалось сохранить рецепт.");
+    } finally {
+      if (saveRequest.current === flight) {
+        saveRequest.current = null;
+        if (current()) setRecipeAction(false);
+      }
+    }
   }
 
   async function removeFromFavorites() {
@@ -602,7 +716,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             {recipe.equipment && recipe.equipment.length > 0 && <p className="recipe-footnote">Выбранные варианты приготовления: {recipe.equipment.join(", ")}</p>}
             <p className="recipe-footnote">{recipe.review_status === "passed" ? "Проверки структуры, состава и дополнительная ИИ-проверка выполнены." : "Проверки структуры и состава выполнены. Дополнительная ИИ-проверка не запрашивалась."}</p>
             <p className="recipe-warning">{recipe.warning}</p>
-            {token && <div className="recipe-actions"><button className="button button-secondary" type="button" onClick={saveRecipe} disabled={recipe.is_saved || recipeAction || loading}>{recipe.is_saved ? "В книге рецептов ✓" : "Сохранить в книгу"}</button>{recipe.id && <>{recipe.is_saved && <button className="text-button" type="button" onClick={removeFromFavorites} disabled={recipeAction || loading}>Убрать из избранного</button>}<button className="text-button" type="button" onClick={shareRecipe} disabled={recipeAction || loading}>↗ Поделиться</button><button className="text-button recipe-delete" type="button" onClick={deleteRecipe} disabled={recipeAction || loading}>Удалить рецепт</button></>}</div>}
+            {token && <div className="recipe-actions"><button className="button button-secondary" type="button" onClick={saveRecipe} disabled={recipe.is_saved || recipeAction || loading}>{recipe.is_saved ? "В книге рецептов ✓" : visibleDeletedImport ? "Сохранить новую копию" : "Сохранить в книгу"}</button>{recipe.id && <>{recipe.is_saved && <button className="text-button" type="button" onClick={removeFromFavorites} disabled={recipeAction || loading}>Убрать из избранного</button>}<button className="text-button" type="button" onClick={shareRecipe} disabled={recipeAction || loading}>↗ Поделиться</button><button className="text-button recipe-delete" type="button" onClick={deleteRecipe} disabled={recipeAction || loading}>Удалить рецепт</button></>}</div>}
 
             <NutritionPanel recipe={recipe} token={token} />
             <RecipeFeedback values={{ liked, suitable, tasteScore, clarityScore, review }}

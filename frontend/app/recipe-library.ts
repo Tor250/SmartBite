@@ -93,3 +93,71 @@ export function requestAfterGeneration(request: RecipeRequest, recipe: Recipe): 
   const { products_text: _rawProducts, ...values } = request;
   return { ...values, products: [...(recipe.input_products ?? request.products)] };
 }
+
+const RECIPE_CACHE = "smartbite-current";
+const IMPORT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+type RecipeStorage = Pick<Storage, "getItem" | "setItem">;
+type PendingRecipeImport = { recipe: Recipe; source: RecipeRequest; owner: string; importKey: string };
+
+export const recipeOwner = (value: string) => value.trim().toLowerCase();
+
+// Порядок свойств не меняет точное содержимое повторяемого запроса.
+export function recipeImportBody(recipe: Recipe, source: RecipeRequest): string {
+  return JSON.stringify({
+    source,
+    recipe: {
+      title: recipe.title, ingredients: recipe.ingredients, steps: recipe.steps,
+      preparation_time_minutes: recipe.preparation_time_minutes,
+      missing_products: recipe.missing_products,
+      estimated_difficulty: recipe.estimated_difficulty ?? null,
+    },
+  }, (_key, value: unknown) => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right, "en")))
+    : value);
+}
+
+function cachedRecipeImport(storage: RecipeStorage): PendingRecipeImport | null {
+  const raw = storage.getItem(RECIPE_CACHE);
+  if (!raw || raw.length > 200_000) return null;
+  const value = JSON.parse(raw);
+  if (!value || typeof value.owner !== "string" || !value.recipe || value.recipe.id != null
+    || typeof value.recipe.title !== "string" || !Array.isArray(value.recipe.ingredients)
+    || !Array.isArray(value.recipe.steps) || !Array.isArray(value.recipe.missing_products)
+    || !value.source || !["from_products", "preferences"].includes(value.source.mode)
+    || !Array.isArray(value.source.products) || !Array.isArray(value.source.preferences)
+    || !Array.isArray(value.source.exclusions) || !Array.isArray(value.source.equipment)) return null;
+  return value;
+}
+
+// После выхода незавершённая операция доступна только прежнему подтверждённому владельцу.
+export function pendingRecipeImport(storage: RecipeStorage, owner: string): PendingRecipeImport | null {
+  try {
+    const value = cachedRecipeImport(storage);
+    return value && recipeOwner(value.owner) === recipeOwner(owner)
+      && typeof value.importKey === "string" && IMPORT_UUID.test(value.importKey) ? value : null;
+  } catch { return null; }
+}
+
+export function prepareRecipeImport(
+  storage: RecipeStorage, recipe: Recipe, source: RecipeRequest, owner: string,
+  newKey: () => string, replaceDeletedKey?: string,
+): { body: string; key: string } {
+  const message = "Не удалось подготовить безопасное сохранение. Разрешите хранение данных этой вкладки и повторите попытку.";
+  try {
+    const normalizedOwner = recipeOwner(owner);
+    const cached = cachedRecipeImport(storage);
+    const body = recipeImportBody(recipe, source);
+    if (!normalizedOwner || !cached || recipe.id != null
+      || recipeImportBody(cached.recipe, cached.source) !== body
+      || (recipeOwner(cached.owner) !== normalizedOwner && cached.owner !== "anonymous")
+      || (cached.owner === "anonymous" && cached.importKey != null)
+      || (cached.importKey != null && (typeof cached.importKey !== "string" || !IMPORT_UUID.test(cached.importKey)))
+      || (replaceDeletedKey !== undefined && cached.importKey !== replaceDeletedKey)) throw new Error(message);
+    const key = replaceDeletedKey !== undefined ? newKey() : cached.importKey ?? newKey();
+    if (!IMPORT_UUID.test(key) || key === replaceDeletedKey) throw new Error(message);
+    const record = JSON.stringify({ ...cached, owner: normalizedOwner, importKey: key });
+    storage.setItem(RECIPE_CACHE, record);
+    if (storage.getItem(RECIPE_CACHE) !== record) throw new Error(message);
+    return { body, key };
+  } catch { throw new Error(message); }
+}

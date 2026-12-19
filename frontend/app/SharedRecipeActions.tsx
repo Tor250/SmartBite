@@ -12,7 +12,7 @@ type AuthState = Identity & {
 };
 type ImportState = Identity & {
   share: string; status: "loading" | "saved" | "error" | "deleted";
-  id?: number; message?: string;
+  id?: number; is_saved?: boolean; message?: string;
 };
 type LoginStep = { share: string; version: number };
 type ImportKey = { owner: string; share: string; key: string };
@@ -41,26 +41,40 @@ function clearIdentity(expected: Identity) {
   } catch { /* Заблокированное хранилище не мешает чтению публичного рецепта. */ }
 }
 
+class ImportStorageError extends Error {}
+
 function importKey(owner: string, share: string, fresh: boolean, memory: Map<string, string>) {
   const binding = JSON.stringify([owner, share]);
-  let entries: ImportKey[] = [];
   try {
     const source = window.sessionStorage.getItem(CACHE_NAME);
-    const parsed: unknown = source && source.length <= 30_000 ? JSON.parse(source) : [];
-    if (Array.isArray(parsed)) entries = parsed.filter((entry): entry is ImportKey =>
+    if (source !== null && source.length > 30_000) throw new Error();
+    const parsed: unknown = source === null ? [] : JSON.parse(source);
+    if (!Array.isArray(parsed)) throw new Error();
+    const valid = parsed.filter((entry): entry is ImportKey =>
       entry && typeof entry.owner === "string" && entry.owner.length <= 320
       && typeof entry.share === "string" && entry.share.length <= 512
-      && typeof entry.key === "string" && UUID_V4.test(entry.key)).slice(-12);
-  } catch { /* В этой вкладке повтор использует ключ из памяти. */ }
-  const previous = entries.find((entry) => entry.owner === owner && entry.share === share);
-  const key = !fresh && (memory.get(binding) || previous?.key) || crypto.randomUUID();
-  memory.set(binding, key);
-  if (memory.size > 12) memory.delete(memory.keys().next().value!);
-  entries = entries.filter((entry) => entry.owner !== owner || entry.share !== share);
-  entries.push({ owner, share, key });
-  try { window.sessionStorage.setItem(CACHE_NAME, JSON.stringify(entries.slice(-12))); }
-  catch { /* Токен не дублируется в кеше ключей сохранения. */ }
-  return key;
+      && typeof entry.key === "string" && UUID_V4.test(entry.key));
+    if (valid.length !== parsed.length) throw new Error();
+    let entries = valid.map(({ owner, share, key }) => ({ owner, share, key }));
+    const previous = entries.filter((entry) => entry.owner === owner && entry.share === share);
+    if (previous.length > 1) throw new Error();
+    const remembered = memory.get(binding);
+    if (remembered && (!UUID_V4.test(remembered) || !fresh && previous[0] && previous[0].key !== remembered))
+      throw new Error();
+    const oldKey = remembered || previous[0]?.key;
+    const key = !fresh && oldKey || crypto.randomUUID();
+    if (!UUID_V4.test(key) || fresh && key === oldKey) throw new Error();
+    entries = entries.filter((entry) => entry.owner !== owner || entry.share !== share);
+    entries.push({ owner, share, key });
+    const record = JSON.stringify(entries.slice(-12));
+    window.sessionStorage.setItem(CACHE_NAME, record);
+    if (window.sessionStorage.getItem(CACHE_NAME) !== record) throw new Error();
+    memory.set(binding, key);
+    if (memory.size > 12) memory.delete(memory.keys().next().value!);
+    return key;
+  } catch {
+    throw new ImportStorageError("Не удалось подготовить сохранение. Разрешите хранение данных этой вкладки и повторите попытку.");
+  }
 }
 
 export default function SharedRecipeActions({ shareToken }: { shareToken: string }) {
@@ -208,12 +222,12 @@ export default function SharedRecipeActions({ shareToken }: { shareToken: string
     setOperation({ ...scope, status: "loading" });
     try {
       const key = importKey(identity.email, shareToken, fresh, keys.current);
-      const result = await api<{ id: number }>(`/api/shared/recipes/${encodeURIComponent(shareToken)}/import`, {
+      const result = await api<{ id: number; is_saved: boolean }>(`/api/shared/recipes/${encodeURIComponent(shareToken)}/import`, {
         method: "POST", body: "{}", headers: { "Idempotency-Key": key }, signal: controller.signal,
       }, identity.token);
       if (!current()) return;
-      if (!Number.isSafeInteger(result.id) || result.id <= 0) throw new Error("Некорректный ответ сохранения.");
-      setOperation({ ...scope, status: "saved", id: result.id });
+      if (!Number.isSafeInteger(result?.id) || result.id <= 0 || typeof result.is_saved !== "boolean") throw new Error("Некорректный ответ сохранения.");
+      setOperation({ ...scope, status: "saved", id: result.id, is_saved: result.is_saved });
     } catch (caught: unknown) {
       if (!current()) return;
       if (caught instanceof ApiError && caught.status === 401) {
@@ -224,8 +238,9 @@ export default function SharedRecipeActions({ shareToken }: { shareToken: string
         openLogin();
         return;
       }
-      const deleted = caught instanceof ApiError && caught.code === "IMPORT_DELETED";
-      const message = deleted
+      const deleted = caught instanceof ApiError && caught.code === "IMPORT_DELETED"
+        || caught instanceof ImportStorageError && fresh;
+      const message = caught instanceof ImportStorageError ? caught.message : deleted
         ? "Ваша сохранённая копия была удалена. При желании можно сохранить новую."
         : caught instanceof ApiError && caught.status === 404
           ? "Ссылка больше не действует или исходный рецепт удалён. Сохранить его сейчас нельзя."
@@ -247,14 +262,14 @@ export default function SharedRecipeActions({ shareToken }: { shareToken: string
 
   function openSaved() {
     if (!ready || !sameIdentity(storedIdentity(), ready) || visibleOperation?.status !== "saved" || !visibleOperation.id) return;
-    router.push(`/recipes/${visibleOperation.id}?return_to=${encodeURIComponent("/favorites")}`);
+    router.push(`/recipes/${visibleOperation.id}?return_to=${encodeURIComponent(visibleOperation.is_saved ? "/favorites" : "/history")}`);
   }
 
   return <section className="profile-card" aria-labelledby="shared-save-title" aria-busy={saving || !visibleAuth || visibleAuth.status === "checking"}>
     <h2 id="shared-save-title">Сохраните рецепт себе</h2>
     <p>В избранном появится ваша отдельная копия. Наличие продуктов, личные условия и оценки автора не переносятся. После приготовления можно поставить свои оценки вкуса и понятности.</p>
     {visibleOperation?.status === "saved" ? <>
-      <p className="profile-success" role="status">Рецепт сохранён в ваше избранное.</p>
+      <p className="profile-success" role="status">{visibleOperation.is_saved ? "Рецепт сохранён в ваше избранное." : "Ваша копия уже есть в истории, но сейчас не в избранном. Откройте её, чтобы сохранить снова."}</p>
       <button className="button button-primary" type="button" onClick={openSaved}>Открыть и оценить</button>
     </> : <>
       {visibleOperation?.message && <p className="error-box" role="alert">{visibleOperation.message}</p>}
