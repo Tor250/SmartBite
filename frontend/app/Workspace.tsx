@@ -676,7 +676,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
           <form onSubmit={submit}>
             {mode === "from_products" ? <label className="field"><span>Из каких продуктов готовим?</span><textarea value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Картофель, яйца, зелень…" rows={3} maxLength={4000} required /><small>{PRODUCT_INPUT_HINT}</small></label> : <>
-              <label className="field"><span>Пожелания к рецепту</span><textarea value={combineRecipeWishes(description, preferences, context)} maxLength={1000} rows={4} onChange={(event) => { setDescription(event.target.value); setPreferences(""); setContext(""); }} placeholder="Например: сытный азиатский ужин на двоих, неострый, соус отдельно. Продукты могу докупить." /><small>Здесь можно описать блюдо, вкус, стиль кухни, число порций и другие пожелания.</small></label>
+              <label className="field"><span>Пожелания к рецепту</span><textarea value={preferences || context ? combineRecipeWishes(description, preferences, context) : description} maxLength={1000} rows={4} onChange={(event) => { setDescription(event.target.value); setPreferences(""); setContext(""); }} placeholder="Например: сытный азиатский ужин на двоих, неострый, соус отдельно. Продукты могу докупить." /><small>Здесь можно описать блюдо, вкус, стиль кухни, число порций и другие пожелания.</small></label>
               <label className="field"><span>Что уже есть <em>необязательно</em></span><textarea value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Можно оставить пустым" rows={2} maxLength={4000} /><small>{PRODUCT_INPUT_HINT}</small></label>
             </>}
 

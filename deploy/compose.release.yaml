@@ -3,7 +3,7 @@ services:
   backend:
     image: smartbite-backend:20261219-social-monitoring
   frontend:
-    image: smartbite-frontend:20261219-save-integrity
+    image: smartbite-frontend:20261219-wishes-input
   proxy:
     volumes:
       - ./deploy/caddy-aliases:/etc/caddy/aliases:ro

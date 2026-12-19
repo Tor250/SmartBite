@@ -172,6 +172,16 @@ function harness(options = {}) {
       const node = walk(tree).find((node) => node.type === Account); assert.ok(node);
       await node.props.onAuthenticated({ access_token: identity.token, email: identity.email }); await settle();
     },
+    wishes() {
+      const label = walk(tree).find((node) => node.type === "label" && text(node).includes("Пожелания к рецепту"));
+      assert.ok(label, "Нет поля пожеланий");
+      const field = walk(label).find((node) => node.type === "textarea");
+      assert.ok(field); return field;
+    },
+    async mood() {
+      const tab = walk(tree).find((node) => node.type === "button" && node.props.role === "tab" && text(node).includes("По настроению"));
+      assert.ok(tab); tab.props.onClick(); await settle();
+    },
     async generateAgain() {
       await h.navigate("/");
       const form = walk(tree).find((node) => node.type === "form"); assert.ok(form);
@@ -347,4 +357,25 @@ test("Регистр адреса после remount не меняет влад�
   await h.reject(first, new ApiError("Связь прервалась", 0)); h.storage.set("smartbite-email", OWNER.email.toUpperCase()); h.unmount();
   const next = await ready({ storage: h.storage }); await next.click("Сохранить в книгу");
   assert.equal(key(imports(next)[0]), key(first)); assert.equal(imports(next)[0].init.body, first.init.body); next.unmount();
+});
+
+
+test("Пожелания сохраняют каждый введённый пробел и перенос после render", async () => {
+  const h = await ready({ owner: null }); await h.navigate("/"); await h.mood();
+  const value = "  Хочу ужин на двоих\n\nБез остроты ";
+  for (let i = 1; i <= value.length; i++) {
+    h.wishes().props.onChange({ target: { value: value.slice(0, i) } }); await h.settle();
+    assert.equal(h.wishes().props.value, value.slice(0, i), "Изменён символ на позиции " + i);
+  }
+  assert.equal(h.wishes().props.maxLength, 1000); h.unmount();
+});
+
+test("Вставка, замена и очистка пожеланий не меняют пробельные символы", async () => {
+  const h = await ready({ owner: null }); await h.navigate("/"); await h.mood();
+  for (const value of ["Тёплый обед\n", "Тёплый  обед\n\nСоус отдельно\n", " ", "\n\n", "", "Новый запрос "]) {
+    h.wishes().props.onChange({ target: { value } }); await h.settle();
+    assert.equal(h.wishes().props.value, value);
+    h.render(); await h.settle(); assert.equal(h.wishes().props.value, value);
+  }
+  h.unmount();
 });
