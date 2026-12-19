@@ -3,7 +3,7 @@ services:
   backend:
     image: smartbite-backend:20261219-local-nutrition
   frontend:
-    image: smartbite-frontend:20261219-local-nutrition
+    image: smartbite-frontend:20261219-difficulty-autosave
   proxy:
     volumes:
       - ./deploy/caddy-aliases:/etc/caddy/aliases:ro

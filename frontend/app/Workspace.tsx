@@ -483,16 +483,29 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   async function saveDifficulty(value: number | null) {
-    if (!recipe?.id || !token) return;
+    const scope = currentSaveScope;
+    if (!recipe?.id || !token || loading || recipeAction || saveRequest.current || !saveAlive.current
+      || !sameRecipeSaveScope(saveScope.current, scope) || !storedRecipeSaveOwner(scope)) return;
+    const attempt = { controller: new AbortController(), revision: saveRevision.current };
+    saveRequest.current = attempt;
+    const current = () => saveAlive.current && saveRequest.current === attempt
+      && saveRevision.current === attempt.revision && !attempt.controller.signal.aborted
+      && sameRecipeSaveScope(saveScope.current, scope) && storedRecipeSaveOwner(scope);
     setRecipeAction(true);
     try {
       const updated = await api<HistoryItem>(`/api/recipes/${recipe.id}/difficulty`, {
-        method: "PUT", body: JSON.stringify({ personal_difficulty: value }),
+        method: "PUT", body: JSON.stringify({ personal_difficulty: value }), signal: attempt.controller.signal,
       }, token);
-      setRecipe((current) => current?.id === updated.id ? retainPresentation(updated, current) : current);
+      if (!current() || updated.id !== recipe.id) return;
+      setRecipe((previous) => previous?.id === updated.id ? retainPresentation(updated, previous) : previous);
       setHistory((items) => updateHistory(items, updated));
       setNotice(value == null ? "Возвращена исходная оценка сложности." : "Ваша оценка сложности сохранена.");
-    } finally { setRecipeAction(false); }
+    } finally {
+      if (saveRequest.current === attempt) {
+        saveRequest.current = null;
+        if (saveAlive.current) setRecipeAction(false);
+      }
+    }
   }
 
   async function shareRecipe() {

@@ -30,6 +30,7 @@ class ApiError extends Error {
 const Empty = () => null;
 const Account = () => null;
 const Difficulty = () => null;
+const PersonalDifficulty = () => null;
 const Profile = () => null;
 const PROFILE = { email: OWNER.email, preferences: [], exclusions: [], allergies: [], provider: "default",
   ai_review_enabled: false, save_history: false };
@@ -126,6 +127,7 @@ function harness(options = {}) {
   };
   for (const name of ["RecipeLibrary", "CookingOptions", "NutritionPanel", "RecipeFeedback", "RecipeDifficulty",
     "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions"]) dependencies["./" + name] = { default: Empty };
+  dependencies["./RecipeDifficulty"] = { default: PersonalDifficulty };
   const Workspace = load("Workspace.tsx", dependencies, {
     window, crypto: { randomUUID: nextKey }, navigator: { clipboard: { writeText: async () => {} } },
     document: { body: { dataset: {} }, getElementById: () => ({ focus() {}, scrollIntoView() {} }) },
@@ -174,6 +176,7 @@ function harness(options = {}) {
       await node.props.onAuthenticated({ access_token: identity.token, email: identity.email }); await settle();
     },
     range() { const node = walk(tree).find((node) => node.type === Difficulty); assert.ok(node); return node; },
+    personalDifficulty() { const node = walk(tree).find((node) => node.type === PersonalDifficulty); assert.ok(node); return node; },
     form() { const node = walk(tree).find((node) => node.type === "form"); assert.ok(node); return node; },
     wishes() {
       const label = walk(tree).find((node) => node.type === "label" && text(node).includes("Пожелания к рецепту"));
@@ -400,4 +403,40 @@ test("После отказа генерации можно изменить д�
   const retry = h.calls.findLast((call) => call.url === "/api/v1/recipes/generate"); assert.notEqual(retry, first);
   const body = JSON.parse(retry.init.body); assert.equal(body.difficulty_min, 1); assert.equal(body.difficulty_max, 3);
   assert.equal(body.description, wishes); await h.resolve(retry, { ...recipe }); h.unmount();
+});
+
+
+test("Личная сложность сохраняется в свой рецепт без повторного добавления в книгу", async () => {
+  const h = await ready({ recipe: saved() });
+  const promise = h.personalDifficulty().props.onSave(4); await h.settle();
+  const call = h.calls.findLast((call) => call.url === "/api/recipes/41/difficulty"); assert.ok(call);
+  assert.equal(call.init.method, "PUT"); assert.equal(call.token, OWNER.token);
+  assert.deepEqual(JSON.parse(call.init.body), { personal_difficulty: 4 });
+  assert.ok(call.init.signal && !call.init.signal.aborted);
+  await h.resolve(call, { ...saved(), personal_difficulty: 4 }); await promise; await h.settle();
+  assert.equal(h.personalDifficulty().props.recipe.personal_difficulty, 4);
+  assert.equal(h.personalDifficulty().props.busy, false);
+  assert.equal(imports(h).length, 0); assert.equal(saves(h).length, 0); h.unmount();
+});
+
+test("Уход со страницы отменяет сохранение сложности и поздний ответ не подменяет экран", async () => {
+  const h = await ready({ recipe: saved() });
+  const promise = h.personalDifficulty().props.onSave(4); await h.settle();
+  const call = h.calls.findLast((call) => call.url === "/api/recipes/41/difficulty"); assert.ok(call);
+  await h.navigate("/help"); assert.equal(call.init.signal.aborted, true);
+  await h.resolve(call, { ...saved(), title: "Чужой поздний экран", personal_difficulty: 4 }); await promise; await h.settle();
+  assert.doesNotMatch(h.html(), /Чужой поздний экран|Ваша оценка сложности сохранена/); h.unmount();
+});
+
+test("Ошибка сохранения сложности не блокирует следующий выбор", async () => {
+  const h = await ready({ recipe: saved() });
+  const failed = h.personalDifficulty().props.onSave(4).catch((error) => error); await h.settle();
+  const first = h.calls.findLast((call) => call.url === "/api/recipes/41/difficulty"); assert.ok(first);
+  await h.reject(first, new ApiError("Связь прервалась", 0)); assert.equal((await failed).status, 0);
+  assert.equal(h.personalDifficulty().props.busy, false);
+  const retry = h.personalDifficulty().props.onSave(null); await h.settle();
+  const last = h.calls.findLast((call) => call.url === "/api/recipes/41/difficulty"); assert.notEqual(last, first);
+  assert.equal(JSON.parse(last.init.body).personal_difficulty, null);
+  await h.resolve(last, { ...saved(), personal_difficulty: null }); await retry; await h.settle();
+  assert.equal(h.personalDifficulty().props.busy, false); h.unmount();
 });
