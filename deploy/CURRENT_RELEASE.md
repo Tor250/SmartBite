@@ -1,12 +1,16 @@
 # Текущий выпуск SmartBite
 
-**Установлен и проверен `20261219-local-nutrition`, 19.12.2026 13:22 МСК.** Журнал `/opt/smartbite/deploy/local-nutrition-20261219-journal.json`: **verified**.
+**Установлен и проверен `20261219-difficulty-autosave`, 19.12.2026 13:49 МСК.** Журнал `/opt/smartbite/deploy/difficulty-autosave-20261219-journal.json`: **verified**.
 
-- Код приложений: `36bd8fabbdd26ae266fec26214f2b08482e26e6b`. Последующий коммит документации не меняет образы.
-- Frontend: `sha256:ebe825b01a5d456565538a331d35fbc12ea3ccb62e574d160122c22c4fa87d9d`; BUILD_ID `Y43-awexsNIbG6YgMSSPd`.
+- Frontend source: `d8a70ba3e52a36028a0fe0a87f281931738af00e`; backend source: `36bd8fabbdd26ae266fec26214f2b08482e26e6b` (код и образ не менялись). Последующий коммит документации не меняет образы.
+- Frontend: `sha256:6cb2c9c1a2fc6116acce4cf5b8c8610e8618c6a2e7ac6885213cffaa317f1786`; BUILD_ID `KmTX4oI-ZrpU8NWYtS9JD`.
 - Backend: `sha256:9442732803523d3cc429028d1576fa0e9e00ff549789a6ff8fa57e9320100e7a`.
 - Схема PostgreSQL: **c91e24f63a80**; новых миграций нет.
-- Обновлены два приложения. Остальные шесть служб сохранили ID и состояние; все восемь работают, семь healthy, Gemini-egress без healthcheck. Защищённые конфигурационные файлы, включая .env.production, сохранили metadata; значения не читались и не заменялись.
+- Обновлён только frontend. Backend и остальные шесть служб сохранили ID и состояние; все восемь работают, семь healthy, Gemini-egress без healthcheck. Защищённые конфигурационные файлы, включая .env.production, сохранили metadata; значения не читались и не заменялись.
+
+## Личная сложность без второй кнопки
+
+Отдельная кнопка «Сохранить для себя» убрана. Выбор в «Моя оценка сложности» сохраняется автоматически; видны ожидание и подтверждение. При ошибке возвращается прежняя оценка и можно повторить выбор. Возврат к исходной оценке сохраняет null. Кнопка «Сохранить в книгу» по-прежнему добавляет сам рецепт в избранное. Уход со страницы/смена аккаунта отменяет запрос; поздний ответ не подменяет текущий рецепт. Гайды соответствуют этому поведению.
 
 ## Что доступно пользователю
 
@@ -22,24 +26,22 @@
 
 | Проверка | Фактический результат |
 | --- | --- |
-| Адресные backend-сценарии | 89 passed |
-| Полный SQLite-прогон | 1235 passed, 24 skipped; coverage 97,25% |
-| Полный PostgreSQL-прогон | 1258 passed, 1 skipped; coverage 97,28%; upgrade/check без drift |
-| Frontend | 224/224 synthetic tests; production build PASS |
-| Ruff 0.11.13 | Ограниченный E9,F63,F7,F82 PASS; не полный Ruff/C901 |
-| Сверка исходников и образов | 71 frontend, 61 backend runtime и 127 backend/test файлов; static/server/BUILD_ID совпали |
-| Изолированный HTTP smoke | Шесть страниц, здоровье API, российская карточка/арифметика, retired API 410 и отсутствие в OpenAPI PASS; окружение закрыто |
-| Production | HTTPS/API/auth/no-store, девять JS/CSS по SHA, восемь служб, 15 панелей Grafana/PromQL и оба READ ONLY CLI-формата PASS |
+| Адресные frontend-сценарии | 43 passed; выбор/сброс/ошибка/повтор, быстрые события, смена рецепта/аккаунта, unmount и API-обработчик |
+| Полный frontend-прогон | 236/236 synthetic tests; production build PASS |
+| Контрпроверка | Прежний компонент не проходит новый сценарий; ожидаемый отказ сохранён отдельно |
+| Сверка образов | 72 frontend-файла, static/server/BUILD_ID совпали; backend-файлы и прежний образ не изменились |
+| Изолированный HTTP smoke | Шесть страниц вернули 200, окружение закрыто |
+| Production | HTTPS/API/auth/no-store, 9 JS/CSS по SHA, восемь служб, 15 панелей Grafana/PromQL и оба READ ONLY CLI-формата PASS |
 
-Отдельные регрессии сохраняют старую OFF-этикетку в синтетическом рецепте, очищают локальный cache и повторно открывают/пересчитывают её через API/БД; сеть запрещена строгими заглушками. Тест интерфейса воспроизводит отказ 422, изменение диапазона и повторную отправку; это проверка обработчиков, а не browser E2E.
+Backend не менялся, его полный прогон повторно не запускали. Для сохранённого образа ранее выполнены 89 адресных сценариев, SQLite 1235 passed/24 skipped (97,25%), PostgreSQL 1258 passed/1 skipped (97,28%), миграции без drift и ограниченный Ruff 0.11.13 E9/F63/F7/F82. Прежние доказательства и совпадение исходников сохранены; это не объявляется новым backend-прогоном или полным Ruff/C901.
 
-До этого выпуска на production `20261219-recipe-inputs` проверены три точных примера автора: творог с греческим йогуртом (200, 1,64 с), вариант с Teos (200, 1,51 с), «картофель, мясо курица, рыба» (200, 1,61 с). Текущий OFF-прирост не меняет код генерации; повторно расходовать Gemini для него не потребовалось. Первая предыдущая попытка дала 503: модель вернула некорректный ответ (`invalid_response`). Автоматическое исправление такого ответа не реализовано; три успеха не доказывают отсутствие внешних сбоев.
+Используются API/SSR/hooks-проверки, не browser E2E. Визуальную приёмку выполняет автор. Ранее три точных примера творога/греческого йогурта, Teos и «картофель, мясо курица, рыба» дали 200 в публичном API. Зафиксирован и некорректный ответ модели с 503 `invalid_response`; автоматическое исправление такого ответа не реализовано.
 
-Доказательства: `deploy/test-results/local-nutrition-pipeline-state.json`, `local-nutrition-backend-state.json`, `local-nutrition-frontend-final-state.json`, `local-nutrition-image-proof.json`, `local-nutrition-production-acceptance.json`, `recipe-inputs-live-examples-v2.json`. Подробные журналы прогонов находятся в операторском staging на VPS. Дампы и реальные данные не включены в исходные артефакты.
+Доказательства: `deploy/test-results/difficulty-autosave-test-state.json`, `difficulty-autosave-image-proof.json`, `difficulty-autosave-production-acceptance.json`, `difficulty-autosave-release-state.json`; прежний backend — `local-nutrition-backend-state.json`/`local-nutrition-image-proof.json`, генерация — `recipe-inputs-live-examples-v2.json`. Подробные журналы находятся в собственном операторском staging на VPS. Дампы и реальные данные не включены в исходные артефакты.
 
 ## Копия и эксплуатация
 
-Свежая копия `/opt/smartbite/deploy/backups/smartbite-20261219T102218Z-ba3a03db.dump`, SHA-256 `c8e53568333b7edfb797e67d9061c370fd7c1964ac47330ee6f7ef052d347a2c`, восстановлена изолированно до выкладки. Схема восстановленной копии совпала. Предыдущий manifest: `/opt/smartbite/deploy/compose.release.before-local-nutrition-20261219.yaml`. При сбое сначала inspect журнала и фактического состояния; автоматического отката нет.
+Свежая копия `/opt/smartbite/deploy/backups/smartbite-20261219T104847Z-66ed8f71.dump`, SHA-256 `f53f0f2d55f4232ac1c4da65f1eaa08748cc2300047c2d2b9f4a209cccfefa36`, восстановлена изолированно до выкладки. Схема восстановленной копии совпала. Предыдущий manifest: `/opt/smartbite/deploy/compose.release.before-difficulty-autosave-20261219.yaml`. При сбое сначала inspect журнала и фактического состояния; автоматического отката нет.
 
 ~~~sh
 python3 /opt/smartbite/scripts/operation_stats.py --period 7d
