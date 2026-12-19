@@ -1,6 +1,6 @@
 # Операционная подготовка к защите
 
-Выпуск **20261219-social-monitoring** установлен и проверен. Схема **c91e24f63a80**, доказательства и образы — в [CURRENT_RELEASE.md](CURRENT_RELEASE.md). Все восемь служб работают, PostgreSQL/Caddy/egress сохранили ID. Доступ к статистике не требует email администратора.
+Frontend **20261219-save-integrity** установлен и проверен; backend остаётся **20261219-social-monitoring**. Схема **c91e24f63a80**, доказательства и образы — в [CURRENT_RELEASE.md](CURRENT_RELEASE.md). Все восемь служб работают, PostgreSQL/Caddy/egress сохранили ID. Доступ к статистике не требует email администратора.
 
 ## Статистика в терминале VPS
 
