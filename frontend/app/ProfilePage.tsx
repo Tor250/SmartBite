@@ -22,8 +22,8 @@ const lists = [
   ["preferences", "Вкусы и интересы", "Любимые кухни, блюда, вкус: итальянская кухня, неострое, больше овощей"],
   ["exclusions", "Продукты, которые не предлагать", "Явные ограничения, в том числе по инструкции к препарату или совету врача"],
   ["allergies", "Аллергии", "Продукты, которые нужно исключать при любом подборе"],
-  ["conditions", "Заболевания", "Необязательно. Запись не назначает диету; конкретные продукты укажите в исключениях"],
-  ["medications", "Принимаемые препараты", "Необязательно. Название лекарства само по себе не задаёт список запретов"],
+  ["conditions", "Заболевания — запись в профиле", "Необязательно. Название диагноза не создаёт правил питания; конкретные продукты укажите в исключениях"],
+  ["medications", "Препараты — запись в профиле", "Необязательно. Проверка взаимодействий не выполняется; название лекарства не задаёт список запретов"],
 ] as const;
 const flags = [
   ["use_preferences", "Учитывать мои вкусы", "Использовать сохранённые интересы в новых запросах."],
@@ -63,7 +63,7 @@ export default function ProfilePage({ profile, providers, healthContextAvailable
   return <section className="profile-page" aria-labelledby="profile-page-title">
     <div className="library-heading"><div><p className="section-overline">ЛИЧНОЕ ПРОСТРАНСТВО</p><h1 id="profile-page-title">Мой профиль</h1><p>{profile.email}</p></div><button type="button" className="button button-outline" onClick={onLogout} disabled={loading}>Выйти</button></div>
     <form onSubmit={submit}>
-      <div className="profile-columns"><section className="profile-card"><h2>Питание и интересы</h2><p>Заполните то, что хотите учитывать. Короткие фразы разделяйте запятыми или новой строкой.</p>
+      <div className="profile-columns"><section className="profile-card"><h2>Питание и интересы</h2><p>Вкусы и явные пищевые исключения для подбора. Короткие фразы разделяйте запятыми или новой строкой.</p><p role="note">Подбор лечебного питания по диагнозу и проверка сочетаний еды с лекарствами пока не поддерживаются. Конкретные ограничения по рекомендации врача или инструкции к препарату укажите в поле «Продукты, которые не предлагать».</p>{!healthContextAvailable && <p role="note">Заболевания и препараты сохраняются в профиле, но не участвуют в подборе. Их отправка внешней модели на этом сервере отключена.</p>}<p><small>Не указывайте диагнозы и препараты в свободных пожеланиях и вкусах: этот текст отправляется генератору как кулинарный запрос.</small></p>
         {lists.map(([name, title, hint]) => <div className="field" key={name}><label htmlFor={`profile-${name}`}>{title}</label><textarea id={`profile-${name}`} aria-describedby={`profile-${name}-hint`} rows={3} value={texts[name] ?? ""} maxLength={3000} onChange={(event) => { setTexts({ ...texts, [name]: event.target.value }); setSaved(false); }} /><small id={`profile-${name}-hint`}>{hint}</small></div>)}
       </section><section className="profile-card"><h2>Персонализация и данные</h2><p>Аллергии и явные исключения проверяются всегда. Учёт вкусов, оценок и хранение истории настраиваются отдельно.</p><p>Общие отчёты содержат технические счётчики и числа действий, без адресов почты, текстов запросов и отзывов. Доступ к отчётам закрыт.</p>
         <div className="field"><label htmlFor="profile-provider">Предпочтительный генератор</label><select id="profile-provider" value={draft.provider} onChange={(event) => { setDraft({ ...draft, provider: event.target.value as ProviderName }); setSaved(false); }}>{providers.map((value) => <option key={value.id} value={value.id} disabled={!value.available}>{value.name}{value.available ? "" : " — не подключён"}</option>)}</select></div>

@@ -66,9 +66,18 @@ def select_from_book(db: Session, user: User, *, limit: int = 3) -> BookSelectio
     query = select(Recipe).where(Recipe.user_id == user.id, Recipe.is_saved.is_(True))
     query = query.order_by(Recipe.created_at.desc(), Recipe.id.desc()).limit(CANDIDATE_LIMIT)
     query = query.options(*(selectinload(getattr(Recipe, name)) for name in (
-        "rating", "input_product_rows", "ingredient_rows", "step_rows", "missing_product_rows",
+        "input_product_rows", "ingredient_rows", "step_rows", "missing_product_rows",
         "equipment_rows", "request_settings", "nutrition_settings")))
     records = list(db.scalars(query).all())
+    # При отказе от оценок не читаем даже их строки. Чужие оценки не загружаются.
+    ratings_by_recipe = {}
+    if learn and records:
+        ratings_by_recipe = {
+            rating.recipe_id: rating for rating in db.scalars(select(RecipeRating).where(
+                RecipeRating.user_id == user.id,
+                RecipeRating.recipe_id.in_([recipe.id for recipe in records]),
+            )).all()
+        }
     recent_titles = []
     if profile and learn and profile.save_history:
         now = utc_now()
@@ -83,7 +92,7 @@ def select_from_book(db: Session, user: User, *, limit: int = 3) -> BookSelectio
         if not _passes_current_checks(recipe, exclusions):
             continue
         recipes[recipe.id] = recipe
-        rating = recipe.rating if recipe.rating and recipe.rating.user_id == user.id else None
+        rating = ratings_by_recipe.get(recipe.id)
         if rating:
             ratings[recipe.id] = rating
         candidates.append(BookCandidate(

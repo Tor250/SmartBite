@@ -3,6 +3,7 @@ import type { HistoryItem } from "./recipe-library";
 export const BOOK_REASON_LABELS = {
   liked: "Вы отметили, что понравилось",
   high_taste: "Высокая оценка вкуса",
+  similar_to_liked: "Общие ингредиенты с понравившимся блюдом",
   preference_match: "Совпадает с вашими вкусами",
   not_recent: "Не повторяет последние подборы",
   saved: "Из вашей книги",

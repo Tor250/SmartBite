@@ -1,0 +1,27 @@
+{
+  "checked_on": "2026-12-19",
+  "verification": "Read-only official release and OCI registry manifest API; sha256(manifest body) equals Docker-Content-Digest; no image pull or runtime check.",
+  "images": {
+    "prometheus": {
+      "repository": "prom/prometheus",
+      "version": "v3.17.0",
+      "reference": "prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c",
+      "index_digest": "sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c",
+      "linux_amd64_digest": "sha256:d186bac2228c7c13e8e5f882c19239eaea083061282dc8e9586450fcea049bc9",
+      "release_source": "https://prometheus.io/download/",
+      "manifest_source": "https://registry-1.docker.io/v2/prom/prometheus/manifests/v3.17.0"
+    },
+    "grafana": {
+      "repository": "grafana/grafana",
+      "version": "13.4.0",
+      "reference": "grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2",
+      "index_digest": "sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2",
+      "linux_amd64_digest": "sha256:39ea0b320e028714b493a24fe8b3fc6223bbced72c3af22016fa485e74c0d2f5",
+      "release_source": "https://github.com/grafana/grafana/releases/tag/v13.4.0",
+      "published_at": "2026-12-08T15:30:18Z",
+      "manifest_source": "https://registry-1.docker.io/v2/grafana/grafana/manifests/13.4.0"
+    }
+  },
+  "bootstrap_source": "https://github.com/grafana/grafana/blob/v13.4.0/pkg/services/sqlstore/sqlstore.go",
+  "config_source": "https://github.com/grafana/grafana/blob/v13.4.0/conf/defaults.ini"
+}

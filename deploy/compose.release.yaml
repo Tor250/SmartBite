@@ -1,9 +1,9 @@
 # Дополнение выпуска. Используется после compose.production.yaml и compose.egress.yaml.
 services:
   backend:
-    image: smartbite-backend:20261219-account-statistics
+    image: smartbite-backend:20261219-social-monitoring
   frontend:
-    image: smartbite-frontend:20261219-account-statistics
+    image: smartbite-frontend:20261219-social-monitoring
   proxy:
     volumes:
       - ./deploy/caddy-aliases:/etc/caddy/aliases:ro

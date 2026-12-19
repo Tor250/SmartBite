@@ -71,10 +71,10 @@ def test_positive_signals_have_simple_documented_weights():
     result = rank(items, preferences=("рис",), limit=5)
     assert ids(result) == [1, 2, 3, 4, 5]
     assert result[0].reasons == ("liked", "high_taste", "preference_match")
-    assert result[1].reasons == ("liked",)
-    assert result[2].reasons == ("high_taste",)
-    assert result[3].reasons == ("preference_match",)
-    assert result[4].reasons == ("saved",)
+    assert result[1].reasons == ("liked", "similar_to_liked")
+    assert result[2].reasons == ("high_taste", "similar_to_liked")
+    assert result[3].reasons == ("preference_match", "similar_to_liked")
+    assert result[4].reasons == ("similar_to_liked",)
 
 
 @pytest.mark.parametrize("taste", [4, 5])
@@ -174,7 +174,7 @@ def test_repeated_preferences_or_ingredient_occurrences_do_not_inflate_score():
     ]
     result = rank(items, preferences=("рис", "РИС", "рис", "рис рис"))
     assert ids(result) == [2, 1]
-    assert result[1].reasons == ("preference_match",)
+    assert result[1].reasons == ("preference_match", "similar_to_liked")
 
 
 def test_recent_title_penalty_and_not_recent_reason_use_normalized_exact_titles():
@@ -233,5 +233,123 @@ def test_candidates_are_not_changed_and_dataclasses_are_frozen():
 def test_only_closed_reason_codes_are_returned_without_preference_text_or_score():
     result = rank([candidate(1, title="Рис", liked=True, taste_score=5)], preferences=("рис",), recent_titles=("Суп",))
     assert result == [BookSuggestion(1, ("liked", "high_taste", "preference_match", "not_recent"))]
-    assert set(result[0].reasons) <= {"liked", "high_taste", "preference_match", "not_recent", "saved"}
+    assert set(result[0].reasons) <= {"liked", "high_taste", "preference_match", "similar_to_liked", "not_recent", "saved"}
     assert not hasattr(result[0], "score")
+
+
+
+@pytest.mark.parametrize("positive", [{"liked": True}, {"taste_score": 4}, {"taste_score": 5}])
+def test_other_recipe_with_known_shared_ingredient_gets_small_explained_boost(positive):
+    source = candidate(1, ingredients=("куриной грудки",), **positive)
+    similar = candidate(2, ingredients=("КУРИЦА", "томат"), created_at=NOW - timedelta(days=1))
+    unrelated = candidate(3, ingredients=("рис",))
+    result = rank([unrelated, similar, source], use_preferences=False)
+    assert ids(result) == [1, 2, 3]
+    assert result[1].reasons == ("similar_to_liked",)
+    assert "similar_to_liked" not in result[0].reasons
+    assert result[2].reasons == ("saved",)
+
+
+@pytest.mark.parametrize("common", [
+    "соль", "вода", "подсолнечное масло", "оливкового масла", "сливочное масло",
+])
+def test_pantry_additions_do_not_explain_similarity(common):
+    result = rank([
+        candidate(1, ingredients=("рис", common), liked=True),
+        candidate(2, ingredients=("томат", common)),
+        candidate(3, ingredients=("курица",)),
+    ])
+    assert ids(result) == [1, 3, 2]
+    assert all("similar_to_liked" not in item.reasons for item in result)
+
+
+@pytest.mark.parametrize("source_names,target_names", [
+    (("секретный неизвестный продукт",), ("секретный неизвестный продукт",)),
+    (("рис",), ("рисовый соус",)),
+    (("ириска",), ("рис",)),
+])
+def test_unknown_names_and_substrings_do_not_create_similarity(source_names, target_names):
+    result = rank([
+        candidate(1, ingredients=source_names, liked=True),
+        candidate(2, ingredients=target_names),
+        candidate(3, ingredients=("томат",)),
+    ])
+    assert ids(result) == [1, 3, 2]
+    assert all("similar_to_liked" not in item.reasons for item in result)
+
+
+@pytest.mark.parametrize("negative", [
+    {"suitable": False}, {"liked": False}, {"taste_score": 1}, {"taste_score": 2},
+])
+def test_rejected_recipe_is_neither_a_source_nor_a_similar_candidate(negative):
+    rejected = candidate(1, liked=True, taste_score=5)
+    rejected = replace(rejected, **negative)
+    result = rank([rejected, candidate(2), candidate(3, ingredients=("томат",))])
+    assert ids(result) == [3, 2]
+    assert all(item.reasons == ("saved",) for item in result)
+    result = rank([candidate(4, liked=True), candidate(2, liked=False)])
+    assert ids(result) == [4]
+
+
+def test_same_recipe_and_exact_copy_do_not_bootstrap_similarity():
+    source = candidate(1, title="Рис", liked=True)
+    copy = candidate(2, title="РИС", ingredients=("рис", "рис"))
+    assert rank([copy, source], limit=6) == [BookSuggestion(1, ("liked",))]
+
+
+def test_similarity_is_one_point_not_a_count_of_likes_or_repeated_ingredients():
+    result = rank([
+        candidate(1, liked=True, ingredients=("рис", "рис")),
+        candidate(2, taste_score=5, ingredients=("рис",)),
+        candidate(3, ingredients=("рис", "рис", "рис")),
+        candidate(4, ingredients=("томат",)),
+    ], preferences=("томат",), limit=6)
+    assert ids(result) == [1, 2, 4, 3]
+    assert result[-1].reasons == ("similar_to_liked",)
+    assert result[2].reasons == ("preference_match",)
+
+
+def test_similarity_and_ties_are_independent_of_source_iteration_order():
+    items = [
+        candidate(1, liked=True), candidate(2),
+        candidate(3, ingredients=("томат",)), candidate(4),
+    ]
+    outputs = [rank(order, limit=6) for order in permutations(items)]
+    assert all(output == outputs[0] for output in outputs)
+    assert ids(outputs[0]) == [1, 4, 2, 3]
+
+
+class UnreadableFeedback:
+    recipe_id = 1
+    title = "Рис"
+    ingredients = ("рис",)
+    created_at = NOW
+
+    @property
+    def liked(self):
+        raise AssertionError("Отключённые оценки не должны читаться")
+
+    @property
+    def suitable(self):
+        raise AssertionError("Отключённые оценки не должны читаться")
+
+    @property
+    def taste_score(self):
+        raise AssertionError("Отключённые оценки не должны читаться")
+
+
+def test_feedback_optout_does_not_read_candidate_rating_attributes():
+    assert rank(
+        [UnreadableFeedback()], learn_from_feedback=False,
+        use_preferences=False, recent_titles=UnreadableSignals(),
+    ) == [BookSuggestion(1, ("saved",))]
+
+
+def test_similarity_reason_contains_no_source_title_or_identifier():
+    result = rank([
+        candidate(41, title="Синтетическое личное название", liked=True),
+        candidate(42),
+    ])
+    assert result[1] == BookSuggestion(42, ("similar_to_liked",))
+    assert set(vars(result[1])) == {"recipe_id", "reasons"}
+    assert "Синтетическое личное название" not in str(result[1])

@@ -1,0 +1,128 @@
+# Четвёртый необязательный файл; не меняет службы и сети приложения.
+services:
+  metrics-exporter:
+    image: smartbite-backend:20261219-social-monitoring
+    pull_policy: never
+    profiles: [monitoring]
+    init: true
+    restart: unless-stopped
+    user: "10001:10001"
+    command: ["python", "-m", "app.metrics_exporter"]
+    environment:
+      DATABASE_URL: "postgresql+psycopg://smartbite:${POSTGRES_PASSWORD:?Заполните POSTGRES_PASSWORD в .env.production}@db:5432/smartbite"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 192m
+    cpus: 0.25
+    pids_limit: 64
+    stop_grace_period: 30s
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    networks: [monitoring, data]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9108/health', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+      start_period: 30s
+    logging: &monitoring-logging
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    profiles: [monitoring]
+    init: true
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    stop_grace_period: 30s
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: 160MiB
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=512MB
+      - --web.listen-address=0.0.0.0:9090
+      - --query.max-concurrency=2
+      - --query.timeout=10s
+      - --log.level=warn
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - monitoring_prometheus_data:/prometheus
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    networks: [monitoring]
+    depends_on:
+      metrics-exporter:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
+    logging: *monitoring-logging
+
+  grafana:
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    profiles: [monitoring]
+    init: true
+    restart: unless-stopped
+    user: "472:0"
+    entrypoint: ["/bin/sh", "/etc/grafana/smartbite-entrypoint.sh"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    stop_grace_period: 30s
+    environment:
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: 160MiB
+    ports:
+      - "127.0.0.1:13000:3000"
+    volumes:
+      - ./deploy/monitoring/grafana.ini:/etc/grafana/grafana.ini:ro
+      - ./deploy/monitoring/grafana-entrypoint.sh:/etc/grafana/smartbite-entrypoint.sh:ro
+      - ./deploy/monitoring/provisioning/datasources/prometheus.yaml:/etc/grafana/provisioning/datasources/smartbite-prometheus.yaml:ro
+      - ./deploy/monitoring/provisioning/dashboards/smartbite.yaml:/etc/grafana/provisioning/dashboards/smartbite.yaml:ro
+      - ./deploy/monitoring/dashboards:/etc/grafana/provisioned-dashboards:ro
+      - monitoring_grafana_data:/var/lib/grafana
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+    networks: [monitoring]
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 6
+      start_period: 40s
+    logging: *monitoring-logging
+
+networks:
+  monitoring:
+    internal: true
+
+volumes:
+  monitoring_prometheus_data:
+  monitoring_grafana_data:

@@ -33,6 +33,9 @@ class User(Base):
     recipes: Mapped[list["Recipe"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    recipe_imports: Mapped[list["RecipeImportOperation"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
     usage_events: Mapped[list["UsageEvent"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
@@ -262,6 +265,8 @@ class Recipe(Base):
         order_by="(RecipeRequestSetting.kind, RecipeRequestSetting.position)",
     )
 
+    import_operations: Mapped[list["RecipeImportOperation"]] = relationship(back_populates="recipe")
+
     nutrition_settings: Mapped["RecipeNutritionSettings | None"] = relationship(
         back_populates="recipe", cascade="all, delete-orphan", uselist=False,
     )
@@ -363,6 +368,18 @@ class Recipe(Base):
             RecipeEquipment(position=position, name=value)
             for position, value in enumerate(values)
         ]
+
+
+class RecipeImportOperation(Base):
+    """Ключ явного сохранения; удаление копии оставляет пустую ссылку."""
+    __tablename__ = "recipe_import_operations"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    request_hash: Mapped[str] = mapped_column(String(64))
+    recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    user: Mapped[User] = relationship(back_populates="recipe_imports")
+    recipe: Mapped["Recipe | None"] = relationship(back_populates="import_operations")
 
 
 class RecipeRequestSetting(Base):

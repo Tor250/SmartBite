@@ -1,0 +1,327 @@
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const vm = require("node:vm");
+const ts = require("typescript");
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+
+function load(filename, dependencies = {}, globals = {}) {
+  const source = readFileSync(path.join(__dirname, "../app", filename), "utf8");
+  const compiled = ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
+  } }).outputText;
+  const exports = {};
+  vm.runInNewContext(compiled, { exports, Error, AbortController, ...globals,
+    require(name) {
+      if (Object.prototype.hasOwnProperty.call(dependencies, name)) return dependencies[name];
+      if (name === "react" || name === "react/jsx-runtime") return require(name);
+      throw new Error("Неожиданный импорт: " + name);
+    },
+  });
+  return exports;
+}
+const mass = load("nutrition-mass.ts");
+const choices = load("nutrition-choices.ts");
+const facts = { kcal: 200, protein: 10, fat: 5, carbs: 20 };
+const label = { name: "Моя сохранённая этикетка", ...facts };
+const ingredient = { name: "Продукт", quantity: "2 шт." };
+const recipe = { id: 11, title: "Синтетический рецепт", ingredients: [ingredient] };
+const product = (changes = {}) => ({ id: "manual", name: label.name, per_100g: facts,
+  source: "Этикетка — данные пользователя", source_url: null, kind: "label", ...changes });
+function calculated(grams = 125, changes = {}) {
+  return { complete: true, note: "Синтетический расчёт", missing: [], total: facts, per_serving: facts,
+    items: [{ food_id: "manual", grams, product: product(), nutrients: facts }], ...changes };
+}
+function saved(grams = 125, changes = {}) {
+  return { items: [{ ...ingredient, grams, food_id: "manual", label: { ...label } }],
+    servings: 3, saved: true, result: calculated(grams), ...changes };
+}
+function walk(value) {
+  if (Array.isArray(value)) return value.flatMap(walk);
+  if (!React.isValidElement(value)) return [];
+  return [value, ...walk(value.props.children)];
+}
+function text(value) {
+  if (value == null || typeof value === "boolean") return "";
+  if (Array.isArray(value)) return value.map(text).join("");
+  return React.isValidElement(value) ? text(value.props.children) : String(value);
+}
+
+// Проверяем настоящий компонент; сеть, часы и render/effect-цикл синтетические.
+function harness(options = {}) {
+  const slots = [], pending = new Map(), calls = [];
+  let props = { recipe, token: "synthetic-owner-a", ...options };
+  let cursor = 0, dirty = false, tree, writes = 0;
+  const changed = (a, b) => !a || !b || a.length !== b.length || a.some((value, i) => !Object.is(value, b[i]));
+  const hooks = { ...React,
+    useState(initial) {
+      const index = cursor++;
+      if (!slots[index]) slots[index] = { value: typeof initial === "function" ? initial() : initial };
+      return [slots[index].value, (update) => {
+        const value = typeof update === "function" ? update(slots[index].value) : update;
+        if (!Object.is(value, slots[index].value)) { slots[index].value = value; dirty = true; writes++; }
+      }];
+    },
+    useRef(initial) {
+      const index = cursor++;
+      if (!slots[index]) slots[index] = { value: { current: initial } };
+      return slots[index].value;
+    },
+    useEffect(effect, deps) {
+      const index = cursor++;
+      const slot = slots[index] || (slots[index] = {});
+      if (changed(slot.deps, deps)) { slot.deps = deps; pending.set(index, effect); }
+    },
+  };
+  const Component = load("NutritionPanel.tsx", {
+    react: hooks, "./nutrition-mass": mass, "./nutrition-choices": choices,
+    "./api": { api(url, init = {}, token) {
+      let resolve, reject;
+      const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+      calls.push({ url, init, token, resolve, reject });
+      return promise;
+    } },
+  }).default;
+  function render() { cursor = 0; dirty = false; tree = Component(props); return tree; }
+  async function settle() {
+    let idle = 0;
+    for (let turn = 0; turn < 40; turn++) {
+      let work = false;
+      if (dirty || !tree) { render(); work = true; }
+      if (pending.size) {
+        const effects = [...pending.entries()]; pending.clear(); work = true;
+        for (const [index, effect] of effects) {
+          slots[index].cleanup?.();
+          slots[index].cleanup = effect();
+        }
+      }
+      await Promise.resolve();
+      idle = !work && !dirty && !pending.size ? idle + 1 : 0;
+      if (idle >= 4) return;
+    }
+    assert.fail("Синтетические эффекты не стабилизировались");
+  }
+  render();
+  const result = {
+    calls, render, settle,
+    get writes() { return writes; },
+    html: () => renderToStaticMarkup(tree),
+    nodes: () => walk(tree),
+    mass() {
+      const node = walk(tree).find((node) => node.type === "input" && node.props.placeholder === "250 г или 0,25 кг");
+      assert.ok(node, "Нужно поле ручной массы");
+      return node;
+    },
+    submitButton() {
+      const node = walk(tree).find((node) => node.type === "button" && node.props.type === "submit");
+      assert.ok(node); return node;
+    },
+    submit() {
+      const node = walk(tree).find((node) => node.type === "form");
+      assert.ok(node);
+      return node.props.onSubmit({ preventDefault() {} });
+    },
+    async writeMass(value) { result.mass().props.onChange({ target: { value } }); await settle(); },
+    update(changes) { props = { ...props, ...changes }; return render(); },
+    async initial(value = saved()) {
+      const catalog = calls.find((call) => call.url === "/api/nutrition/catalog");
+      const calculation = calls.find((call) => call !== catalog);
+      assert.ok(catalog && calculation);
+      catalog.resolve([]);
+      calculation.resolve(value);
+      await settle();
+    },
+    unmount() { for (const slot of slots) slot?.cleanup?.(); pending.clear(); },
+  };
+  return result;
+}
+async function ready(options = {}, value = saved()) {
+  const h = harness(options); await h.settle(); await h.initial(value); return h;
+}
+
+test("Масса принимает граммы, килограммы, запятую и точку без округления до десятых", () => {
+  for (const [input, expected] of [
+    ["250", 250], ["250 г", 250], ["250 G", 250], ["0,25 кг", 250],
+    ["0.29 kg", 290], ["0,07 КГ", 70], ["0,00029 kg", 0.29],
+    ["0,05 г", 0.05], ["10 кг", 10000], ["  001,5 г  ", 1.5], ["250\u00a0г", 250],
+  ]) {
+    const value = mass.parseNutritionMass(input);
+    assert.equal(value.error, null, input);
+    assert.equal(value.grams, expected, input);
+  }
+  assert.equal(mass.parseNutritionMass("").grams, null);
+  assert.equal(mass.parseNutritionMass("  ").error, null);
+});
+
+test("Объёмы, штуки, диапазоны, опасные числовые формы и недопустимая масса не угадываются", () => {
+  for (const input of ["2 шт.", "100 мл", "1 л", "2 ложки", "100–200 г", "100-200 г",
+    "по вкусу", "0", "0 кг", "-1 г", "10.0001 кг", "10001 г", "NaN", "Infinity",
+    "1e3", "0x10", "1,2.3 г", "1 000 г", "+1", "1,", "1.", "1/2 кг", "1".repeat(41)]) {
+    const value = mass.parseNutritionMass(input);
+    assert.equal(value.grams, null, input);
+    assert.ok(value.error, input);
+  }
+});
+
+test("Сохранённые масса, этикетка, продукт, порции и источник восстанавливаются и сохраняются после ввода кг", async () => {
+  const h = await ready();
+  assert.equal(h.mass().props.value, "125");
+  assert.match(h.html(), /Моя сохранённая этикетка|Уточнения сохранены/);
+  assert.match(h.html(), /Этикетка — данные пользователя/);
+  const servings = h.nodes().find((node) => node.type === "input" && node.props.max === "20");
+  assert.equal(servings.props.value, 3);
+  assert.equal(h.nodes().find((node) => node.type === "select").props.value, "manual");
+  await h.writeMass("0,25 кг");
+  assert.equal(h.mass().props.value, "0,25 кг");
+  assert.doesNotMatch(h.html(), /Уточнения сохранены/);
+  const pending = h.submit(); await h.settle();
+  const call = h.calls.at(-1), body = JSON.parse(call.init.body);
+  assert.equal(call.url, "/api/recipes/11/nutrition");
+  assert.equal(call.init.method, "PUT");
+  assert.equal(call.token, "synthetic-owner-a");
+  assert.equal(body.items[0].grams, 250);
+  assert.equal(body.items[0].quantity, "2 шт.");
+  assert.equal(body.items[0].food_id, "manual");
+  assert.deepEqual(body.items[0].label, label);
+  assert.equal(body.servings, 3);
+  call.resolve(saved(250)); await pending; await h.settle();
+  assert.equal(h.mass().props.value, "250");
+  assert.match(h.html(), /Уточнения сохранены/);
+  assert.match(h.html(), /Этикетка — данные пользователя/);
+});
+
+test("Начальная масса рецепта приходит из сервера; ручная десятичная масса отправляется числом", async () => {
+  const original = { name: "рис", quantity: "0,25 кг" };
+  const initial = calculated(250, { items: [{ food_id: "rice", grams: 250,
+    product: product({ id: "rice", name: "Рис сухой", source: "Синтетический USDA", kind: "generic" }), nutrients: facts }] });
+  const h = await ready({ recipe: { id: null, title: "Рис", ingredients: [original] }, token: "" }, initial);
+  const first = h.calls.find((call) => call.url === "/api/nutrition/estimate");
+  assert.equal(JSON.parse(first.init.body).items[0].grams, null);
+  assert.equal(h.mass().props.value, "250");
+  await h.writeMass("0,07 кг");
+  const pending = h.submit(); await h.settle();
+  const call = h.calls.at(-1), body = JSON.parse(call.init.body);
+  assert.equal(call.url, "/api/nutrition/estimate");
+  assert.equal(body.items[0].grams, 70);
+  assert.equal(body.items[0].quantity, "0,25 кг");
+  call.resolve({ ...initial, items: initial.items.map((row) => ({ ...row, grams: 70 })) });
+  await pending; await h.settle();
+  assert.equal(h.mass().props.value, "70");
+});
+
+test("Некорректная и промежуточная масса остаётся в поле и блокирует даже прямой submit", async () => {
+  const h = await ready();
+  for (const input of ["100 мл", "0,", "10.0001 кг"]) {
+    await h.writeMass(input);
+    assert.equal(h.mass().props.value, input);
+    assert.equal(h.mass().props["aria-invalid"], true);
+    assert.equal(h.submitButton().props.disabled, true);
+    const count = h.calls.length;
+    await h.submit(); await h.settle();
+    assert.equal(h.calls.length, count);
+  }
+  await h.writeMass("0,25 кг");
+  assert.equal(h.submitButton().props.disabled, false);
+  assert.equal(h.mass().props["aria-invalid"], false);
+  await h.writeMass("");
+  assert.equal(h.mass().props.value, "");
+  const pending = h.submit(); await h.settle();
+  const call = h.calls.at(-1);
+  assert.equal(JSON.parse(call.init.body).items[0].grams, null);
+  call.resolve(saved(null, { result: calculated(null, { complete: false, per_serving: null }) }));
+  await pending; await h.settle();
+});
+
+test("Смена аккаунта или рецепта скрывает старый источник, массу, этикетку и ошибку до effect", async () => {
+  for (const changes of [{ token: "synthetic-owner-b" }, { recipe: { ...recipe, id: 12, title: "Другой рецепт" } }]) {
+    const h = await ready();
+    await h.writeMass("0,25 кг");
+    const pending = h.submit(); await h.settle();
+    h.calls.at(-1).reject(new Error("OLD_OWNER_ERROR"));
+    await pending; await h.settle();
+    assert.match(h.html(), /OLD_OWNER_ERROR/);
+    const staleSubmit = h.nodes().find((node) => node.type === "form").props.onSubmit;
+    const count = h.calls.length;
+    h.update(changes);
+    assert.doesNotMatch(h.html(), /OLD_OWNER_ERROR|Моя сохранённая этикетка|Этикетка — данные пользователя|0,25 кг|125/);
+    assert.match(h.html(), /Загружаем расчёт для этого рецепта/);
+    await staleSubmit({ preventDefault() {} });
+    assert.equal(h.calls.length, count);
+    await h.settle();
+    assert.doesNotMatch(h.html(), /OLD_OWNER_ERROR|Моя сохранённая этикетка/);
+  }
+});
+
+test("Поздний пересчёт старого владельца игнорируется даже до cleanup и не меняет loading нового", async () => {
+  for (const beforeEffect of [true, false]) {
+    const h = await ready();
+    const pending = h.submit(); await h.settle();
+    const old = h.calls.at(-1);
+    h.update({ token: "synthetic-owner-b" });
+    if (!beforeEffect) { await h.settle(); assert.equal(old.init.signal.aborted, true); }
+    const writes = h.writes;
+    old.resolve(saved(999, { result: calculated(999, { note: "OLD_PRIVATE_RESULT" }) }));
+    await pending;
+    if (beforeEffect) assert.equal(h.writes, writes);
+    await h.settle();
+    assert.doesNotMatch(h.html(), /OLD_PRIVATE_RESULT|Уточнения сохранены|999/);
+    assert.match(h.html(), /Рассчитываем пищевую ценность/);
+  }
+});
+
+test("Поздние ответы каталога и начального сохранённого расчёта не возвращают старую форму", async () => {
+  const h = harness(); await h.settle();
+  const old = [...h.calls];
+  h.update({ recipe: { ...recipe, id: 99, ingredients: [{ name: "Новый продукт", quantity: "1 шт." }] } });
+  assert.doesNotMatch(h.html(), /Моя сохранённая этикетка/);
+  old.find((call) => call.url === "/api/nutrition/catalog").resolve([]);
+  old.find((call) => call.url !== "/api/nutrition/catalog").resolve(saved());
+  for (let turn = 0; turn < 6; turn++) await Promise.resolve();
+  assert.doesNotMatch(h.html(), /Моя сохранённая этикетка|Этикетка — данные пользователя/);
+  await h.settle();
+  assert.doesNotMatch(h.html(), /Моя сохранённая этикетка/);
+});
+
+test("Поздний поиск этикетки отменяется при смене рецепта и не переносит источник", async () => {
+  const h = await ready();
+  const barcode = h.nodes().find((node) => node.type === "input" && node.props.placeholder === "8–14 цифр с упаковки");
+  barcode.props.onChange({ target: { value: "12345678" } }); await h.settle();
+  const button = h.nodes().find((node) => node.type === "button" && text(node) === "Найти товар");
+  const pending = button.props.onClick(); await h.settle();
+  const lookup = h.calls.at(-1);
+  h.update({ recipe: { ...recipe, id: 22 } }); await h.settle();
+  assert.equal(lookup.init.signal.aborted, true);
+  lookup.resolve(product({ id: "off:12345678", name: "OLD_LABEL", source: "OLD_SOURCE" }));
+  await pending; await h.settle();
+  assert.doesNotMatch(h.html(), /OLD_LABEL|OLD_SOURCE/);
+});
+
+test("Повтор submit не дублирует запрос, закрытая форма не получает позднюю ошибку", async () => {
+  const h = await ready();
+  const pending = h.submit();
+  const second = h.submit();
+  await h.settle();
+  assert.equal(h.calls.filter((call) => call.init.method === "PUT").length, 1);
+  await second;
+  const old = h.calls.at(-1);
+  h.unmount();
+  const writes = h.writes;
+  assert.equal(old.init.signal.aborted, true);
+  old.reject(new Error("PRIVATE_LATE_ERROR")); await pending; await h.settle();
+  assert.equal(h.writes, writes);
+});
+
+test("SSR не делает запросов и не выводит ингредиенты или токен из props до восстановления формы", () => {
+  const Component = load("NutritionPanel.tsx", {
+    "./nutrition-mass": mass, "./nutrition-choices": choices,
+    "./api": { api: () => assert.fail("SSR API") },
+  }).default;
+  const html = renderToStaticMarkup(React.createElement(Component, {
+    recipe: { ...recipe, ingredients: [{ name: "PRIVATE_INGREDIENT", quantity: "PRIVATE_QUANTITY" }] },
+    token: "PRIVATE_SESSION",
+  }));
+  assert.match(html, /Загружаем расчёт для этого рецепта/);
+  assert.doesNotMatch(html, /PRIVATE_INGREDIENT|PRIVATE_QUANTITY|PRIVATE_SESSION/);
+});

@@ -1,0 +1,925 @@
+{
+  "uid": "smartbite-daily-snapshot",
+  "title": "SmartBite — дневные снимки",
+  "description": "Закрытый операторский дашборд агрегатов today/Europe-Moscow. Не SLA, не RPS, не D7; нулём отсутствие данных не подменяется.",
+  "tags": [
+    "SmartBite",
+    "snapshots",
+    "operator"
+  ],
+  "timezone": "Europe/Moscow",
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m"
+    ]
+  },
+  "schemaVersion": 41,
+  "version": 1,
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": []
+  },
+  "links": [],
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "Как читать эти данные",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Снимки отчёта **за сегодня, Europe/Moscow**. Дневные значения сбрасываются в **00:00 МСК**; изменение видно после следующего scrape. Это gauges, не нарастающие counters: **rate/increase не применяются**. Удаление аккаунта и очистка могут уменьшать числа.\n\nPrometheus хранит новые снимки до 7 дней: **история не восстанавливается** задним числом. Первый снимок уже может содержать сегодняшние события из БД. Ошибка/отсутствие значения означает **«Нет данных»**, а не 0 или 100%. Business-панели скрыты при недоступном /metrics, ошибке чтения или возрасте снимка >120 с. Это не SLI доступности API.\n\nПоказы, сохранения и оценки — **не конверсия** одной группы. **D7 не измерено**. Стоимость и медицинские выводы не рассчитываются."
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "/metrics доступен",
+      "description": "Успех scrape Prometheus. Это не проверка пользовательского API.",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"smartbite-reports\"}",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Нет данных",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Нет",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Да",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Последнее чтение БД",
+      "description": "1 — отчёт прочитан; 0 — ошибка. Проверка не маскируется gate.",
+      "gridPos": {
+        "x": 6,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "smartbite_report_read_success{job=\"smartbite-reports\"}",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "Нет данных",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Нет",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Да",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Возраст снимка",
+      "description": "Возраст последнего успешного снимка. Business скрывается после 120 с; exporter не выдаёт снимок старше 180 с.",
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"}",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "Нет данных",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 90
+              },
+              {
+                "color": "red",
+                "value": 120
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Последний успешный снимок",
+      "description": "Время последнего успешного отчёта, а не время последнего HTTP scrape.",
+      "gridPos": {
+        "x": 18,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "smartbite_report_last_success_timestamp_seconds{job=\"smartbite-reports\"} * 1000",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsIso",
+          "noValue": "Нет данных",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Принятых запросов сегодня",
+      "description": "Подборы и доработки, принятые в выполнение. Ошибки входного HTTP до запуска сюда не входят.",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(smartbite_report_requests{job=\"smartbite-reports\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Успешных запросов сегодня",
+      "description": "Успех генерации и серверных проверок; это не подтверждение показа или приготовления.",
+      "gridPos": {
+        "x": 6,
+        "y": 9,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(smartbite_report_successful_requests{job=\"smartbite-reports\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Доля успешных запросов",
+      "description": "Успешные / все принятые запросы. При отсутствии запросов доля не определяется и метрика отсутствует.",
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(smartbite_report_success_ratio{job=\"smartbite-reports\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "Нет данных",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "HTTP-попыток поставщиков",
+      "description": "Попытки внешнего генератора, включая повторы и отдельные ИИ-проверки. Не число пользовательских запросов.",
+      "gridPos": {
+        "x": 18,
+        "y": 9,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(smartbite_report_provider_attempts{job=\"smartbite-reports\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Запросы дня — последовательность снимков",
+      "description": "Каждая точка — состояние сегодняшнего отчёта на момент обновления. Это не RPS и не сумма точек.",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(smartbite_report_requests{job=\"smartbite-reports\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "Принятые",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "(smartbite_report_successful_requests{job=\"smartbite-reports\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "Успешные",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "p50 / p95 серверного времени за день",
+      "description": "Готовые квантили операций за сегодня, в секундах. Не histogram_quantile и не задержка конкретного запроса или scrape.",
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(smartbite_report_latency_seconds{job=\"smartbite-reports\",quantile=\"0.5\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "p50",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "(smartbite_report_latency_seconds{job=\"smartbite-reports\",quantile=\"0.95\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "p95",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "Нет данных",
+          "min": 0,
+          "decimals": 3,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "HTTP 429 / 503 поставщиков — снимки за день",
+      "description": "Ответы внешних поставщиков, не HTTP-коды веб-приложения. Ноль является известным значением, отсутствие — нет данных.",
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(smartbite_report_http_responses{job=\"smartbite-reports\",code=\"429\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "429",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "(smartbite_report_http_responses{job=\"smartbite-reports\",code=\"503\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "503",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Полученный расход токенов — снимки за день",
+      "description": "Только известные поля usage. Отсутствие серии не равно нулю. Поля не складываются автоматически друг с другом; стоимость без тарифа не вычисляется.",
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(smartbite_report_token_count{job=\"smartbite-reports\",type=\"input\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "Вход",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "(smartbite_report_token_count{job=\"smartbite-reports\",type=\"output\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "Выход",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "(smartbite_report_token_count{job=\"smartbite-reports\",type=\"thought\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "Рассуждения",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "D",
+          "expr": "(smartbite_report_token_count{job=\"smartbite-reports\",type=\"total\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "Итого от поставщика",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Действия за день — не конверсия",
+      "description": "Объёмы действий по их собственному времени. События могут относиться к разным и старым рецептам. D7 и конверсия не измерены.",
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(smartbite_report_activity{job=\"smartbite-reports\",action=\"presented\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "Подтверждения показа",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "(smartbite_report_activity{job=\"smartbite-reports\",action=\"saved\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "Сохранения",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "(smartbite_report_activity{job=\"smartbite-reports\",action=\"rated\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "Изменения оценок",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "D",
+          "expr": "(smartbite_report_activity{job=\"smartbite-reports\",action=\"share_created\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "Созданные ссылки",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "E",
+          "expr": "(smartbite_report_activity{job=\"smartbite-reports\",action=\"liked\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "Отметки «понравилось»",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "F",
+          "expr": "(smartbite_report_activity{job=\"smartbite-reports\",action=\"suitable\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "legendFormat": "Отметки «подходит»",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "type": "table",
+      "title": "Операции / режим / поставщик / исход",
+      "description": "Текущий снимок числа операций по закрытым категориям. Отдельная ИИ-проверка не становится вторым пользовательским запросом. Нет названий блюд, email, идентификаторов или текстов.",
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "smartbite-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(smartbite_report_operations{job=\"smartbite-reports\"}) and on(job, instance) (up{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_read_success{job=\"smartbite-reports\"} == 1) and on(job, instance) (smartbite_report_snapshot_age_seconds{job=\"smartbite-reports\"} <= 120)",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Нет данных",
+          "decimals": 0,
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    }
+  ]
+}

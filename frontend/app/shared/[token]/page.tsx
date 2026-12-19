@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { DEFAULT_DESIGN } from "../../design-presets";
 import { api, ApiError } from "../../api";
 import { DIFFICULTY } from "../../recipe-context";
+import SharedRecipeActions from "../../SharedRecipeActions";
 
 type SharedRecipe = {
   title: string;
@@ -18,10 +19,13 @@ type SharedRecipe = {
 
 export default function SharedRecipePage() {
   const params = useParams<{ token: string }>();
-  const [recipe, setRecipe] = useState<SharedRecipe | null>(null);
-  const [error, setError] = useState("");
+  const [result, setResult] = useState<{ token: string; attempt: number; recipe?: SharedRecipe; error?: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [theme, setTheme] = useState<"day" | "night">("day");
+  // При смене ссылки или повторе прежняя карточка скрывается до выполнения эффекта.
+  const current = result?.token === params.token && result.attempt === attempt ? result : null;
+  const recipe = current?.recipe ?? null;
+  const error = current?.error ?? "";
 
   useEffect(() => {
     if (window.localStorage.getItem("smartbite-theme") === "night") {
@@ -40,14 +44,13 @@ export default function SharedRecipePage() {
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
-    setRecipe(null);
-    setError("");
+    setResult({ token: params.token, attempt });
     api<SharedRecipe>(`/api/shared/recipes/${encodeURIComponent(params.token)}`, { signal: controller.signal })
-      .then((value) => { if (active) setRecipe(value); })
+      .then((value) => { if (active) setResult({ token: params.token, attempt, recipe: value }); })
       .catch((caught: unknown) => {
-        if (active) setError(caught instanceof ApiError && caught.status === 404
+        if (active) setResult({ token: params.token, attempt, error: caught instanceof ApiError && caught.status === 404
           ? "Эта ссылка больше не работает или рецепт удалён."
-          : caught instanceof Error ? caught.message : "Не удалось открыть рецепт.");
+          : "Не удалось открыть рецепт. Проверьте соединение и повторите попытку." });
       });
     return () => { active = false; controller.abort(); };
   }, [params.token, attempt]);
@@ -61,7 +64,9 @@ export default function SharedRecipePage() {
       {recipe.preparation_time_minutes && <p className="shared-time">◷ Примерно {recipe.preparation_time_minutes} минут</p>}
       <div className="shared-columns"><section className="recipe-section"><h2><span>01</span> Ингредиенты</h2><ul>{recipe.ingredients.map((item, index) => <li key={`${item.name}-${index}`}><span>{item.name}</span>{item.quantity && <small>{item.quantity}</small>}</li>)}</ul>{recipe.missing_products.length > 0 && <p className="shared-missing">Можно докупить: {recipe.missing_products.join(", ")}</p>}</section>
         <section className="recipe-section"><h2><span>02</span> Приготовление</h2><ol>{recipe.steps.map((step, index) => <li key={`${index}-${step.instruction}`}><i>{String(index + 1).padStart(2, "0")}</i><div>{step.instruction}{step.duration_minutes && <small>{step.duration_minutes} мин</small>}</div></li>)}</ol></section></div>
-      <p className="recipe-warning">{recipe.warning}</p><a className="button button-dark shared-cta" href="/">Собрать свой рецепт <span>↗</span></a>
+      <p className="recipe-warning">{recipe.warning}</p>
+      <SharedRecipeActions key={params.token} shareToken={params.token} />
+      <a className="button button-dark shared-cta" href="/">Собрать свой рецепт <span>↗</span></a>
     </article> : <section className="shared-empty"><span className="empty-center">✳</span><p className="section-overline">SMARTBITE</p><h1>{error ? "Рецепт недоступен" : "Открываем рецепт…"}</h1><p role={error ? "alert" : "status"}>{error || "Загружаем то, чем с вами поделились."}</p>{error && <p><button className="button button-outline" type="button" onClick={() => setAttempt((value) => value + 1)}>Попробовать ещё раз</button></p>}<a href="/">На главную</a></section>}
     <footer className="shared-footer">SmartBite — идеи для кухни, которая у вас есть.</footer>
   </main>;

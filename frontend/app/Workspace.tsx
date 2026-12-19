@@ -7,6 +7,7 @@ import AccountAccess from "./AccountAccess";
 import RecipeLibrary from "./RecipeLibrary";
 import CookingOptions from "./CookingOptions";
 import NutritionPanel from "./NutritionPanel";
+import RecipeFeedback from "./RecipeFeedback";
 import RecipeDifficulty from "./RecipeDifficulty";
 import OperationsReport from "./OperationsReport";
 import RecipePresented from "./RecipePresented";
@@ -604,13 +605,18 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             {token && <div className="recipe-actions"><button className="button button-secondary" type="button" onClick={saveRecipe} disabled={recipe.is_saved || recipeAction || loading}>{recipe.is_saved ? "В книге рецептов ✓" : "Сохранить в книгу"}</button>{recipe.id && <>{recipe.is_saved && <button className="text-button" type="button" onClick={removeFromFavorites} disabled={recipeAction || loading}>Убрать из избранного</button>}<button className="text-button" type="button" onClick={shareRecipe} disabled={recipeAction || loading}>↗ Поделиться</button><button className="text-button recipe-delete" type="button" onClick={deleteRecipe} disabled={recipeAction || loading}>Удалить рецепт</button></>}</div>}
 
             <NutritionPanel recipe={recipe} token={token} />
-            <div className="feedback-box"><div className="feedback-heading"><div><p className="section-overline">ВАШЕ МНЕНИЕ</p><h3>Как вам результат?</h3></div><span>помогает улучшать подбор</span></div>
-              <div className="rating-row"><div><span>Понравился</span><div className="choice-buttons"><button className={liked === true ? "choice active" : "choice"} onClick={() => { setLiked(true); setRatingSaved(false); }} type="button">Да</button><button className={liked === false ? "choice active" : "choice"} onClick={() => { setLiked(false); setRatingSaved(false); }} type="button">Нет</button></div></div>
-                <div><span>Подходит мне</span><div className="choice-buttons"><button className={suitable === true ? "choice active" : "choice"} onClick={() => { setSuitable(true); setRatingSaved(false); }} type="button">Да</button><button className={suitable === false ? "choice active" : "choice"} onClick={() => { setSuitable(false); setRatingSaved(false); }} type="button">Нет</button></div></div></div>
-              <div className="score-fields">{([['taste', 'Оценка вкуса', tasteScore, setTasteScore], ['clarity', 'Понятность шагов', clarityScore, setClarityScore]] as const).map(([key, title, value, change]) => <div className="field" key={key}><label htmlFor={`score-${key}`}>{title}</label><select id={`score-${key}`} value={value ?? ""} onChange={(event) => { change(event.target.value ? Number(event.target.value) : null); setRatingSaved(false); }}><option value="">Не оценивать</option>{[1,2,3,4,5].map((score) => <option key={score} value={score}>{score} из 5</option>)}</select></div>)}</div>
-              <label className="field review-field"><span>Комментарий <em>необязательно</em></span><textarea rows={2} value={review} onChange={(event) => { setReview(event.target.value); setRatingSaved(false); }} placeholder="Что понравилось или что изменить?" /></label>
-              {token && recipe.id ? <button className="button button-secondary" type="button" onClick={saveRating} disabled={loading || recipeAction || (liked === null && suitable === null && !review.trim() && tasteScore === null && clarityScore === null)}>{ratingSaved ? "Оценка сохранена ✓" : "Сохранить отзыв"}</button> : <p className="login-prompt">Войдите, чтобы сохранить оценку и отзыв.</p>}
-            </div>
+            <RecipeFeedback values={{ liked, suitable, tasteScore, clarityScore, review }}
+              onChange={(changes) => {
+                if (changes.liked !== undefined) setLiked(changes.liked);
+                if (changes.suitable !== undefined) setSuitable(changes.suitable);
+                if (changes.tasteScore !== undefined) setTasteScore(changes.tasteScore);
+                if (changes.clarityScore !== undefined) setClarityScore(changes.clarityScore);
+                if (changes.review !== undefined) setReview(changes.review);
+                setRatingSaved(false);
+              }}
+              onSave={saveRating} onSignIn={() => setAccountOpen(true)}
+              authenticated={!!token} persistent={!!recipe.id}
+              busy={loading || recipeAction} saved={ratingSaved} />
 
             <div className="refine-box" id="recipe-refinement"><div className="feedback-heading"><div><p className="section-overline">ДОРАБОТАТЬ РЕЦЕПТ</p><h3>Что изменить или уточнить?</h3></div></div>
               <div className="refine-options"><button className={refinement === "clarify" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("clarify")} type="button">Задать вопрос</button><button className={refinement === "adjust" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("adjust")} type="button">Немного изменить</button><button className={refinement === "replace" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("replace")} type="button">Заменить рецепт</button></div>

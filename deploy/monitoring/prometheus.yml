@@ -1,0 +1,22 @@
+global:
+  scrape_interval: 30s
+  scrape_timeout: 5s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: smartbite-reports
+    scheme: http
+    metrics_path: /metrics
+    honor_labels: false
+    sample_limit: 2000
+    label_limit: 12
+    label_name_length_limit: 80
+    label_value_length_limit: 100
+    static_configs:
+      - targets: ["metrics-exporter:9108"]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "smartbite_report_(requests|successful_requests|success_ratio|latency_seconds|provider_attempts|http_responses|token_count|operations|activity|last_success_timestamp_seconds|snapshot_age_seconds|read_success)"
+        action: keep
+      - regex: "__name__|quantile|code|type|operation|mode|provider|outcome|action|job|instance"
+        action: labelkeep

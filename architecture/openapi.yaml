@@ -809,12 +809,23 @@ paths:
     post:
       summary: Save Transient Recipe
       operationId: save_transient_recipe_api_recipes_import_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/SaveTransientRequest'
-        required: true
       responses:
         '201':
           description: Successful Response
@@ -828,8 +839,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/shared/recipes/{share_token}/import:
+    post:
+      summary: Import Shared Recipe
+      operationId: import_shared_recipe_api_shared_recipes__share_token__import_post
       security:
       - HTTPBearer: []
+      parameters:
+      - name: share_token
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Share Token
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharedImportRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipeResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/recipes:
     get:
       summary: List Recipes
@@ -1370,6 +1419,7 @@ components:
             - liked
             - high_taste
             - preference_match
+            - similar_to_liked
             - not_recent
             - saved
           type: array
@@ -3099,6 +3149,11 @@ components:
       required:
       - share_url
       title: ShareResponse
+    SharedImportRequest:
+      properties: {}
+      additionalProperties: false
+      type: object
+      title: SharedImportRequest
     SharedRecipeResponse:
       properties:
         estimated_difficulty:
@@ -3301,3 +3356,4 @@ components:
     HTTPBearer:
       type: http
       scheme: bearer
+

@@ -2,7 +2,7 @@
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from app import main, book_suggestions
 from app.application import recipes as recipe_rules
@@ -290,3 +290,105 @@ def test_waiting_book_validation_does_not_block_health(api_client, own_book, db_
         asyncio.run(scenario())
     finally:
         release.set()
+
+
+
+def test_liked_own_recipe_promotes_another_saved_recipe_by_known_composition(
+    api_client, own_book, db_session,
+):
+    headers, user = own_book
+    user.profile.use_preferences = user.profile.save_history = False
+    source = add_recipe(db_session, user, "Любимая курица", ("куриной грудки",), days=30, liked=True)
+    similar = add_recipe(db_session, user, "Курица с томатом", ("курица", "томат"), days=20)
+    unrelated = add_recipe(db_session, user, "Свежий рис", days=1)
+    result = get_suggestions(api_client, headers)
+    assert [item["recipe"]["id"] for item in result["items"]] == [source.id, similar.id, unrelated.id]
+    assert result["items"][1]["reasons"] == ["similar_to_liked"]
+    assert "similar_to_liked" not in result["items"][0]["reasons"]
+
+
+def test_feedback_optout_performs_no_rating_query_and_returns_no_rating_signals(
+    api_client, own_book, db_session,
+):
+    headers, user = own_book
+    add_recipe(db_session, user, "Любимый рис", liked=True, taste_score=5)
+    add_recipe(db_session, user, "Другой рис")
+    user.profile.use_preferences = user.profile.learn_from_feedback = False
+    db_session.commit()
+    queries = []
+    engine = db_session.get_bind()
+
+    def capture(_connection, _cursor, statement, _parameters, _context, _many):
+        if RecipeRating.__tablename__ in statement.casefold():
+            queries.append(statement)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        result = get_suggestions(api_client, headers)
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    assert queries == []
+    assert result["personalization_enabled"] is False
+    assert all(item["reasons"] == ["saved"] for item in result["items"])
+    assert all(item["recipe"]["liked"] is None and item["recipe"]["taste_score"] is None
+               for item in result["items"])
+
+
+def test_other_owner_and_unsaved_likes_never_become_similarity_sources(
+    api_client, own_book, db_session,
+):
+    headers, user = own_book
+    user.profile.use_preferences = user.profile.save_history = False
+    similar = add_recipe(db_session, user, "Свой рис", days=2)
+    unrelated = add_recipe(db_session, user, "Свой томат", ("томат",), days=1)
+    add_recipe(db_session, user, "Несохранённый источник", saved=False, liked=True, taste_score=5)
+    register(api_client, email="similarity-other@example.test")
+    other = db_session.scalar(select(User).where(User.email == "similarity-other@example.test"))
+    add_recipe(db_session, other, "Синтетический чужой секрет", liked=True, taste_score=5)
+    # Даже ошибочная связь чужой оценки со своим рецептом не является сигналом.
+    db_session.add(RecipeRating(user_id=other.id, recipe_id=similar.id, liked=True, taste_score=5))
+    db_session.commit()
+    result = get_suggestions(api_client, headers)
+    assert [item["recipe"]["id"] for item in result["items"]] == [unrelated.id, similar.id]
+    assert all(item["reasons"] == ["saved"] for item in result["items"])
+    assert "Синтетический чужой секрет" not in str(result)
+    assert all(item["recipe"]["liked"] is None for item in result["items"])
+
+
+def test_blocked_liked_recipe_is_not_a_similarity_source(api_client, own_book, db_session):
+    headers, user = own_book
+    user.profile.use_preferences = user.profile.save_history = False
+    user.profile.exclusions = ["молоко"]
+    add_recipe(db_session, user, "Заблокированный рис", ("рис", "молоко"), liked=True)
+    similar = add_recipe(db_session, user, "Обычный рис", days=2)
+    unrelated = add_recipe(db_session, user, "Свежий томат", ("томат",), days=1)
+    result = get_suggestions(api_client, headers)
+    assert [item["recipe"]["id"] for item in result["items"]] == [unrelated.id, similar.id]
+    assert result["considered"] == 3
+    assert all(item["reasons"] == ["saved"] for item in result["items"])
+
+
+def test_cleared_like_and_deleted_source_stop_influencing_the_next_request(
+    api_client, own_book, db_session,
+):
+    headers, user = own_book
+    user.profile.use_preferences = user.profile.save_history = False
+    source = add_recipe(db_session, user, "Источник рис", days=20, liked=True)
+    similar = add_recipe(db_session, user, "Другой рис", days=2)
+    add_recipe(db_session, user, "Свежий томат", ("томат",), days=1)
+
+    def reasons_for_target():
+        return next(item["reasons"] for item in get_suggestions(api_client, headers)["items"]
+                    if item["recipe"]["id"] == similar.id)
+
+    assert reasons_for_target() == ["similar_to_liked"]
+    rating = db_session.scalar(select(RecipeRating).where(RecipeRating.recipe_id == source.id))
+    rating.liked = None
+    db_session.commit()
+    assert reasons_for_target() == ["saved"]
+    rating.liked = True
+    db_session.commit()
+    assert reasons_for_target() == ["similar_to_liked"]
+    db_session.delete(source)
+    db_session.commit()
+    assert reasons_for_target() == ["saved"]

@@ -4,7 +4,7 @@ from pathlib import Path
 from os import getenv
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -43,6 +43,7 @@ from .nutrition_api import router as nutrition_router
 from .nutrition_api import EstimateRequest
 from .nutrition import ProductNotFound, NutritionUnavailable
 from .nutrition_store import SavedNutrition, read_settings, save_settings
+from .recipe_imports import ImportOperationError, import_identity, imported_recipe, remember_import
 from .recipe_library import library_conditions
 from .book_suggestions import CANDIDATE_LIMIT, select_from_book
 from .operation_metrics import measured_run, forget_metrics, metrics_lifespan, PresentationReceipt
@@ -71,7 +72,7 @@ app.add_middleware(
     allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Idempotency-Key"],
 )
 app.add_middleware(RequestLoggingMiddleware)
 
@@ -334,7 +335,7 @@ class RecipePage(BaseModel):
     pages: int
 
 
-BookReason = Literal["liked", "high_taste", "preference_match", "not_recent", "saved"]
+BookReason = Literal["liked", "high_taste", "preference_match", "similar_to_liked", "not_recent", "saved"]
 
 
 class BookRecommendationItem(BaseModel):
@@ -808,48 +809,167 @@ async def paged_recipes(
                       total=total, page=page, page_size=page_size, pages=max(1, (total + page_size - 1) // page_size))
 
 
-@app.post("/api/recipes/import", response_model=RecipeResponse, status_code=201)
-async def save_transient_recipe(request: SaveTransientRequest, user: User = Depends(current_user), db: Session = Depends(get_db)) -> RecipeResponse:
-    personal = personal_context(user.profile, [], allow_health_context=_health_context_allowed())
-    source = request.source
-    _, chosen_reviewer = _runtime(source.provider)
+def _import_key(key, payload, *, required=False):
+    try:
+        return import_identity(key, payload, required=required)
+    except ValueError as error:
+        raise HTTPException(422, detail=str(error)) from error
 
+
+def _import_command(request, profile, *, ai_review=True):
+    source = request.source
+    personal = personal_context(profile, [], allow_health_context=_health_context_allowed())
+    return GenerateRecipeCommand(
+        mode=source.mode, products=source.products, description=source.description,
+        preferences=personal.preferences + source.preferences, exclusions=personal.exclusions + source.exclusions,
+        difficulty=source.difficulty, difficulty_min=source.difficulty_min, difficulty_max=source.difficulty_max,
+        equipment=source.equipment, request_context=source.request_context,
+        ai_review_enabled=ai_review and (source.ai_review_enabled or bool(profile and profile.ai_review_enabled)),
+        health_context=personal.health_context, provider=source.provider)
+
+
+def _supplied_recipe(request):
     class SuppliedGenerator:
         def generate(self, *_args):
             return request.recipe.to_draft()
+    return SuppliedGenerator()
 
+
+def _recheck_import(request, profile):
+    """Повторяет все локальные проверки с текущим профилем, без модели под lock."""
     try:
-        candidate = await generation_runner.run(generate_recipe_use_case, GenerateRecipeCommand(
-            mode=source.mode, products=source.products, description=source.description,
-            preferences=personal.preferences + source.preferences, exclusions=personal.exclusions + source.exclusions,
-            difficulty=source.difficulty, difficulty_min=source.difficulty_min, difficulty_max=source.difficulty_max, equipment=source.equipment, request_context=source.request_context,
-            ai_review_enabled=source.ai_review_enabled or bool(user.profile and user.profile.ai_review_enabled),
-            health_context=personal.health_context,
-        ), SuppliedGenerator(), chosen_reviewer)
+        return generate_recipe_use_case(_import_command(request, profile, ai_review=False), _supplied_recipe(request))
+    except RecipeSafetyCheckError as error:
+        raise HTTPException(503, detail=str(error)) from error
+    except RecipeRequestError as error:
+        raise HTTPException(422, detail=str(error)) from error
+
+
+def _replayed_import(db, user, identity):
+    try:
+        record = imported_recipe(db, user.id, identity)
+    except ImportOperationError as error:
+        raise HTTPException(409, detail={"code": error.code, "message": str(error)}) from error
+    if record is None:
+        return None
+    # Повтор не создаёт события, но применяет актуальные ограничения владельца.
+    request = SaveTransientRequest(source=MvpGenerateRequest(
+        mode=record.mode, products=record.input_products, description=record.description,
+        exclusions=record.request_exclusions, preferences=record.request_preferences,
+        equipment=record.equipment, request_context=record.request_context,
+        difficulty=record.requested_difficulty, difficulty_min=record.requested_difficulty_min,
+        difficulty_max=record.requested_difficulty_max, provider=record.provider or "default"),
+        recipe=RefinementSource(title=record.title,
+            ingredients=record.ingredients,
+            steps=record.steps,
+            preparation_time_minutes=record.preparation_time_minutes, estimated_difficulty=record.estimated_difficulty))
+    _recheck_import(request, user.profile)
+    return recipe_response(record, record.rating)
+
+
+def _lock_import_owner(db, user):
+    """Один порядок Profile → User; внешние проверки завершены до блокировки."""
+    lock_activity_owner(db, user)
+    profile = db.scalar(select(Profile).where(Profile.user_id == user.id)
+        .options(selectinload(Profile.settings)).with_for_update().execution_options(populate_existing=True))
+    owner_query = select(User.id).where(User.id == user.id)
+    owner_query = owner_query.with_for_update(read=True, key_share=True) if profile else owner_query.with_for_update()
+    if db.scalar(owner_query) is None:
+        raise HTTPException(401, detail="Аккаунт удалён. Войдите снова.")
+    return profile
+
+
+async def _validate_import(request, profile):
+    _, chosen_reviewer = _runtime(request.source.provider)
+    try:
+        return await generation_runner.run(generate_recipe_use_case, _import_command(request, profile),
+            _supplied_recipe(request), chosen_reviewer)
     except RecipeSafetyCheckError as error:
         raise HTTPException(503, detail=str(error)) from error
     except RecipeRequestError as error:
         raise HTTPException(422, detail=str(error)) from error
     except (GenerationBusy, GenerationTimedOut) as error:
         raise HTTPException(503, detail="Проверка занята. Попробуйте позже.") from error
-    # Порядок Profile → User соблюдается до INSERT и его блокировки внешнего ключа.
-    lock_activity_owner(db, user)
-    if db.scalar(select(User.id).where(User.id == user.id).with_for_update(read=True, key_share=True)) is None:
-        raise HTTPException(401, detail="Аккаунт удалён. Войдите снова.")
+
+
+def _store_import(db, user, request, candidate, identity, *, shared=False):
+    source = request.source
     record = Recipe(user_id=user.id, mode=source.mode, is_saved=True,
         input_products=source.products, description=source.description,
         request_preferences=source.preferences, request_exclusions=source.exclusions,
         title=candidate.title, ingredients=[dict(name=item.name, quantity=item.quantity) for item in candidate.ingredients],
         steps=[dict(instruction=item.instruction, duration_minutes=item.duration_minutes) for item in candidate.steps],
-        preparation_time_minutes=candidate.preparation_time_minutes, missing_products=candidate.missing_products,
-        requested_difficulty=candidate.difficulty, requested_difficulty_min=candidate.difficulty_min, requested_difficulty_max=candidate.difficulty_max, estimated_difficulty=candidate.estimated_difficulty, equipment=candidate.equipment or [], request_context=candidate.request_context,
+        preparation_time_minutes=candidate.preparation_time_minutes,
+        missing_products=[item.name for item in candidate.ingredients] if shared else candidate.missing_products,
+        requested_difficulty=candidate.difficulty, requested_difficulty_min=candidate.difficulty_min,
+        requested_difficulty_max=candidate.difficulty_max, estimated_difficulty=candidate.estimated_difficulty,
+        equipment=candidate.equipment or [], request_context=candidate.request_context,
         review_status=candidate.review_status, provider=source.provider)
     db.add(record)
-    add_activity(db, user, record, "saved")
+    if shared:
+        # Пока удерживается ссылка чужого автора, не берём глобальные cleanup-locks.
+        add_activity(db, user, record, "saved", cleanup=False)
+    else:
+        add_activity(db, user, record, "saved")
+    remember_import(db, user.id, identity, record)
     # Ответ строится под блокировкой; после commit аккаунт уже может быть удалён.
     response = recipe_response(record)
     db.commit()
     return response
+
+
+@app.post("/api/recipes/import", response_model=RecipeResponse, status_code=201)
+async def save_transient_recipe(request: SaveTransientRequest, user: User = Depends(current_user),
+                                db: Session = Depends(get_db),
+                                idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None) -> RecipeResponse:
+    identity = _import_key(idempotency_key, {"kind": "transient", "payload": request.model_dump(mode="json")})
+    replay = _replayed_import(db, user, identity)
+    if replay is not None:
+        return replay
+    candidate = await _validate_import(request, user.profile)
+    profile = _lock_import_owner(db, user)
+    replay = _replayed_import(db, user, identity)
+    if replay is not None:
+        return replay
+    _recheck_import(request, profile)
+    return _store_import(db, user, request, candidate, identity)
+
+
+class SharedImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+@app.post("/api/shared/recipes/{share_token}/import", response_model=RecipeResponse, status_code=201)
+async def import_shared_recipe(share_token: str, request: SharedImportRequest, user: User = Depends(current_user),
+                                db: Session = Depends(get_db),
+                                idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None) -> RecipeResponse:
+    identity = _import_key(idempotency_key, {"kind": "shared", "share_token": share_token}, required=True)
+    replay = _replayed_import(db, user, identity)
+    if replay is not None:
+        return replay
+    public = await read_shared_recipe(share_token, db)
+    copy_request = SaveTransientRequest(
+        source=MvpGenerateRequest(mode="preferences", products=[], description="Сохранённый рецепт по общей ссылке"),
+        recipe=RefinementSource(title=public.title, ingredients=[item.model_dump() for item in public.ingredients],
+            steps=[item.model_dump() for item in public.steps],
+            preparation_time_minutes=public.preparation_time_minutes, estimated_difficulty=public.estimated_difficulty))
+    candidate = await _validate_import(copy_request, user.profile)
+    profile = _lock_import_owner(db, user)
+    replay = _replayed_import(db, user, identity)
+    if replay is not None:
+        return replay
+    # Отзыв ссылки/удаление автора не могут вклиниться между этим чтением и commit.
+    original = db.scalar(select(Recipe).where(Recipe.share_token == share_token)
+        .options(selectinload(Recipe.user).selectinload(User.profile).selectinload(Profile.settings),
+                 selectinload(Recipe.request_settings))
+        .with_for_update(read=True, of=Recipe).execution_options(populate_existing=True))
+    if original is None:
+        raise HTTPException(404, detail="Ссылка недействительна или отозвана.")
+    latest = await read_shared_recipe(share_token, db)
+    if latest != public:
+        raise HTTPException(409, detail={"code": "SHARED_RECIPE_CHANGED", "message": "Рецепт изменился. Откройте ссылку заново."})
+    _recheck_import(copy_request, profile)
+    return _store_import(db, user, copy_request, candidate, identity, shared=True)
 
 
 @app.get("/api/recipes", response_model=list[RecipeResponse])

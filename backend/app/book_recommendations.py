@@ -2,7 +2,8 @@
 
 Вызывающая сторона проверяет владельца, сохранение и текущие исключения.
 Здесь только ранжирование: лайк +4, вкус 4–5 +3, буквальный вкус +2,
-недавнее название −2. Совпадения не складываются за повтор слова/предпочтения.
+пересечение состава с другим понравившимся +1, недавнее название −2.
+Повтор слова, ингредиента или источника не увеличивает соответствующий бонус.
 Без сигналов порядок — дата создания и ID по убыванию. Наивные даты — UTC,
 как в хранилище; осведомлённые даты приводятся к UTC.
 """
@@ -12,6 +13,8 @@ import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
+
+from .safety import canonical_name
 
 
 @dataclass(frozen=True)
@@ -36,6 +39,11 @@ _NEGATIVE_WORDS = frozenset({
     "no", "not", "without", "hate", "avoid",
 })
 _NEGATIVE_PREFIXES = ("исключ", "нелюб", "неперенос", "нежел", "exclud")
+
+# Эти повседневные добавки не объясняют сходство вкусов сами по себе.
+_SIMILARITY_IGNORED = frozenset({
+    "соль", "вода", "подсолнечное масло", "оливковое масло", "сливочное масло",
+})
 
 
 def _words(text: str) -> tuple[str, ...]:
@@ -85,11 +93,27 @@ def _feedback_rejected(candidate: BookCandidate) -> bool:
     )
 
 
+def _recipe_signature(candidate: BookCandidate) -> tuple[str, tuple[str, ...]]:
+    return (
+        _normalized(candidate.title),
+        tuple(sorted({_normalized(name) for name in candidate.ingredients})),
+    )
+
+
+def _meaningful_ingredients(candidate: BookCandidate) -> frozenset[str]:
+    """Берём только известные точные формы; произвольные строки не сближаем."""
+    return frozenset(
+        canonical for ingredient in candidate.ingredients
+        if (canonical := canonical_name(ingredient)) and canonical not in _SIMILARITY_IGNORED
+    )
+
+
 def _signals(
     candidate: BookCandidate,
     phrases: tuple[str, ...],
     recent: frozenset[str],
     learn_from_feedback: bool,
+    similar_to_liked: bool = False,
 ) -> tuple[int, tuple[str, ...]]:
     score = 0
     reasons = []
@@ -103,6 +127,9 @@ def _signals(
     if phrases and _matches_preference(candidate, phrases):
         score += 2
         reasons.append("preference_match")
+    if learn_from_feedback and similar_to_liked:
+        score += 1
+        reasons.append("similar_to_liked")
     if recent:
         if _normalized(candidate.title) in recent:
             score -= 2
@@ -125,6 +152,9 @@ def rank_saved_recipes(
     Отключённые сигналы не читаются. Негативная обратная связь исключает
     рецепт только при включённом обучении. Пустая история не является
     доказательством разнообразия и не создаёт причину not_recent.
+    Другой прошедший проверку рецепт с лайком или вкусом 4–5 может дать
+    небольшой бонус за известный общий ингредиент. Сам рецепт, точная копия,
+    соль, вода, масла и неизвестные названия не служат таким объяснением.
     Дубликат — одинаковые нормализованные название и набор ингредиентов;
     из него остаётся лучший по сигналам, дате и ID вариант.
     """
@@ -134,21 +164,34 @@ def rank_saved_recipes(
     recent = frozenset(
         name for title in recent_titles if (name := _normalized(title))
     ) if learn_from_feedback else frozenset()
+    eligible = [
+        candidate for candidate in candidates
+        if not (learn_from_feedback and _feedback_rejected(candidate))
+    ]
+    positive_sources = []
+    if learn_from_feedback:
+        for source in eligible:
+            if source.liked is True or (source.taste_score is not None and source.taste_score >= 4):
+                ingredients = _meaningful_ingredients(source)
+                if ingredients:
+                    positive_sources.append((source.recipe_id, _recipe_signature(source), ingredients))
     ranked = []
-    for candidate in candidates:
-        if learn_from_feedback and _feedback_rejected(candidate):
-            continue
-        score, reasons = _signals(candidate, phrases, recent, learn_from_feedback)
+    for candidate in eligible:
+        signature = _recipe_signature(candidate)
+        ingredients = _meaningful_ingredients(candidate) if positive_sources else frozenset()
+        similar = any(
+            source_id != candidate.recipe_id and source_signature != signature
+            and bool(ingredients & source_ingredients)
+            for source_id, source_signature, source_ingredients in positive_sources
+        )
+        score, reasons = _signals(candidate, phrases, recent, learn_from_feedback, similar)
         ranked.append((score, _utc_created_at(candidate), candidate.recipe_id, candidate, reasons))
     ranked.sort(key=lambda item: item[:3], reverse=True)
     selected = []
     seen_ids = set()
     seen_recipes = set()
     for _, _, _, candidate, reasons in ranked:
-        signature = (
-            _normalized(candidate.title),
-            tuple(sorted({_normalized(name) for name in candidate.ingredients})),
-        )
+        signature = _recipe_signature(candidate)
         if candidate.recipe_id in seen_ids or signature in seen_recipes:
             continue
         seen_ids.add(candidate.recipe_id)

@@ -15,7 +15,7 @@ def lock_activity_owner(db, user):
     db.execute(select(Profile.id).where(Profile.user_id == user.id).with_for_update())
 
 
-def add_activity(db, user, recipe, event_type, values=None):
+def add_activity(db, user, recipe, event_type, values=None, *, cleanup=True):
     """Событие пишется в транзакции действия; его сбой не отменяет действие."""
     # Ошибка самого изменения рецепта должна остаться ошибкой основного сценария.
     db.flush()
@@ -28,8 +28,9 @@ def add_activity(db, user, recipe, event_type, values=None):
             db.add(ProductActivity(user_id=user.id, recipe_id=recipe.id, event_type=event_type,
                 **{name: values.get(name) for name in RATING_FIELDS}))
             db.flush()
-            from .operation_metrics import prune_metrics
-            prune_metrics(db)
+            if cleanup:
+                from .operation_metrics import prune_metrics
+                prune_metrics(db)
     except Exception:
         logger.warning("product_activity_write_failed")
 
