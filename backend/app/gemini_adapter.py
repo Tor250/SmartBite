@@ -1,12 +1,16 @@
 """REST-адаптер Google Gemini для общего интерфейса генерации рецептов."""
 import json
 import os
+import random
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from .recipe_schema import RECIPE_RESPONSE_SCHEMA
+from .operation_metrics import provider_call, provider_attempt, provider_usage
 from .provider_http import proxy_opener
+from .observability import generator_logger, request_id_context
 
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
@@ -15,6 +19,7 @@ MAX_PROVIDER_RESPONSE_BYTES = 100_000
 
 class GeminiRecipeJsonClient:
     """Вызов Gemini Generate Content без передачи типов поставщика в прикладной код."""
+    provider_name = "gemini"
 
     def __init__(self, api_key: str, model: str, opener=urlopen, response_schema=None):
         self._api_key = api_key
@@ -25,7 +30,43 @@ class GeminiRecipeJsonClient:
     def for_schema(self, schema: dict):
         return GeminiRecipeJsonClient(self._api_key, self._model, self._opener, schema)
 
+    def _read_response(self, request: Request) -> bytes:
+        """Один повтор только при HTTP 503, в пределах общего времени запроса."""
+        deadline = time.monotonic() + REQUEST_TIMEOUT_SECONDS
+        timeout = REQUEST_TIMEOUT_SECONDS
+        for attempt in range(2):
+            try:
+                with provider_attempt():
+                    with self._opener(request, timeout=timeout) as response:
+                        return response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
+            except HTTPError as error:
+                error.close()
+                if attempt != 0 or error.code != 503:
+                    raise
+                delay = random.uniform(1.0, 1.5)
+                retry_after = error.headers.get("Retry-After", "") if error.headers else ""
+                if retry_after:
+                    # Не повторяем раньше указанного поставщиком срока. Дата требует ручного повтора.
+                    if not retry_after.isascii() or not retry_after.isdigit():
+                        raise
+                    delay = max(delay, int(retry_after))
+                if deadline - time.monotonic() <= delay:
+                    raise
+                generator_logger.info(json.dumps({
+                    "event": "gemini_request_retry",
+                    "request_id": request_id_context.get(),
+                    "provider_http_status": 503,
+                    "attempt": 2,
+                    "delay_ms": round(delay * 1000),
+                }, separators=(",", ":")))
+                time.sleep(delay)
+                timeout = deadline - time.monotonic()
+                if timeout <= 0:
+                    raise
+        raise RuntimeError("Gemini request attempts exhausted")
+
     def request_json(self, system_instruction: str, input_json: str) -> str:
+        provider_call()
         endpoint = (
             "https://generativelanguage.googleapis.com/v1beta/models/"
             f"{quote(self._model, safe='-_.')}:generateContent"
@@ -51,14 +92,15 @@ class GeminiRecipeJsonClient:
             method="POST",
         )
         try:
-            with self._opener(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-                raw_response = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
+            raw_response = self._read_response(request)
             if len(raw_response) > MAX_PROVIDER_RESPONSE_BYTES:
                 raise ValueError("Gemini response is too large")
             payload = json.loads(raw_response)
         except (HTTPError, URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as error:
             raise RuntimeError("Gemini API request failed") from error
 
+        provider_usage(payload.get("usageMetadata") if isinstance(payload, dict) else None,
+                       ("promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount", "totalTokenCount"))
         candidates = payload.get("candidates") if isinstance(payload, dict) else None
         if not isinstance(candidates, list) or not candidates:
             raise RuntimeError("Gemini returned no recipe candidate")

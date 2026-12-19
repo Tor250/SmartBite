@@ -156,7 +156,7 @@ def test_structured_generator_maps_explicit_model_refusal_to_request_error(caplo
     client = FakeRecipeJsonClient(json.dumps(refusal, ensure_ascii=False))
     generator = StructuredRecipeGenerator(client)
 
-    with pytest.raises(RecipeRefusedError, match="съедобные продукты"):
+    with pytest.raises(RecipeRefusedError, match="продукты и условия"):
         generator.generate("from_products", ["кирпич", "мел"], [], None)
 
     assert '"result":"rejected"' in caplog.text

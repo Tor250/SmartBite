@@ -1,0 +1,9 @@
+# Дополнение выпуска. Используется после compose.production.yaml и compose.egress.yaml.
+services:
+  backend:
+    image: smartbite-backend:20261219-nutrition-case-forms
+  frontend:
+    image: smartbite-frontend:20261219-book-suggestions
+  proxy:
+    volumes:
+      - ./deploy/caddy-aliases:/etc/caddy/aliases:ro

@@ -7,34 +7,22 @@ import AccountAccess from "./AccountAccess";
 import RecipeLibrary from "./RecipeLibrary";
 import CookingOptions from "./CookingOptions";
 import NutritionPanel from "./NutritionPanel";
+import RecipeDifficulty from "./RecipeDifficulty";
+import OperationsReport from "./OperationsReport";
+import RecipePresented from "./RecipePresented";
+import { DEFAULT_LIBRARY_TIMEZONE, libraryTimezone, libraryReturn, libraryUrl, readLibraryFilters } from "./library-filters";
+import { PRODUCT_INPUT_HINT } from "./product-input";
 import HelpPage from "./HelpPage";
+import RequestRestrictions from "./RequestRestrictions";
 import ProfilePage, { EMPTY_PROFILE, ProfileData, ProviderName, ProviderOption } from "./ProfilePage";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { HistoryItem, Recipe, RecipeRequest, requestFromRecipe, updateHistory } from "./recipe-library";
-import { DIFFICULTY, readRecipeContext, refinementInstruction } from "./recipe-context";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { HistoryItem, Recipe, RecipeRequest, requestFromRecipe, updateHistory, retainPresentation, requestAfterGeneration } from "./recipe-library";
+import { DIFFICULTY, readRecipeContext, refinementInstruction, combineRecipeWishes } from "./recipe-context";
 
 type Mode = Recipe["mode"];
 type Refinement = "clarify" | "adjust" | "replace";
-type Analytics = {
-  users_total: number;
-  users_last_30_days: number;
-  recipes_total: number;
-  ratings_total: number;
-  likes_total: number;
-  suitable_total: number;
-  popular_recipes: { title: string; ratings: number; likes: number; suitable: number }[];
-};
 type ColorTheme = "day" | "night";
-
-function splitItems(value: string): string[] {
-  if (/[\n,;]/.test(value)) {
-    return value.split(/[\n,;]/).map((item) => item.trim()).filter(Boolean);
-  }
-  return (value.match(/"[^"]+"|'[^']+'|\S+/g) ?? [])
-    .map((item) => item.replace(/^("|')|("|')$/g, "").trim())
-    .filter(Boolean);
-}
 
 function toApiDifficulty(value: number): number {
   return 6 - value;
@@ -47,6 +35,13 @@ function splitPreferences(value: string): string[] {
 export default function Workspace({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const returnToLibrary = libraryReturn(searchParams.get("return_to"));
+  const inLibrary = pathname === "/favorites" || pathname === "/history";
+  const [navigationTimezone, setNavigationTimezone] = useState(DEFAULT_LIBRARY_TIMEZONE);
+  const libraryFilters = readLibraryFilters(searchParams, navigationTimezone);
+  const favoritesHref = inLibrary ? libraryUrl("/favorites", searchParams.get("q") || "", 1, libraryFilters) : "/favorites";
+  const historyHref = inLibrary ? libraryUrl("/history", searchParams.get("q") || "", 1, libraryFilters) : "/history";
   const view = pathname === "/help" ? "help" : pathname === "/profile" ? "profile" : pathname === "/history" || pathname === "/favorites" ? "library" : pathname.startsWith("/recipes/") ? "recipe" : "form";
   const [authReady, setAuthReady] = useState(false);
   const [profileData, setProfileData] = useState<ProfileData>(EMPTY_PROFILE);
@@ -59,10 +54,11 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   function setView(next: "form" | "recipe" | "library") {
     router.push(next === "form" ? "/" : next === "library" ? "/favorites" : recipe?.id ? `/recipes/${recipe.id}` : "/recipes/current");
   }
-  function rememberResult(value: Recipe, source: RecipeRequest) {
+  function rememberResult(value: Recipe, source: RecipeRequest, returnTo: string | null = returnToLibrary) {
     setRecipe(value); setRecipeRequest(source);
     window.sessionStorage.setItem("smartbite-current", JSON.stringify({ recipe: value, source, owner: email || "anonymous" }));
-    router.push(value.id ? `/recipes/${value.id}` : "/recipes/current");
+    const destination = value.id ? `/recipes/${value.id}` : "/recipes/current";
+    router.push(destination + (returnTo ? `?return_to=${encodeURIComponent(returnTo)}` : ""));
   }
   async function deleteFullAccount() {
     if (!window.confirm("Удалить аккаунт, профиль, историю, избранное и отзывы? Публичные ссылки перестанут работать. Восстановить данные будет нельзя.")) return;
@@ -114,7 +110,6 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [shareLink, setShareLink] = useState("");
   const [notice, setNotice] = useState("");
   const [canViewAnalytics, setCanViewAnalytics] = useState(false);
-  const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [theme, setTheme] = useState<ColorTheme>("day");
 
@@ -130,6 +125,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }, [notice]);
 
   useEffect(() => {
+    setNavigationTimezone(libraryTimezone());
     void api<ProviderOption[]>("/api/generation/options").then(setProviders).catch(() => {});
     void api<{ health_context_available: boolean }>("/api/generation/capabilities").then((value) => setHealthContextAvailable(value.health_context_available)).catch(() => {});
     const savedTheme = window.localStorage.getItem("smartbite-theme");
@@ -194,29 +190,30 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         }
       })
       .finally(() => { if (active) setHistoryLoading(false); });
-    api<Analytics>("/api/admin/analytics", { signal: controller.signal }, token)
-      .then((result) => { if (active) { setCanViewAnalytics(true); setAnalytics(result); } })
+    api<unknown>("/api/admin/operations?period=today", { signal: controller.signal }, token)
+      .then(() => { if (active) setCanViewAnalytics(true); })
       .catch(() => { if (active) setCanViewAnalytics(false); });
     return () => { active = false; controller.abort(); };
   }, [token, accountRefresh]);
 
   async function refreshAnalytics() {
     if (!token) return;
-    try { setAnalytics(await api<Analytics>("/api/admin/analytics", {}, token)); }
+    try { await api<unknown>("/api/admin/operations?period=today", {}, token); setCanViewAnalytics(true); }
     catch { setCanViewAnalytics(false); }
   }
 
   function requestPayload(): RecipeRequest {
-    const rangeDescription = `Сложность приготовления: от ${DIFFICULTY[difficultyMin - 1].toLowerCase()} до ${DIFFICULTY[difficultyMax - 1].toLowerCase()}.`;
     return {
       mode,
-      products: splitItems(products),
-      description: description.trim() || null,
-      preferences: splitPreferences(preferences),
-      exclusions: mode === "preferences" ? splitPreferences(requestExclusions) : [],
+      products: [],
+      products_text: products.trim() || null,
+      description: (mode === "preferences" ? combineRecipeWishes(description, preferences, context) : description.trim()) || null,
+      preferences: mode === "preferences" ? [] : splitPreferences(preferences),
+      exclusions: splitPreferences(requestExclusions),
       difficulty: difficultyMin === difficultyMax ? toApiDifficulty(difficultyMin) : null,
+      difficulty_min: difficultyMin, difficulty_max: difficultyMax,
       equipment,
-      request_context: [context.trim(), rangeDescription].filter(Boolean).join(" "),
+      request_context: mode === "preferences" ? null : context.trim() || null,
       ai_review_enabled: aiReview, provider,
     };
   }
@@ -228,14 +225,16 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 35_000);
     try {
+      if (mode === "from_products" && !products.trim()) throw new Error("Добавьте хотя бы один продукт.");
       const payload = requestPayload();
+      if ((payload.description?.length ?? 0) > 1000) throw new Error("Сократите пожелания до 1000 символов. Текст остался в форме.");
       const endpoint = token ? "/api/recipes/generate" : "/api/v1/recipes/generate";
       const result = await api<Recipe>(endpoint, {
         method: "POST",
         signal: controller.signal,
         body: JSON.stringify(payload),
       }, token || undefined);
-      rememberResult(result, payload);
+      rememberResult(result, requestAfterGeneration(payload, result));
       window.scrollTo({ top: 0, behavior: "smooth" });
       setReview("");
       setLiked(null);
@@ -341,7 +340,6 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setShareMessage("");
     setShareLink("");
     setInstruction("");
-    setAnalytics(null);
     setAnalyticsOpen(false);
     setCanViewAnalytics(false);
     setProfileSetup(false);
@@ -364,7 +362,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         method: "PUT",
         body: JSON.stringify({ liked, suitable, review: review.trim() || null, taste_score: tasteScore, clarity_score: clarityScore }),
       }, token);
-      setRecipe(updated);
+      setRecipe((previous) => retainPresentation(updated, previous));
       setHistory((items) => updateHistory(items, updated));
       setRatingSaved(true);
       setNotice("Оценка сохранена.");
@@ -381,7 +379,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       const updated = recipe.id && token
         ? await api<Recipe>(`/api/recipes/${recipe.id}/refine`, {
           method: "POST",
-          body: JSON.stringify({ scope: refinement, instruction: comment, difficulty: recipeRequest.difficulty, equipment: recipeRequest.equipment, request_context: recipeRequest.request_context, provider: recipeRequest.provider, ai_review_enabled: aiReview }),
+          body: JSON.stringify({ scope: refinement, instruction: comment, difficulty: recipeRequest.difficulty, difficulty_min: recipeRequest.difficulty_min, difficulty_max: recipeRequest.difficulty_max, equipment: recipeRequest.equipment, request_context: recipeRequest.request_context, provider: recipeRequest.provider, ai_review_enabled: aiReview }),
         }, token)
         : await api<Recipe>(token ? "/api/recipes/refine-transient" : "/api/v1/recipes/refine", {
           method: "POST",
@@ -391,6 +389,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
               title: recipe.title, ingredients: recipe.ingredients, steps: recipe.steps,
               preparation_time_minutes: recipe.preparation_time_minutes,
               missing_products: recipe.missing_products,
+              estimated_difficulty: recipe.estimated_difficulty ?? null,
             },
           }),
         });
@@ -407,6 +406,19 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       if (updated.id && token) setHistory((items) => updateHistory(items, updated as HistoryItem));
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось обработать уточнение."); }
     finally { setLoading(false); }
+  }
+
+  async function saveDifficulty(value: number | null) {
+    if (!recipe?.id || !token) return;
+    setRecipeAction(true);
+    try {
+      const updated = await api<HistoryItem>(`/api/recipes/${recipe.id}/difficulty`, {
+        method: "PUT", body: JSON.stringify({ personal_difficulty: value }),
+      }, token);
+      setRecipe((current) => current?.id === updated.id ? retainPresentation(updated, current) : current);
+      setHistory((items) => updateHistory(items, updated));
+      setNotice(value == null ? "Возвращена исходная оценка сложности." : "Ваша оценка сложности сохранена.");
+    } finally { setRecipeAction(false); }
   }
 
   async function shareRecipe() {
@@ -437,7 +449,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     try {
       const saved = recipe.id
         ? await api<HistoryItem>(`/api/recipes/${recipe.id}/save`, { method: "PUT" }, token)
-        : await api<HistoryItem>("/api/recipes/import", { method: "POST", body: JSON.stringify({ source: recipeRequest, recipe: { title: recipe.title, ingredients: recipe.ingredients, steps: recipe.steps, preparation_time_minutes: recipe.preparation_time_minutes, missing_products: recipe.missing_products } }) }, token);
+        : await api<HistoryItem>("/api/recipes/import", { method: "POST", body: JSON.stringify({ source: recipeRequest, recipe: { title: recipe.title, ingredients: recipe.ingredients, steps: recipe.steps, preparation_time_minutes: recipe.preparation_time_minutes, missing_products: recipe.missing_products, estimated_difficulty: recipe.estimated_difficulty ?? null } }) }, token);
       rememberResult(saved, recipeRequest);
       setHistory((items) => updateHistory(items, saved));
       setNotice("Рецепт добавлен в книгу.");
@@ -474,7 +486,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     finally { setRecipeAction(false); }
   }
 
-  async function openHistory(item: HistoryItem) {
+  async function openHistory(item: HistoryItem, returnTo?: string) {
     setError("");
     setLoading(true);
     let current: HistoryItem;
@@ -485,7 +497,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       return;
     } finally { setLoading(false); }
     loadRecipe(current);
-    rememberResult(current, requestFromRecipe(current));
+    rememberResult(current, requestFromRecipe(current), libraryReturn(returnTo ?? null));
   }
 
   function restoreForm(current: Recipe, source: RecipeRequest) {
@@ -493,13 +505,13 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setMode(source.mode); setPreferences(source.preferences.join(", "));
     setRequestExclusions(source.exclusions.join(", ")); setProducts(source.products.join(", "));
     setDescription(source.description ?? "");
-    const savedContext = readRecipeContext(source.request_context, source.difficulty);
+    const savedContext = readRecipeContext(source.request_context, source.difficulty, { minimum: source.difficulty_min, maximum: source.difficulty_max });
     setDifficultyMin(savedContext.min); setDifficultyMax(savedContext.max);
     setEquipment(source.equipment); setContext(savedContext.text);
   }
   function loadRecipe(current: Recipe) {
     const source = requestFromRecipe(current);
-    setRecipe(current); setRecipeRequest(source); restoreForm(current, source);
+    setRecipe((previous) => retainPresentation(current, previous)); setRecipeRequest(source); restoreForm(current, source);
     setLiked(current.liked ?? null); setSuitable(current.suitable ?? null); setReview(current.review ?? "");
     setTasteScore(current.taste_score ?? null); setClarityScore(current.clarity_score ?? null);
     setRatingSaved(false); setShareMessage(""); setShareLink(""); setInstruction("");
@@ -522,7 +534,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       <header className="topbar">
         <Link className="brand" href="/" aria-label="SmartBite — главная"><span className="brand-symbol">sb</span><span>smartbite</span></Link>
         <div className="top-actions">
-          <nav className="main-nav" aria-label="Основные разделы"><Link href="/" aria-current={view === "form" ? "page" : undefined}>Подобрать</Link>{token && <><Link href="/favorites" aria-current={pathname === "/favorites" ? "page" : undefined}>Избранное</Link><Link href="/history" aria-current={pathname === "/history" ? "page" : undefined}>История</Link></>}<Link href="/help" aria-current={view === "help" ? "page" : undefined}>Как это работает</Link></nav>
+          <nav className="main-nav" aria-label="Основные разделы"><Link href="/" aria-current={view === "form" ? "page" : undefined}>Подобрать</Link>{token && <><Link href={favoritesHref} aria-current={pathname === "/favorites" ? "page" : undefined}>Избранное</Link><Link href={historyHref} aria-current={pathname === "/history" ? "page" : undefined}>История</Link></>}<Link href="/help" aria-current={view === "help" ? "page" : undefined}>Как это работает</Link></nav>
           <button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={theme === "day" ? "Включить ночную расцветку" : "Включить дневную расцветку"} title={theme === "day" ? "Ночная расцветка" : "Дневная расцветка"}>
             {theme === "day" ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></svg>}
           </button>
@@ -531,16 +543,9 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      {analyticsOpen && analytics && <section className="analytics-panel" aria-label="Аналитика SmartBite">
+      {analyticsOpen && token && canViewAnalytics && <section className="analytics-panel" aria-label="Аналитика SmartBite">
         <div className="analytics-title"><div><p className="section-overline">СВОДКА</p><h2>Как пользуются SmartBite</h2></div><button className="text-button" onClick={() => setAnalyticsOpen(false)}>Закрыть</button></div>
-        <div className="analytics-cards">
-          <div><strong>{analytics.users_total}</strong><span>пользователей</span></div>
-          <div><strong>{analytics.users_last_30_days}</strong><span>за последние 30 дней</span></div>
-          <div><strong>{analytics.recipes_total}</strong><span>рецептов создано</span></div>
-          <div><strong>{analytics.likes_total} / {analytics.ratings_total}</strong><span>понравились / оценок</span></div>
-          <div><strong>{analytics.suitable_total}</strong><span>отмечены как подходящие</span></div>
-        </div>
-        <div className="analytics-popular"><h3>Чаще нравятся</h3>{analytics.popular_recipes.length ? analytics.popular_recipes.map((item) => <div key={item.title}><span>{item.title}</span><small>{item.likes} положительных оценок · {item.ratings} всего</small></div>) : <p>Пока нет оценок рецептов.</p>}</div>
+        <OperationsReport token={token} />
       </section>}
 
       {view === "recipe" && error && <div className="error-box" role="alert">{error}</div>}
@@ -555,27 +560,24 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
           </div>
 
           <form onSubmit={submit}>
-            {mode === "from_products" ? <label className="field"><span>Из каких продуктов готовим?</span><textarea value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Картофель, яйца, зелень…" rows={3} required /><small>Разделяйте запятыми, строками или пробелами. Названия из нескольких слов берите в кавычки.</small></label> : <>
-              <label className="field"><span>Чего хочется?</span><textarea value={description} maxLength={1000} rows={3} onChange={(event) => setDescription(event.target.value)} placeholder="Например: сытный ужин, а продукты могу докупить" /></label>
-              <label className="field"><span>Что уже есть <em>необязательно</em></span><textarea value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Можно оставить пустым" rows={2} /><small>Разделяйте запятыми, строками или пробелами.</small></label>
+            {mode === "from_products" ? <label className="field"><span>Из каких продуктов готовим?</span><textarea value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Картофель, яйца, зелень…" rows={3} maxLength={4000} required /><small>{PRODUCT_INPUT_HINT}</small></label> : <>
+              <label className="field"><span>Пожелания к рецепту</span><textarea value={combineRecipeWishes(description, preferences, context)} maxLength={1000} rows={4} onChange={(event) => { setDescription(event.target.value); setPreferences(""); setContext(""); }} placeholder="Например: сытный азиатский ужин на двоих, неострый, соус отдельно. Продукты могу докупить." /><small>Здесь можно описать блюдо, вкус, стиль кухни, число порций и другие пожелания.</small></label>
+              <label className="field"><span>Что уже есть <em>необязательно</em></span><textarea value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Можно оставить пустым" rows={2} maxLength={4000} /><small>{PRODUCT_INPUT_HINT}</small></label>
             </>}
 
-            {mode === "preferences" && <>
-              {token && <div className="profile-exclusion-note"><span>Постоянно не предлагать:</span> {profileExclusions || "ничего не указано"} <button type="button" className="text-button" onClick={() => router.push("/profile")}>Изменить профиль</button></div>}
-              <label className="field"><span>Что не предлагать сейчас? <em>только для этого запроса</em></span><input value={requestExclusions} onChange={(event) => setRequestExclusions(event.target.value)} placeholder="Например: молоко, арахис" /></label>
-            </>}
-            {mode === "from_products" && token && <div className="profile-exclusion-note"><span>Исключения из профиля учитываются автоматически.</span> <button type="button" className="text-button" onClick={() => router.push("/profile")}>Изменить профиль</button></div>}
+            {token && <div className="profile-exclusion-note"><span>Постоянно не предлагать:</span> {profileExclusions || "ничего не указано"} <button type="button" className="text-button" onClick={() => router.push("/profile")}>Изменить профиль</button></div>}
+            <RequestRestrictions value={requestExclusions} onChange={setRequestExclusions} />
             {token && profilePreferences && <p className="profile-exclusion-note"><span>Ваши обычные предпочтения:</span> {profilePreferences}</p>}
-            <label className="field"><span>Вкусы и стиль <em>для этого рецепта</em></span><input value={preferences} onChange={(event) => setPreferences(event.target.value)} placeholder="Например: острое, без жарки" /></label>
+            {mode === "from_products" && <label className="field"><span>Вкусы и стиль <em>для этого рецепта</em></span><input value={preferences} onChange={(event) => setPreferences(event.target.value)} placeholder="Например: острое, без жарки" /></label>}
 
             <div className="field range-field"><div className="field-title"><span>Сложность</span><strong>{activeDifficulty}</strong></div><div className="range-slider" style={{ "--range-start": `${(difficultyMin - 1) * 25}%`, "--range-end": `${(difficultyMax - 1) * 25}%` } as CSSProperties}><span className="range-track"/><span className="range-selected"/><input aria-label="Минимальная сложность" type="range" min="1" max="5" step="1" value={difficultyMin} onChange={(event) => setDifficultyMin(Math.min(Number(event.target.value), difficultyMax))} /><input aria-label="Максимальная сложность" type="range" min="1" max="5" step="1" value={difficultyMax} onChange={(event) => setDifficultyMax(Math.max(Number(event.target.value), difficultyMin))} /></div><div className="range-ends"><span>Легко</span><span>Сложно</span></div></div>
 
             <CookingOptions key={token || "anonymous"} selected={equipment} onChange={setEquipment} />
 
-            <label className="field context-field"><span>Что ещё учесть? <em>необязательно</em></span><textarea value={context} maxLength={900} onChange={(event) => setContext(event.target.value)} placeholder="Например: на двоих, хочу хрустящую корочку, соус подать отдельно. Можно описать пожелания своими словами." rows={4} /><small>{context.length}/900 · Только для этого рецепта.</small></label>
+            {mode === "from_products" && <label className="field context-field"><span>Что ещё учесть? <em>необязательно</em></span><textarea value={context} maxLength={900} onChange={(event) => setContext(event.target.value)} placeholder="Например: на двоих, хочу хрустящую корочку, соус подать отдельно. Можно описать пожелания своими словами." rows={4} /><small>{context.length}/900 · Только для этого рецепта.</small></label>}
             <div className="field"><label htmlFor="request-provider">Генератор</label><select id="request-provider" value={provider} onChange={(event) => setProvider(event.target.value as ProviderName)}>{providers.map((value) => <option key={value.id} value={value.id} disabled={!value.available}>{value.name}{value.available ? "" : " — не подключён"}</option>)}</select></div>
             <label className="profile-toggle request-review"><input type="checkbox" checked={aiReview} onChange={(event) => setAiReview(event.target.checked)} /><span><strong>Дополнительная ИИ-проверка</strong><small>Проверить рецепт отдельным запросом модели перед показом. Это займёт больше времени.</small></span></label>
-            <div className="safety-note"><span aria-hidden="true">i</span><p>Проверка ищет совпадения по названиям продуктов. Это не медицинская рекомендация и не гарантия от скрытых ингредиентов.</p></div>
+            <div className="safety-note"><span aria-hidden="true">i</span><p>Проверка учитывает только названия из ограниченного словаря. Она не выявляет скрытые компоненты и следы перекрёстного загрязнения и не является медицинской гарантией.</p></div>
             {error && <div className="error-box" role="alert">{error}<small>Ваш запрос остался в форме.</small></div>}
             <button className="button button-primary submit-button" type="submit" disabled={loading}>{loading ? <><span className="spinner" /> Готовим идею…</> : <>Подобрать рецепт <span aria-hidden="true">↗</span></>}</button>
             <p className="account-hint">{token ? profileData.save_history ? `История сохранится в аккаунте ${email}` : "История отключена: результат можно сохранить вручную." : <>Можно попробовать без входа. <button type="button" onClick={() => setAccountOpen(true)}>Войдите</button>, чтобы сохранять историю и отзывы.</>}</p>
@@ -583,12 +585,16 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         </section>
 
         <section className="result-panel" aria-live="polite">
-          {recipe && (pathname === "/recipes/current" || !pathname.startsWith("/recipes/") || recipe.id === Number(pathname.split("/").pop())) ? <article className="recipe-result">
+          {recipe && (pathname === "/recipes/current" || !pathname.startsWith("/recipes/") || recipe.id === Number(pathname.split("/").pop())) ? <article className="recipe-result" id="recipe-result">
+            <RecipePresented receipt={recipe.presentation_receipt} token={token || undefined} elementId="recipe-result" />
+            {returnToLibrary && <button className="text-button" type="button" onClick={() => router.push(returnToLibrary)}>← К списку с фильтрами</button>}
             <div className="recipe-navigation"><button className="text-button" type="button" disabled={loading || recipeAction} onClick={() => { setView("form"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>← Изменить запрос</button><button className="button button-outline" type="button" onClick={regenerateRecipe} disabled={loading || recipeAction}>{loading ? "Готовим…" : "Другой рецепт по тем же вводным"}</button></div>
             {error && <div className="error-box" role="alert">{error}<small>Текущий рецепт остался на экране.</small></div>}
             <div className="result-topline"><span className="result-label"><i /> {recipe.generator === "ai" ? "РЕЦЕПТ ГОТОВ" : "ДЕМО-РЕЖИМ"}</span>{recipe.preparation_time_minutes && <span className="time-badge">◷ {recipe.preparation_time_minutes} мин</span>}</div>
             <h2>{recipe.title}</h2>
-            <div className="recipe-tags">{recipe.difficulty && <span>Сложность: {DIFFICULTY[5 - recipe.difficulty]}</span>}{recipe.mode === "preferences" && <span>По пожеланиям</span>}</div>
+            {!!recipe.input_products?.length && <p className="recipe-input-summary"><strong>Распознаны продукты:</strong> {recipe.input_products.join(", ")}</p>}
+            <div className="recipe-tags">{recipe.mode === "preferences" && <span>По пожеланиям</span>}</div>
+            <RecipeDifficulty recipe={recipe} token={token} busy={loading || recipeAction} onSave={saveDifficulty} />
             {recipe.missing_products.length > 0 && <div className="missing-box"><strong>Можно докупить</strong><span>{recipe.missing_products.join(" · ")}</span></div>}
             <div className="result-columns"><div className="recipe-section"><h3><span>01</span> Ингредиенты</h3><ul>{recipe.ingredients.map((item, index) => <li key={`${item.name}-${index}`}><span>{item.name}</span>{item.quantity && <small>{item.quantity}</small>}</li>)}</ul></div>
               <div className="recipe-section steps-section"><h3><span>02</span> Приготовление</h3><ol>{recipe.steps.map((step, index) => <li key={`${index}-${step.instruction}`}><i>{String(index + 1).padStart(2, "0")}</i><div>{step.instruction}{step.duration_minutes && <small>{step.duration_minutes} мин</small>}</div></li>)}</ol></div></div>
@@ -597,7 +603,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             <p className="recipe-warning">{recipe.warning}</p>
             {token && <div className="recipe-actions"><button className="button button-secondary" type="button" onClick={saveRecipe} disabled={recipe.is_saved || recipeAction || loading}>{recipe.is_saved ? "В книге рецептов ✓" : "Сохранить в книгу"}</button>{recipe.id && <>{recipe.is_saved && <button className="text-button" type="button" onClick={removeFromFavorites} disabled={recipeAction || loading}>Убрать из избранного</button>}<button className="text-button" type="button" onClick={shareRecipe} disabled={recipeAction || loading}>↗ Поделиться</button><button className="text-button recipe-delete" type="button" onClick={deleteRecipe} disabled={recipeAction || loading}>Удалить рецепт</button></>}</div>}
 
-            <NutritionPanel recipe={recipe} />
+            <NutritionPanel recipe={recipe} token={token} />
             <div className="feedback-box"><div className="feedback-heading"><div><p className="section-overline">ВАШЕ МНЕНИЕ</p><h3>Как вам результат?</h3></div><span>помогает улучшать подбор</span></div>
               <div className="rating-row"><div><span>Понравился</span><div className="choice-buttons"><button className={liked === true ? "choice active" : "choice"} onClick={() => { setLiked(true); setRatingSaved(false); }} type="button">Да</button><button className={liked === false ? "choice active" : "choice"} onClick={() => { setLiked(false); setRatingSaved(false); }} type="button">Нет</button></div></div>
                 <div><span>Подходит мне</span><div className="choice-buttons"><button className={suitable === true ? "choice active" : "choice"} onClick={() => { setSuitable(true); setRatingSaved(false); }} type="button">Да</button><button className={suitable === false ? "choice active" : "choice"} onClick={() => { setSuitable(false); setRatingSaved(false); }} type="button">Нет</button></div></div></div>

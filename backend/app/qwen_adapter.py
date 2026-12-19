@@ -6,6 +6,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from .recipe_schema import RECIPE_RESPONSE_SCHEMA
+from .operation_metrics import provider_call, provider_attempt, provider_usage
 
 
 DEFAULT_BASE_URL = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
@@ -36,6 +37,7 @@ QWEN_RECIPE_RESPONSE_SCHEMA = _strict_schema()
 
 class QwenRecipeJsonClient:
     """Вызов совместимого с OpenAI API Alibaba Model Studio."""
+    provider_name = "qwen"
 
     def __init__(self, api_key: str, model: str, base_url: str = DEFAULT_BASE_URL, opener=urlopen, response_schema=None):
         self._api_key = api_key
@@ -48,6 +50,7 @@ class QwenRecipeJsonClient:
         return QwenRecipeJsonClient(self._api_key, self._model, self._base_url, self._opener, schema)
 
     def request_json(self, system_instruction: str, input_json: str) -> str:
+        provider_call()
         request_body = {
             "model": self._model,
             "messages": [
@@ -73,14 +76,20 @@ class QwenRecipeJsonClient:
             method="POST",
         )
         try:
-            with self._opener(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-                raw_response = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
+            with provider_attempt():
+                with self._opener(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+                    raw_response = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
             if len(raw_response) > MAX_PROVIDER_RESPONSE_BYTES:
                 raise ValueError("Qwen response is too large")
             payload = json.loads(raw_response)
         except (HTTPError, URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as error:
             raise RuntimeError("Qwen API request failed") from error
 
+        usage = payload.get("usage") if isinstance(payload, dict) else None
+        if isinstance(usage, dict):
+            details = usage.get("completion_tokens_details")
+            usage = {**usage, "reasoning_tokens": details.get("reasoning_tokens") if isinstance(details, dict) else None}
+        provider_usage(usage, ("prompt_tokens", "completion_tokens", "reasoning_tokens", "total_tokens"))
         choices = payload.get("choices") if isinstance(payload, dict) else None
         if not isinstance(choices, list) or not choices:
             raise RuntimeError("Qwen returned no recipe candidate")

@@ -18,3 +18,7 @@ output/
 deploy/test-results/
 .smartbite-development
 .smartbite-development.lock
+backend/test-results/
+ci-artifacts/
+.cache/
+._*

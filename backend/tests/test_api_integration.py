@@ -210,6 +210,8 @@ def test_mvp_generation_returns_safe_unavailable_error_without_candidate(api_cli
 
     assert response.status_code == 503
     assert response.json()["code"] == "GENERATOR_UNAVAILABLE"
+    assert "временно недоступен" in response.json()["message"]
+    assert "Проверьте запрос" not in response.json()["message"]
     assert "do not expose" not in response.text
     monkeypatch.setattr(main, "generator", DemoRecipeGenerator())
 
@@ -227,7 +229,7 @@ def test_mvp_generation_returns_model_refusal_as_request_error(api_client, monke
 
     assert response.status_code == 422
     assert response.json()["code"] == "RECIPE_REJECTED"
-    assert "съедобные продукты" in response.json()["message"]
+    assert "продукты и условия" in response.json()["message"]
 
 
 @pytest.mark.parametrize(
@@ -376,3 +378,21 @@ def test_provider_recipe_is_blocked_when_step_adds_an_unlisted_known_ingredient(
     assert response.status_code == 422
     assert "нет в списке ингредиентов" in response.json()["message"]
     assert "Рис с томатами" not in response.text
+
+
+def test_model_refusal_for_no_heat_is_actionable_without_calling_food_inedible(api_client, monkeypatch):
+    class RefusingGenerator:
+        def generate(self, mode, products, preferences, description):
+            assert products == ["мясо", "рис"]
+            assert "Без нагрева" in description
+            raise RecipeRefusedError()
+
+    monkeypatch.setattr(main, "generator", RefusingGenerator())
+    response = api_client.post(
+        "/api/v1/recipes/generate",
+        json={"products": ["мясо", "рис"], "equipment": ["Без нагрева"]},
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "RECIPE_REJECTED"
+    assert "способ приготовления" in response.json()["message"]
+    assert "съедобные" not in response.json()["message"]

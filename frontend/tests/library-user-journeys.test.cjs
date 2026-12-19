@@ -1,0 +1,295 @@
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const vm = require("node:vm");
+const ts = require("typescript");
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+
+function load(filename, dependencies = {}, globals = {}) {
+  const source = readFileSync(path.join(__dirname, "../app", filename), "utf8");
+  const compiled = ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
+  } }).outputText;
+  const exports = {};
+  vm.runInNewContext(compiled, { exports, URL, URLSearchParams, Intl, AbortController, ...globals,
+    require: (name) => {
+      if (Object.prototype.hasOwnProperty.call(dependencies, name)) return dependencies[name];
+      if (name === "react" || name === "react/jsx-runtime") return require(name);
+      throw new Error("Неожиданный импорт: " + name);
+    },
+  });
+  return exports;
+}
+const filters = load("library-filters.ts");
+const library = load("recipe-library.ts");
+const context = load("recipe-context.ts");
+
+function walk(value) {
+  if (Array.isArray(value)) return value.flatMap(walk);
+  if (!React.isValidElement(value)) return [];
+  return [value, ...walk(value.props.children)];
+}
+function text(value) {
+  if (value == null || typeof value === "boolean") return "";
+  if (Array.isArray(value)) return value.map(text).join("");
+  return React.isValidElement(value) ? text(value.props.children) : String(value);
+}
+function row(id, title = "Рис из книги") {
+  return { id, title, mode: "from_products", is_saved: true, ingredients: [{ name: "рис", quantity: "100 г" }],
+    steps: [], preparation_time_minutes: 20, missing_products: [], warning: "Синтетическая проверка",
+    generator: "ai", estimated_difficulty: 4, personal_difficulty: 2, kcal_per_serving: 0, nutrition_servings: 2 };
+}
+function result(items, changes = {}) {
+  return { items, total: items.length, pages: 1, page: 1, page_size: 12, ...changes };
+}
+
+// Запускаются реальные функции компонента и его эффекты; сеть, часы и маршрутизатор синтетические.
+function harness(address = "/history?q=рис", token = "synthetic-owner") {
+  let currentUrl = new URL(address, "https://smartbite.invalid");
+  const opened = [], navigations = [], requests = [], timers = new Map(), slots = [];
+  let props = { token, kind: currentUrl.pathname === "/favorites" ? "saved" : "history",
+    onOpen: (...args) => opened.push(args), onNew: () => { newRecipes++; } };
+  let newRecipes = 0, cursor = 0, dirty = true, tree, nextTimer = 0, writes = 0;
+  const pending = new Map();
+  const changed = (a, b) => !a || !b || a.length !== b.length || a.some((value, i) => !Object.is(value, b[i]));
+  const hooks = { ...React,
+    useState(initial) {
+      const index = cursor++;
+      if (!slots[index]) slots[index] = { value: typeof initial === "function" ? initial() : initial };
+      return [slots[index].value, (value) => {
+        const next = typeof value === "function" ? value(slots[index].value) : value;
+        if (!Object.is(next, slots[index].value)) { slots[index].value = next; dirty = true; writes++; }
+      }];
+    },
+    useMemo(create, deps) {
+      const index = cursor++;
+      if (!slots[index] || changed(slots[index].deps, deps)) slots[index] = { value: create(), deps };
+      return slots[index].value;
+    },
+    useEffect(effect, deps) {
+      const index = cursor++;
+      const slot = slots[index] || (slots[index] = {});
+      if (changed(slot.deps, deps)) { slot.deps = deps; pending.set(index, effect); }
+    },
+  };
+  const router = {
+    push: (href) => navigations.push({ method: "push", href }),
+    replace: (href) => navigations.push({ method: "replace", href }),
+  };
+  const component = load("RecipeLibrary.tsx", {
+    react: hooks,
+    "next/link": { default: (values) => React.createElement("a", values, values.children) },
+    "next/navigation": { useRouter: () => router, useSearchParams: () => new URLSearchParams(currentUrl.search) },
+    "./BookSuggestions": { default: () => React.createElement("section", { "data-synthetic-suggestions": true }) },
+    "./recipe-library": library, "./recipe-context": context, "./library-filters": filters,
+    "./api": { api: (url, init, owner) => {
+      let resolve, reject;
+      const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+      requests.push({ url, init, owner, resolve, reject });
+      return promise;
+    } },
+  }, {
+    setTimeout: (callback) => { const id = ++nextTimer; timers.set(id, callback); return id; },
+    clearTimeout: (id) => timers.delete(id),
+  }).default;
+
+  function render() { cursor = 0; dirty = false; tree = component(props); return tree; }
+  async function settle() {
+    let idle = 0;
+    for (let turn = 0; turn < 30; turn++) {
+      let work = false;
+      if (dirty || !tree) { render(); work = true; }
+      if (pending.size) {
+        const effects = [...pending.entries()]; pending.clear(); work = true;
+        for (const [index, effect] of effects) {
+          slots[index].cleanup?.();
+          slots[index].cleanup = effect();
+        }
+      }
+      await Promise.resolve();
+      idle = !work && !dirty && !pending.size ? idle + 1 : 0;
+      if (idle >= 3) return;
+    }
+    assert.fail("Синтетические эффекты не стабилизировались");
+  }
+  render();
+  return {
+    requests, opened, navigations,
+    get tree() { return tree; }, get newRecipes() { return newRecipes; }, get writes() { return writes; },
+    html: () => renderToStaticMarkup(tree),
+    render, settle,
+    update(changes = {}, address) {
+      props = { ...props, ...changes };
+      if (address) {
+        currentUrl = new URL(address, currentUrl);
+        props.kind = currentUrl.pathname === "/favorites" ? "saved" : "history";
+      }
+      return render();
+    },
+    buttons: () => walk(tree).filter((node) => node.type === "button"),
+    button(label) {
+      const found = walk(tree).find((node) => node.type === "button" && text(node).includes(label));
+      assert.ok(found, "Нет кнопки: " + label);
+      return found;
+    },
+    runTimers() { const queued = [...timers.values()]; timers.clear(); for (const callback of queued) callback(); },
+    unmount() { for (const slot of slots) slot?.cleanup?.(); pending.clear(); },
+  };
+}
+
+test("Пользователь открывает карточку с условиями, листает и возвращается на первую страницу без потери фильтров", async () => {
+  const address = "/history?page=2&q=рис&mode=from_products&created_to=2026-12-19&timezone=UTC&difficulty_min=2&time_max=30";
+  const h = harness(address);
+  await h.settle();
+  assert.equal(h.requests.length, 1);
+  const request = new URL(h.requests[0].url, "https://smartbite.invalid");
+  assert.equal(request.searchParams.get("page"), "2");
+  assert.equal(request.searchParams.get("kind"), "history");
+  assert.equal(request.searchParams.get("timezone"), "UTC");
+  h.requests[0].resolve(result([row(9)], { page: 2, pages: 3, total: 25 }));
+  await h.settle();
+  assert.match(h.html(), /0 ккал/);
+  assert.match(h.html(), /ваша оценка/);
+  h.button("Рис из книги").props.onClick();
+  assert.equal(h.opened[0][0].id, 9);
+  const back = new URL(h.opened[0][1], "https://smartbite.invalid");
+  for (const key of ["page", "q", "mode", "created_to", "timezone", "difficulty_min", "time_max"]) {
+    assert.equal(back.searchParams.get(key), new URL(address, back).searchParams.get(key));
+  }
+  assert.equal(filters.libraryReturn(h.opened[0][1]), h.opened[0][1]);
+  h.button("Далее").props.onClick();
+  const next = h.navigations.at(-1);
+  assert.equal(next.method, "push");
+  assert.equal(new URL(next.href, back).searchParams.get("page"), "3");
+  h.update({}, next.href);
+  await h.settle();
+  h.requests[1].resolve(result([], { page: 3, pages: 2, total: 13 }));
+  await h.settle();
+  const first = walk(h.tree).find((node) => text(node) === "Первая страница" && node.props.href);
+  assert.ok(first);
+  const target = new URL(first.props.href, back);
+  assert.equal(target.searchParams.has("page"), false);
+  assert.equal(target.searchParams.get("created_to"), "2026-12-19");
+  assert.equal(target.searchParams.get("q"), "рис");
+});
+
+test("Изменение фильтра требует применения, сбрасывает страницу, а полный сброс очищает URL", async () => {
+  const h = harness("/favorites?page=2&q=рис&difficulty_min=2");
+  await h.settle();
+  h.requests[0].resolve(result([row(1)], { page: 2, pages: 2, total: 13 }));
+  await h.settle();
+  const modeLabel = walk(h.tree).find((node) => node.type === "label" && text(node).includes("Как подбирали рецепт"));
+  const mode = walk(modeLabel).find((node) => node.type === "select");
+  mode.props.onChange({ target: { value: "preferences" } });
+  await h.settle();
+  assert.equal(h.navigations.length, 0);
+  walk(h.tree).find((node) => node.type === "form").props.onSubmit({ preventDefault() {} });
+  const applied = new URL(h.navigations.at(-1).href, "https://smartbite.invalid");
+  assert.equal(applied.searchParams.get("mode"), "preferences");
+  assert.equal(applied.searchParams.get("q"), "рис");
+  assert.equal(applied.searchParams.get("difficulty_min"), "2");
+  assert.equal(applied.searchParams.has("page"), false);
+  h.update({}, applied.href); await h.settle();
+  h.requests.at(-1).resolve(result([])); await h.settle();
+  assert.match(h.html(), /Ничего не нашлось/);
+  h.button("Сбросить").props.onClick();
+  assert.equal(h.navigations.at(-1).href, "/favorites");
+  h.update({}, "/favorites");
+  assert.doesNotMatch(h.html(), /Ничего не нашлось/);
+  await h.settle();
+  const reset = new URL(h.requests.at(-1).url, "https://smartbite.invalid");
+  assert.equal(reset.searchParams.has("q"), false);
+  assert.equal(reset.searchParams.has("mode"), false);
+  assert.equal(reset.searchParams.has("difficulty_min"), false);
+});
+
+test("Быстрый ввод поиска отменяет прежний debounce и не отправляет генерацию или сохранение", async () => {
+  const h = harness("/history?page=2&q=рис");
+  await h.settle();
+  h.requests[0].resolve(result([row(1)], { page: 2, pages: 2, total: 13 }));
+  await h.settle();
+  const search = () => walk(h.tree).find((node) => node.type === "input" && node.props.type === "search");
+  search().props.onChange({ target: { value: "том" } }); await h.settle();
+  search().props.onChange({ target: { value: "томат" } }); await h.settle();
+  h.runTimers();
+  assert.equal(h.navigations.length, 1);
+  const target = new URL(h.navigations[0].href, "https://smartbite.invalid");
+  assert.equal(target.searchParams.get("q"), "томат");
+  assert.equal(target.searchParams.has("page"), false);
+  assert.equal(h.requests.length, 1);
+  assert.ok(h.requests.every((request) => request.url.startsWith("/api/recipes/page?")));
+});
+
+for (const change of [
+  { title: "аккаунта", props: { token: "other-owner" } },
+  { title: "поиска", address: "/history?q=томат" },
+  { title: "раздела", address: "/favorites?q=рис" },
+]) {
+  test("Смена " + change.title + " скрывает прежние карточки ещё до запуска эффектов", async () => {
+    const h = harness();
+    await h.settle();
+    h.requests[0].resolve(result([row(1, "PRIVATE_OLD_SNAPSHOT")]));
+    await h.settle();
+    assert.match(h.html(), /PRIVATE_OLD_SNAPSHOT/);
+    h.update(change.props || {}, change.address);
+    assert.doesNotMatch(h.html(), /PRIVATE_OLD_SNAPSHOT/);
+    assert.match(h.html(), /role="status"/);
+    await h.settle();
+    h.requests.at(-1).resolve(result([row(2, "CURRENT_SNAPSHOT")]));
+    await h.settle();
+    assert.match(h.html(), /CURRENT_SNAPSHOT/);
+    assert.doesNotMatch(h.html(), /PRIVATE_OLD_SNAPSHOT/);
+  });
+}
+
+for (const failure of [false, true]) {
+  test("Поздний " + (failure ? "отказ" : "ответ") + " старого аккаунта и поиска не заменяет новый результат", async () => {
+    const h = harness("/history?q=рис", "first-owner");
+    await h.settle();
+    const previous = h.requests[0];
+    h.update({ token: "second-owner" }, "/history?q=томат");
+    await h.settle();
+    assert.equal(previous.init.signal.aborted, true);
+    assert.equal(h.requests[1].owner, "second-owner");
+    h.requests[1].resolve(result([row(2, "NEW_OWNER_RESULT")]));
+    await h.settle();
+    if (failure) previous.reject(new Error("OLD_OWNER_FAILURE"));
+    else previous.resolve(result([row(1, "OLD_OWNER_RESULT")]));
+    await h.settle();
+    assert.match(h.html(), /NEW_OWNER_RESULT/);
+    assert.doesNotMatch(h.html(), /OLD_OWNER_RESULT|OLD_OWNER_FAILURE|role="alert"/);
+  });
+}
+
+test("Ошибка сети даёт локальный повтор; успешный повтор показывает одну карточку, не пустую книгу", async () => {
+  const h = harness("/favorites?q=рис");
+  await h.settle();
+  h.requests[0].reject(new Error("synthetic network failure"));
+  await h.settle();
+  assert.match(h.html(), /role="alert"/);
+  assert.doesNotMatch(h.html(), /Здесь будут любимые рецепты|class="library-card"/);
+  h.button("Повторить загрузку").props.onClick();
+  h.render();
+  assert.doesNotMatch(h.html(), /role="alert"/);
+  await h.settle();
+  assert.equal(h.requests.length, 2);
+  h.requests[1].resolve(result([row(7)])); await h.settle();
+  assert.equal((h.html().match(/class="library-card"/g) || []).length, 1);
+  assert.doesNotMatch(h.html(), /role="alert"/);
+  h.button("Новый рецепт").props.onClick();
+  assert.equal(h.newRecipes, 1);
+});
+
+test("Размонтирование отменяет запрос; поздний результат не записывает состояние компонента", async () => {
+  const h = harness();
+  await h.settle();
+  const previous = h.requests[0];
+  h.unmount();
+  const writes = h.writes;
+  assert.equal(previous.init.signal.aborted, true);
+  previous.resolve(result([row(1, "AFTER_UNMOUNT")]));
+  await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  assert.equal(h.writes, writes);
+});

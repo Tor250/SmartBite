@@ -4,19 +4,69 @@ on:
   workflow_dispatch:
     inputs:
       containers:
-        description: Дополнительно проверить Docker и VPS
+        description: Проверить собранные Docker-образы на изолированном стенде
         type: boolean
         default: false
+      publish_images:
+        description: Опубликовать проверенные образы в GHCR (только основная ветка)
+        type: boolean
+        default: false
+      deploy_production:
+        description: После проверок и публикации выпустить на VPS (нужен допуск production)
+        type: boolean
+        default: false
+      deployment_confirmation:
+        description: Для выпуска отдельно введите DEPLOY
+        type: string
+        default: ""
 
+# Деплой нельзя отменять следующим запуском: сначала проверяют его фактический исход.
 concurrency:
   group: smartbite-checks-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  validate-inputs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Проверка явного допуска публикации и выпуска
+        env:
+          WANT_PUBLISH: ${{ inputs.publish_images }}
+          WANT_DEPLOY: ${{ inputs.deploy_production }}
+          CONFIRMATION: ${{ inputs.deployment_confirmation }}
+          DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
+        run: |
+          python3 - <<'PY'
+          import os
+          publish = os.environ["WANT_PUBLISH"] == "true"
+          deploy = os.environ["WANT_DEPLOY"] == "true"
+          if (publish or deploy) and os.environ["GITHUB_REF"] != os.environ["DEFAULT_REF"]:
+              raise SystemExit("Публикация и production допускаются только с основной ветки.")
+          if deploy and (not publish or os.environ["CONFIRMATION"] != "DEPLOY"):
+              raise SystemExit("Для выпуска нужны publish_images и отдельное DEPLOY.")
+          PY
+
+  lint:
+    needs: validate-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ruff==0.11.13
+      - name: Синтаксис и критические ошибки Python
+        run: ruff check backend scripts --select E9,F63,F7,F82
+      - name: Проверки контрактов CI без Docker, SSH и реальных данных
+        run: python scripts/ci_test_contracts.py
+
   web-build:
+    needs: validate-inputs
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -35,8 +85,9 @@ jobs:
       - run: npm run build
 
   test-and-migrations:
+    needs: validate-inputs
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     services:
       postgres:
         image: postgres:17-alpine
@@ -53,6 +104,11 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql+psycopg://smartbite:smartbite_test@localhost:5432/smartbite_test
+      GEMINI_API_KEY: ""
+      DASHSCOPE_API_KEY: ""
+      SMARTBITE_SMTP_USERNAME: ""
+      SMARTBITE_SMTP_PASSWORD: ""
+      SMARTBITE_EMAIL_CODE_SECRET: synthetic-independent-ci-email-secret
     defaults:
       run:
         working-directory: backend
@@ -69,62 +125,74 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m alembic upgrade head
       - run: python -m alembic check
-      - run: python -m pytest -q
-
-  docker-smoke:
-    if: ${{ inputs.containers }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Запуск приложения без внешних ключей
-        run: docker compose --env-file /dev/null -p smartbite-smoke up --build -d --wait --wait-timeout 180
-      - name: Проверка миграций PostgreSQL
-        run: docker compose --env-file /dev/null -p smartbite-smoke exec -T backend python -m alembic check
-      - name: Проверка работающего приложения
-        run: python3 scripts/check_running_stack.py
-      - name: Журналы при ошибке
-        if: failure()
-        run: docker compose --env-file /dev/null -p smartbite-smoke logs --no-color --tail 100
-      - name: Остановка тестового окружения
+      - run: python -m pytest -q --junitxml=test-results/backend.xml --cov-report=xml:test-results/coverage.xml
+      - name: Отчёты даже при падении теста
         if: always()
-        run: docker compose --env-file /dev/null -p smartbite-smoke down -v
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: backend/test-results/*.xml
+          if-no-files-found: warn
+          retention-days: 7
 
-  vps-smoke:
-    if: ${{ inputs.containers }}
+  container-images:
+    needs: [lint, web-build, test-and-migrations]
+    if: ${{ inputs.containers || inputs.publish_images || inputs.deploy_production }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
-      - name: Синтетические настройки VPS
+      - name: Сборка, миграции, HTTP и восстановление тестовой БД
+        env:
+          PUBLISH_IMAGES: ${{ inputs.publish_images }}
+          CI_REGISTRY_USER: ${{ github.actor }}
+          CI_REGISTRY_PASSWORD: ${{ inputs.publish_images && secrets.GITHUB_TOKEN || '' }}
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          values = {
-              "PUBLIC_ORIGIN": "https://smartbite.example.test",
-              "ACME_EMAIL": "owner@example.test",
-              "POSTGRES_PASSWORD": "ab" * 32,
-              "SMARTBITE_EMAIL_CODE_SECRET": "synthetic-independent-vps-email-secret",
-              "SMARTBITE_IMAGE_TAG": "check",
-          }
-          Path(".env.ci.production").write_text("".join(f"{key}={value}\n" for key, value in values.items()))
-          PY
-      - name: Проверка конфигурации сервера
-        run: python3 scripts/check_vps_config.py --env-file .env.ci.production --allow-demo
-      - name: Запуск VPS-конфигурации без внешних сервисов
-        run: docker compose --env-file .env.ci.production -p smartbite-vps-check -f compose.production.yaml -f deploy/compose.check.yaml up --build -d --wait --wait-timeout 180
-      - name: Проверка сайта и API через Caddy
-        run: python3 scripts/check_running_stack.py --api-url http://localhost:18080 --web-url http://localhost:18080
-      - name: Проверка миграций PostgreSQL
-        run: docker compose --env-file .env.ci.production -p smartbite-vps-check -f compose.production.yaml -f deploy/compose.check.yaml exec -T backend python -m alembic check
-      - name: Копирование и восстановление тестовой БД
-        run: >-
-          python3 scripts/backup_database.py --env-file .env.ci.production
-          --project smartbite-vps-check --compose-file compose.production.yaml
-          --compose-file deploy/compose.check.yaml --output-dir /tmp/smartbite-ci-backups
-      - name: Журналы при ошибке
-        if: failure()
-        run: docker compose --env-file .env.ci.production -p smartbite-vps-check -f compose.production.yaml -f deploy/compose.check.yaml logs --no-color --tail 100
-      - name: Остановка тестового окружения VPS
-        if: always()
-        run: docker compose --env-file .env.ci.production -p smartbite-vps-check -f compose.production.yaml -f deploy/compose.check.yaml down -v
+          registry="ghcr.io/${GITHUB_REPOSITORY,,}"
+          args=(--revision "$GITHUB_SHA" --registry "$registry")
+          if [ "$PUBLISH_IMAGES" = "true" ]; then args+=(--publish); fi
+          python3 scripts/ci_images.py "${args[@]}"
+      - name: Точные образы проверенного коммита
+        uses: actions/upload-artifact@v4
+        with:
+          name: smartbite-images
+          path: ci-artifacts/images.json
+          if-no-files-found: error
+          retention-days: 30
+
+  deploy-production:
+    needs: container-images
+    if: ${{ inputs.deploy_production && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: production
+      url: https://mysmartbite.ru
+    concurrency:
+      group: smartbite-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: smartbite-images
+          path: ci-artifacts
+      - name: Выпуск тех же digest после допуска окружения
+        env:
+          CI_COMMIT_SHA: ${{ github.sha }}
+          CI_DEFAULT_BRANCH_ALLOWED: "true"
+          CI_RELEASE_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+          CONFIRMATION: ${{ inputs.deployment_confirmation }}
+          SMARTBITE_DEPLOY_HOST: ${{ vars.SMARTBITE_DEPLOY_HOST }}
+          SMARTBITE_DEPLOY_USER: smartbite
+          SMARTBITE_DEPLOY_SSH_KEY: ${{ secrets.SMARTBITE_DEPLOY_SSH_KEY }}
+          SMARTBITE_DEPLOY_KNOWN_HOSTS: ${{ secrets.SMARTBITE_DEPLOY_KNOWN_HOSTS }}
+          CI_REGISTRY_USER: ${{ github.actor }}
+          CI_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/ci_deploy.py --confirm "$CONFIRMATION"

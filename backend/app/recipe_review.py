@@ -4,6 +4,7 @@ import json
 from typing import Protocol
 
 from .generator import RecipeJsonClient
+from .operation_metrics import observe_review
 
 REVIEW_RESPONSE_SCHEMA = {
     "type": "object", "additionalProperties": False,
@@ -29,6 +30,7 @@ class JsonRecipeReviewer:
     def __init__(self, client: RecipeJsonClient):
         self.client = client.for_schema(REVIEW_RESPONSE_SCHEMA) if callable(getattr(client, "for_schema", None)) else client
 
+    @observe_review
     def check(self, recipe, *, exclusions, preferences, equipment, context, health_context) -> None:
         instruction = (
             'Ты проверяешь кулинарный рецепт. Верни только JSON: '

@@ -229,3 +229,281 @@ def test_postgres_account_recipe_book_feedback_and_password_reset(monkeypatch):
             if user is not None:
                 session.delete(user)
                 session.commit()
+
+
+@pytest.mark.filterwarnings("error:DELETE statement.*:sqlalchemy.exc.SAWarning")
+def test_postgres_nutrition_settings_survive_a_new_session_and_delete_with_recipe():
+    from app.nutrition_api import EstimateRequest, NutritionItem
+    from app.nutrition_store import read_settings, save_settings
+    from app.models import RecipeNutritionItem, RecipeNutritionSettings
+
+    user_id = recipe_id = None
+    try:
+        with Session(engine) as session:
+            user = User(email=f"nutrition-{uuid4().hex}@example.test", password_salt="test-salt", password_hash="test-hash")
+            session.add(user)
+            session.flush()
+            user_id = user.id
+            recipe = Recipe(user_id=user.id, mode="from_products", title="Рис", ingredients=[{"name": "рис", "quantity": "100 г"}],
+                            input_products=["рис"], steps=[{"instruction": "Сварить рис.", "duration_minutes": 20}], missing_products=[])
+            session.add(recipe)
+            session.commit()
+            recipe_id = recipe.id
+            saved = save_settings(session, recipe, EstimateRequest(items=[NutritionItem(name="рис", quantity="100 г", grams=250.0)], servings=3))
+            assert saved.result.complete is True
+        with Session(engine) as session:
+            recipe = session.get(Recipe, recipe_id)
+            reopened = read_settings(recipe)
+            assert reopened.servings == 3 and reopened.items[0].grams == 250
+            assert reopened.result.total.kcal == saved.result.total.kcal
+            session.delete(recipe)
+            session.commit()
+            assert session.get(RecipeNutritionSettings, recipe_id) is None
+            assert session.scalars(select(RecipeNutritionItem).where(RecipeNutritionItem.recipe_id == recipe_id)).all() == []
+    finally:
+        if user_id is not None:
+            with Session(engine) as session:
+                user = session.get(User, user_id)
+                if user: session.delete(user); session.commit()
+
+
+def test_postgres_library_filters_and_personal_score_survive_new_session():
+    from app.models import RecipeNutritionSettings
+    from app.nutrition_api import EstimateRequest, NutritionItem
+    from app.nutrition_store import save_settings
+    from app.recipe_library import library_conditions
+    user_id = None
+    try:
+        with Session(engine) as session:
+            user = User(email=f"library-{uuid4().hex}@example.test", password_salt="s", password_hash="h")
+            session.add(user)
+            session.flush()
+            user_id = user.id
+            recipe = Recipe(user_id=user.id, mode="from_products", title="Рис",
+                requested_difficulty=5, estimated_difficulty=4, personal_difficulty=2,
+                ingredients=[{"name": "рис", "quantity": "100 г"}],
+                steps=[{"instruction": "Промойте рис.", "duration_minutes": 2}], preparation_time_minutes=20)
+            session.add(recipe)
+            session.flush()
+            result = save_settings(session, recipe, EstimateRequest(items=[NutritionItem(name="рис", quantity="100 г")], servings=2))
+            recipe_id = recipe.id
+            kcal = result.result.per_serving.kcal
+        with Session(engine) as session:
+            stored = session.get(Recipe, recipe_id)
+            assert stored.estimated_difficulty == 4 and stored.personal_difficulty == 2 and stored.requested_difficulty == 5
+            assert stored.nutrition_settings.kcal_per_serving == kcal
+            found = session.scalars(select(Recipe).where(Recipe.user_id == user_id, *library_conditions(
+                difficulty_min=2, difficulty_max=2, kcal_min=kcal, kcal_max=kcal, time_max=20))).all()
+            assert [record.id for record in found] == [recipe_id]
+            assert session.scalar(select(Recipe.id).where(Recipe.user_id == user_id, *library_conditions(kcal_state="unknown"))) is None
+            stored.personal_difficulty = None
+            session.commit()
+        with Session(engine) as session:
+            assert session.get(Recipe, recipe_id).estimated_difficulty == 4
+            assert session.scalar(select(Recipe.id).where(Recipe.user_id == user_id, *library_conditions(difficulty_max=2))) is None
+    finally:
+        if user_id is not None:
+            with Session(engine) as session:
+                user = session.get(User, user_id)
+                if user:
+                    session.delete(user)
+                    session.commit()
+
+
+def test_postgres_operation_metrics_include_legacy_false_and_keep_account_cascade():
+    from app.models import OperationMetric
+    from app.operation_report import operation_report
+    from test_operation_metrics import metric
+    user_id = None
+    with Session(engine) as session:
+        baseline = operation_report(session, "today", "UTC").totals.requests
+    try:
+        with Session(engine) as session:
+            user = User(email=f"metrics-{uuid4().hex}@example.test", password_salt="s", password_hash="h",
+                        profile=Profile(collect_statistics=True))
+            session.add(user)
+            session.flush()
+            user_id = user.id
+            session.add(metric(user_id=user_id))
+            session.commit()
+        with Session(engine) as session:
+            report = operation_report(session, "today", "UTC")
+            assert report.totals.requests == baseline + 1
+            assert session.scalar(select(OperationMetric.id).where(OperationMetric.user_id == user_id)) is not None
+            user = session.get(User,user_id)
+            user.profile.collect_statistics = False
+            session.commit()
+            report = operation_report(session, "today", "UTC")
+            assert report.totals.requests == baseline + 1
+            session.delete(user)
+            session.commit()
+        with Session(engine) as session:
+            assert session.scalar(select(OperationMetric.id).where(OperationMetric.user_id == user_id)) is None
+    finally:
+        if user_id is not None:
+            with Session(engine) as session:
+                user = session.get(User,user_id)
+                if user:
+                    session.delete(user)
+                    session.commit()
+
+
+def test_postgres_presentation_is_atomic_and_activity_ignores_legacy_flag():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    import hashlib, secrets
+    from app.models import OperationMetric, ProductActivity
+    from app.product_activity import acknowledge_presentation, add_activity
+    from app.operation_metrics import forget_metrics
+    from test_operation_metrics import metric
+    receipt = secrets.token_urlsafe(32)
+    user_id = None
+    try:
+        with Session(engine) as session:
+            user=User(email=f"activity-{uuid4().hex}@example.test",password_salt="s",password_hash="h",profile=Profile(collect_statistics=True))
+            session.add(user)
+            session.flush()
+            user_id=user.id
+            recipe=Recipe(user_id=user_id,mode="from_products",title="Рис",
+                ingredients=[{"name":"рис","quantity":"100 г"}],steps=[{"instruction":"Сварите рис.","duration_minutes":20}])
+            session.add(recipe)
+            session.flush()
+            recipe_id=recipe.id
+            session.add(metric(user_id=user_id,presentation_hash=hashlib.sha256(receipt.encode()).hexdigest()))
+            add_activity(session,user,recipe,"saved")
+            session.commit()
+        barrier=Barrier(2)
+        def acknowledge():
+            with Session(engine) as session:
+                user=session.get(User,user_id)
+                barrier.wait(timeout=5)
+                acknowledge_presentation(session,user,receipt)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs=[pool.submit(acknowledge) for _ in range(2)]
+            for job in jobs:
+                job.result(timeout=15)
+        with Session(engine) as session:
+            row=session.scalar(select(OperationMetric).where(OperationMetric.user_id==user_id))
+            assert row.presented_at is not None
+            first=row.presented_at
+            user=session.get(User,user_id)
+            acknowledge_presentation(session,user,receipt)
+            assert session.scalar(select(OperationMetric.presented_at).where(OperationMetric.user_id==user_id))==first
+            assert session.scalar(select(ProductActivity.id).where(ProductActivity.user_id==user_id)) is not None
+            session.commit()
+        # Идентичные конкурентные PUT/POST должны изменить состояние и счётчик один раз.
+        from app import main
+        import asyncio
+        from starlette.requests import Request
+        def simultaneous(action):
+            barrier=Barrier(2)
+            def run():
+                with Session(engine) as session:
+                    user=session.get(User,user_id)
+                    barrier.wait(timeout=5)
+                    return action(session,user)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                jobs=[pool.submit(run) for _ in range(2)]
+                return [job.result(timeout=15) for job in jobs]
+        simultaneous(lambda session,user: asyncio.run(main.save_recipe(recipe_id,user,session)))
+        def share(session,user):
+            request=Request({"type":"http","scheme":"http","server":("test",80),"headers":[],"path":"/","root_path":"","query_string":b""})
+            return asyncio.run(main.share_recipe(recipe_id,request,user,session)).share_url
+        links=simultaneous(share)
+        assert links[0]==links[1]
+        simultaneous(lambda session,user: asyncio.run(main.rate_recipe(recipe_id,main.RatingRequest(taste_score=4),user,session)))
+        with Session(engine) as session:
+            from sqlalchemy import func
+            assert session.scalar(select(func.count(ProductActivity.id)).where(ProductActivity.user_id==user_id,ProductActivity.event_type=="saved"))==2
+            assert session.scalar(select(func.count(ProductActivity.id)).where(ProductActivity.user_id==user_id,ProductActivity.event_type=="share_created"))==1
+            assert session.scalar(select(func.count(ProductActivity.id)).where(ProductActivity.user_id==user_id,ProductActivity.event_type=="rated"))==1
+            user=session.get(User,user_id)
+            user.profile.collect_statistics=False
+            forget_metrics(session,user_id)
+            session.commit()
+            add_activity(session,user,session.get(Recipe,recipe_id),"rated",{"taste_score":5})
+            session.commit()
+            assert session.scalar(select(ProductActivity.id).where(ProductActivity.user_id==user_id)) is not None
+            user.profile.collect_statistics=True
+            session.commit()
+            add_activity(session,user,session.get(Recipe,recipe_id),"saved")
+            session.commit()
+            assert session.scalar(select(ProductActivity.id).where(ProductActivity.user_id==user_id)) is not None
+            session.delete(session.get(Recipe,recipe_id))
+            session.commit()
+            assert session.scalar(select(ProductActivity.id).where(ProductActivity.user_id==user_id)) is None
+    finally:
+        if user_id is not None:
+            with Session(engine) as session:
+                user=session.get(User,user_id)
+                if user:
+                    session.delete(user)
+                    session.commit()
+
+
+def test_postgres_requested_range_persists_without_using_result_score():
+    from app.models import OperationMetric
+    from app.operation_report import settings_summary
+    from test_operation_metrics import metric
+    user_id=None
+    try:
+        with Session(engine) as session:
+            user=User(email=f"range-{uuid4().hex}@example.test",password_salt="s",password_hash="h",profile=Profile(collect_statistics=True))
+            session.add(user)
+            session.flush()
+            user_id=user.id
+            recipe=Recipe(user_id=user_id,mode="from_products",title="Рис",requested_difficulty_min=1,requested_difficulty_max=3,
+                          estimated_difficulty=4,personal_difficulty=5)
+            session.add(recipe)
+            record=metric(user_id=user_id,difficulty_min=1,difficulty_max=3)
+            record.difficulty=None
+            record.equipment="baking,pot"
+            session.add(record)
+            session.commit()
+            recipe_id=recipe.id
+        with Session(engine) as session:
+            recipe=session.get(Recipe,recipe_id)
+            assert (recipe.requested_difficulty_min,recipe.requested_difficulty_max)==(1,3)
+            row=session.scalar(select(OperationMetric).where(OperationMetric.user_id==user_id))
+            report=settings_summary([row])[0]
+            assert (report.difficulty_ranges[0].minimum,report.difficulty_ranges[0].maximum)==(1,3)
+            assert report.equipment=={"baking":1,"pot":1} and report.requests==1
+    finally:
+        if user_id is not None:
+            with Session(engine) as session:
+                user=session.get(User,user_id)
+                if user:
+                    session.delete(user)
+                    session.commit()
+
+
+def test_postgres_general_nutrition_choice_is_explicit_and_survives_new_session():
+    from app.nutrition_api import EstimateRequest, NutritionItem
+    from app.nutrition_store import save_settings, read_settings
+    user_id=None
+    try:
+        with Session(engine) as session:
+            user=User(email=f"nutrition-choice-{uuid4().hex}@example.test",password_salt="s",password_hash="h")
+            session.add(user);session.flush()
+            user_id=user.id
+            recipe=Recipe(user_id=user_id,mode="from_products",title="Мясо",ingredients=[{"name":"мясо","quantity":"100 г"}])
+            session.add(recipe);session.flush()
+            recipe_id=recipe.id
+            pending=save_settings(session,recipe,EstimateRequest(items=[NutritionItem(name="мясо",quantity="100 г")],servings=2))
+            assert pending.result.complete is False and pending.result.items[0].candidate_ids
+            assert recipe.nutrition_settings.kcal_per_serving is None
+            saved=save_settings(session,recipe,EstimateRequest(items=[NutritionItem(name="мясо",quantity="100 г",food_id="usda:171767")],servings=2))
+            assert saved.result.complete
+            kcal=saved.result.per_serving.kcal
+        with Session(engine) as session:
+            recipe=session.get(Recipe,recipe_id)
+            reopened=read_settings(recipe)
+            assert reopened.items[0].food_id=="usda:171767" and reopened.result.per_serving.kcal==kcal
+            assert recipe.ingredients==[{"name":"мясо","quantity":"100 г"}]
+            assert recipe.nutrition_settings.kcal_per_serving==kcal
+    finally:
+        if user_id is not None:
+            with Session(engine) as session:
+                user=session.get(User,user_id)
+                if user:
+                    session.delete(user);session.commit()

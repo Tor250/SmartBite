@@ -1,7 +1,8 @@
 from dataclasses import dataclass, replace
 from ..recipe_review import RecipeReviewer, ReviewRejected
 
-from ..generator import RecipeDraft, RecipeGenerator, RecipeIngredient, RecipeStep, is_valid_quantity
+from ..generator import RecipeDraft, RecipeGenerator, RecipeIngredient, RecipeStep, RecipeGenerationError, is_valid_quantity
+from ..product_source import interpreted_products
 from ..safety import (
     canonical_name,
     check_ingredients,
@@ -19,6 +20,23 @@ class RecipeSafetyCheckError(RuntimeError):
     """Проверка завершилась с ошибкой; рецепт нельзя показывать."""
 
 
+def requested_difficulty_range(difficulty, minimum=None, maximum=None):
+    """Проверяет диапазон шкалы 1 легко — 5 сложно и совместимость старого поля."""
+    if (minimum is None) != (maximum is None):
+        raise RecipeRequestError("Укажите обе границы сложности.")
+    if minimum is not None:
+        if type(minimum) is not int or type(maximum) is not int or not 1 <= minimum <= maximum <= 5:
+            raise RecipeRequestError("Диапазон сложности должен быть от 1 до 5, нижняя граница не больше верхней.")
+        if difficulty is not None and (type(difficulty) is not int or minimum != maximum or minimum != 6 - difficulty):
+            raise RecipeRequestError("Одиночная сложность не соответствует диапазону.")
+        return minimum, maximum
+    if difficulty is not None:
+        if type(difficulty) is not int or not 1 <= difficulty <= 5:
+            raise RecipeRequestError("Уровень сложности должен быть от 1 до 5.")
+        return 6 - difficulty, 6 - difficulty
+    return None, None
+
+
 @dataclass(frozen=True)
 class GenerateRecipeCommand:
     mode: str
@@ -32,6 +50,9 @@ class GenerateRecipeCommand:
     ai_review_enabled: bool = False
     health_context: list[str] | None = None
     provider: str = "default"
+    difficulty_min: int | None = None
+    difficulty_max: int | None = None
+    products_text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -45,19 +66,31 @@ class GeneratedRecipe:
     equipment: list[str] | None = None
     request_context: str | None = None
     review_status: str = "not_requested"
+    estimated_difficulty: int | None = None
+    difficulty_min: int | None = None
+    difficulty_max: int | None = None
+    input_products: list[str] | None = None
 
 
 def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, reviewer: RecipeReviewer | None = None) -> GeneratedRecipe:
     products = [item.strip() for item in command.products if item.strip()]
+    products_text = command.products_text.strip() if command.products_text else None
+    if products_text and (products or len(products_text) > 4000):
+        raise RecipeRequestError("Укажите либо список продуктов, либо исходный текст длиной до 4000 символов.")
     preferences = [item.strip() for item in command.preferences if item.strip()]
     description_parts = [command.description.strip()] if command.description and command.description.strip() else []
-    if command.difficulty is not None:
+    minimum, maximum = requested_difficulty_range(command.difficulty, command.difficulty_min, command.difficulty_max)
+    if command.difficulty_min is not None:
+        labels = {1: "легко", 2: "скорее легко", 3: "средне", 4: "скорее сложно", 5: "сложно"}
+        description_parts.append(f"Желаемая сложность готовки: от {labels[minimum]} до {labels[maximum]} "
+                                 f"({minimum}–{maximum} из 5, где 1 — легко, 5 — сложно).")
+    elif command.difficulty is not None:
         difficulty_labels = {1: "сложно", 2: "скорее сложно", 3: "средне", 4: "скорее легко", 5: "легко"}
         if isinstance(command.difficulty, bool) or command.difficulty not in difficulty_labels:
             raise RecipeRequestError("Уровень сложности должен быть от 1 до 5.")
         description_parts.append(
             f"Желаемая сложность готовки: {difficulty_labels[command.difficulty]} "
-            f"({command.difficulty} из 5)."
+            f"({6 - command.difficulty} из 5, где 1 — легко, 5 — сложно)."
         )
     equipment = [item.strip() for item in (command.equipment or []) if item.strip()]
     if any(len(item) > 80 for item in equipment):
@@ -73,14 +106,24 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         description_parts.append("Дополнительный контекст пользователя: " + request_context)
     description = "\n".join(description_parts) or None
 
-    if command.mode == "from_products" and not products:
+    if command.mode == "from_products" and not products and not products_text:
         raise RecipeRequestError("Укажите продукты, которые есть дома.")
     if command.mode == "preferences" and not (description or preferences):
         raise RecipeRequestError("Опишите пожелания или выберите предпочтения в профиле.")
     if command.mode not in {"from_products", "preferences"}:
         raise RecipeRequestError("Выберите поддерживаемый тип запроса.")
 
-    draft: RecipeDraft = generator.generate(command.mode, products, preferences, description)
+    if products_text:
+        generate_from_text = getattr(generator, "generate_from_text", None)
+        if not callable(generate_from_text):
+            raise RecipeGenerationError("Генератор не поддерживает свободный ввод продуктов.")
+        draft = generate_from_text(command.mode, products_text, preferences, description)
+        try:
+            products = interpreted_products(products_text, draft.source_products)
+        except ValueError as error:
+            raise RecipeRequestError("Не удалось подтвердить, как разобран список продуктов. Уточните названия или разделите их запятыми; запрос сохранён.") from error
+    else:
+        draft = generator.generate(command.mode, products, preferences, description)
     if not draft.title.strip() or not draft.steps:
         raise RecipeRequestError("Генератор вернул неполный рецепт.")
     if draft.preparation_time_minutes is not None and (
@@ -89,6 +132,12 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         or not 1 <= draft.preparation_time_minutes <= 1440
     ):
         raise RecipeRequestError("Генератор вернул некорректное время приготовления.")
+    if draft.estimated_difficulty is not None and (
+        isinstance(draft.estimated_difficulty, bool)
+        or not isinstance(draft.estimated_difficulty, int)
+        or not 1 <= draft.estimated_difficulty <= 5
+    ):
+        raise RecipeRequestError("Генератор вернул некорректную оценку сложности.")
     ingredients = [
         RecipeIngredient(name=item.name.strip(), quantity=item.quantity.strip() if item.quantity else None)
         for item in draft.ingredients
@@ -155,6 +204,7 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
             raise RecipeRequestError("В рецепте появились продукты, которых нет в вашем списке.")
 
     candidate = GeneratedRecipe(
+        input_products=products,
         title=draft.title.strip(),
         ingredients=ingredients,
         preparation_time_minutes=draft.preparation_time_minutes,
@@ -165,6 +215,8 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
             and (canonical_name(item.name) or normalize_ingredient_name(item.name)) not in inventory
         )),
         difficulty=command.difficulty,
+        difficulty_min=command.difficulty_min, difficulty_max=command.difficulty_max,
+        estimated_difficulty=draft.estimated_difficulty,
         equipment=equipment,
         request_context=request_context,
     )

@@ -66,7 +66,7 @@ def test_history_restores_original_inputs_without_exposing_them_in_shared_recipe
     assert "request_exclusions" not in shared
 
 
-def test_analytics_is_private_and_shows_aggregated_recipe_feedback(api_client, db_session, monkeypatch):
+def test_legacy_analytics_is_private_and_does_not_restore_old_feedback(api_client, db_session, monkeypatch):
     from app.models import Recipe, RecipeRating
 
     account = register(api_client, "admin@example.org")
@@ -84,11 +84,9 @@ def test_analytics_is_private_and_shows_aggregated_recipe_feedback(api_client, d
     assert forbidden.status_code == 403
     assert response.status_code == 200
     assert response.json()["users_total"] == 2
-    assert response.json()["recipes_total"] == 1
-    assert response.json()["likes_total"] == 1
-    assert response.json()["popular_recipes"] == [
-        {"title": "Суп с чечевицей", "ratings": 1, "likes": 1, "suitable": 1}
-    ]
+    assert response.json()["recipes_total"] == 0
+    assert response.json()["likes_total"] == 0
+    assert response.json()["popular_recipes"] == []
     assert "email" not in response.text
 
 
@@ -677,7 +675,7 @@ def test_user_cannot_share_another_users_recipe(api_client):
     assert response.status_code == 404
 
 
-def test_d7_events_store_only_account_id_type_and_timestamp(api_client, db_session):
+def test_successful_response_does_not_write_legacy_recipe_shown_event(api_client, db_session):
     from app.models import UsageEvent
     from sqlalchemy import select
 
@@ -688,6 +686,9 @@ def test_d7_events_store_only_account_id_type_and_timestamp(api_client, db_sessi
     events = db_session.scalars(select(UsageEvent).order_by(UsageEvent.id)).all()
 
     assert first_recipe["id"] != second_recipe["id"]
-    assert [event.event_type for event in events] == ["recipe_shown_first", "recipe_shown_repeat"]
-    assert all(event.user_id == account["user_id"] and event.occurred_at for event in events)
-    assert all(not hasattr(event, "products") and not hasattr(event, "description") for event in events)
+    assert events == []
+    from app.models import OperationMetric
+    operations = db_session.scalars(select(OperationMetric)).all()
+    assert len(operations) == 2
+    assert all(event.user_id == account["user_id"] and event.presented_at is None for event in operations)
+    assert all(not hasattr(event, "products") and not hasattr(event, "description") for event in operations)

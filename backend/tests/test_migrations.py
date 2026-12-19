@@ -179,3 +179,141 @@ def test_request_settings_migration_preserves_recipe_and_round_trips_new_table(t
         assert "recipe_request_settings" not in inspect(connection).get_table_names()
         assert connection.execute(text("SELECT title FROM recipes")).scalar() == "Рис"
     engine.dispose()
+
+
+def test_nutrition_migration_can_be_reversed_without_losing_existing_recipe(tmp_path, monkeypatch):
+    database_url = f"sqlite:///{tmp_path / 'nutrition-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    config = _alembic_config(database_url)
+    command.upgrade(config, "dc02510e2a38")
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO users (id, email, password_salt, password_hash, created_at) VALUES (1, 'nutrition@example.test', 'salt', 'hash', '2026-12-18 12:00:00')"))
+        connection.execute(text("INSERT INTO recipes (id, user_id, mode, is_saved, title, created_at) VALUES (1, 1, 'from_products', 1, 'Рис', '2026-12-18 12:00:00')"))
+        connection.execute(text("INSERT INTO recipe_ingredients (recipe_id, position, name, quantity) VALUES (1, 0, 'рис', '100 г')"))
+    engine.dispose()
+    command.upgrade(config, "head")
+    engine = create_engine(database_url)
+    with engine.connect() as connection:
+        assert {"recipe_nutrition_settings", "recipe_nutrition_items"} <= set(inspect(connection).get_table_names())
+        assert connection.execute(text("SELECT name, quantity FROM recipe_ingredients")).one() == ("рис", "100 г")
+    engine.dispose()
+    command.downgrade(config, "dc02510e2a38")
+    engine = create_engine(database_url)
+    with engine.connect() as connection:
+        assert "recipe_nutrition_items" not in inspect(connection).get_table_names()
+        assert connection.execute(text("SELECT title FROM recipes")).scalar_one() == "Рис"
+    engine.dispose()
+
+
+def test_library_migration_keeps_original_request_and_backfills_only_complete_snapshots(tmp_path, monkeypatch):
+    database_url = f"sqlite:///{tmp_path / 'library-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    config = _alembic_config(database_url)
+    command.upgrade(config, "57bd19a6c042")
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO users (id,email,password_salt,password_hash,created_at) VALUES (1,'library@example.test','s','h','2026-12-18 12:00:00')"))
+        for recipe_id in (1, 2):
+            connection.execute(text("INSERT INTO recipes (id,user_id,mode,is_saved,title,requested_difficulty,created_at) VALUES (:id,1,'from_products',1,'Рис',5,'2026-12-18 12:00:00')"), {"id": recipe_id})
+            connection.execute(text("INSERT INTO recipe_ingredients VALUES (:id,0,'рис','100 г')"), {"id": recipe_id})
+            connection.execute(text("INSERT INTO recipe_nutrition_settings (recipe_id,servings) VALUES (:id,2)"), {"id": recipe_id})
+        connection.execute(text("INSERT INTO recipe_nutrition_items (recipe_id,position,grams,kcal,protein,fat,carbs,product_name) VALUES (1,0,100,360,7,1,79,'Рис')"))
+        connection.execute(text("INSERT INTO recipe_nutrition_items (recipe_id,position,grams) VALUES (2,0,100)"))
+    engine.dispose()
+    command.upgrade(config, "head")
+    engine = create_engine(database_url)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT requested_difficulty,estimated_difficulty,personal_difficulty FROM recipes WHERE id=1")).one() == (5, None, None)
+        assert connection.execute(text("SELECT kcal_per_serving FROM recipe_nutrition_settings ORDER BY recipe_id")).scalars().all() == [180.0, None]
+        assert connection.execute(text("SELECT COUNT(*) FROM recipe_ingredients")).scalar_one() == 2
+    engine.dispose()
+    command.downgrade(config, "57bd19a6c042")
+    engine = create_engine(database_url)
+    with engine.connect() as connection:
+        assert "estimated_difficulty" not in {column["name"] for column in inspect(connection).get_columns("recipes")}
+        assert connection.execute(text("SELECT requested_difficulty FROM recipes WHERE id=1")).scalar_one() == 5
+        assert connection.execute(text("SELECT COUNT(*) FROM recipe_nutrition_items")).scalar_one() == 2
+    engine.dispose()
+
+
+def test_operation_metrics_migration_is_additive_and_reversible(tmp_path, monkeypatch):
+    database_url = f"sqlite:///{tmp_path / 'operation-metrics.db'}"
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    config = _alembic_config(database_url)
+    command.upgrade(config, "8d41c2e7a903")
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO users (id,email,password_salt,password_hash,created_at) VALUES (1,'metrics@example.test','s','h','2026-12-18 12:00:00')"))
+    engine.dispose()
+    command.upgrade(config, "3c7d52b9a146")
+    engine = create_engine(database_url)
+    with engine.connect() as connection:
+        assert "operation_metrics" in inspect(connection).get_table_names()
+        assert {index["name"] for index in inspect(connection).get_indexes("operation_metrics")} == {"ix_operation_metrics_occurred_id","ix_operation_metrics_user_occurred"}
+        assert connection.execute(text("SELECT email FROM users")).scalar_one() == "metrics@example.test"
+    engine.dispose()
+    command.downgrade(config, "8d41c2e7a903")
+    engine = create_engine(database_url)
+    with engine.connect() as connection:
+        assert "operation_metrics" not in inspect(connection).get_table_names()
+        assert connection.execute(text("SELECT email FROM users")).scalar_one() == "metrics@example.test"
+    engine.dispose()
+
+def test_product_activity_migration_keeps_metrics_and_does_not_backfill(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from sqlalchemy import Table, MetaData
+    database_url = f"sqlite:///{tmp_path / 'product-activity.db'}"
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    config = _alembic_config(database_url)
+    command.upgrade(config, "3c7d52b9a146")
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO users (id,email,password_salt,password_hash,created_at) VALUES (1,'activity@example.test','s','h','2026-12-18 12:00:00')"))
+        connection.execute(text("INSERT INTO recipes (id,user_id,mode,is_saved,title,created_at) VALUES (1,1,'from_products',1,'Рис','2026-12-18 12:00:00')"))
+        metrics = Table("operation_metrics", MetaData(), autoload_with=connection)
+        connection.execute(metrics.insert().values(occurred_at=datetime.now(timezone.utc), operation="generate",
+            mode="from_products", provider="demo", outcome="success", duration_ms=1, recovered_request=False,
+            equipment="", calls=0, attempts=0, finished_attempts=0, http_429=0, http_503=0,
+            input_token_calls=0, output_token_calls=0))
+    engine.dispose()
+    command.upgrade(config, "head")
+    engine=create_engine(database_url)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT outcome,presentation_hash,presented_at FROM operation_metrics")).one() == ("success",None,None)
+        assert connection.execute(text("SELECT count(*) FROM product_activity")).scalar_one() == 0
+        assert {"ix_operation_metrics_presentation_hash","ix_operation_metrics_presented_at"} <= {row["name"] for row in inspect(connection).get_indexes("operation_metrics")}
+        assert connection.execute(text("SELECT title FROM recipes")).scalar_one() == "Рис"
+    engine.dispose()
+    command.downgrade(config,"3c7d52b9a146")
+    engine=create_engine(database_url)
+    with engine.connect() as connection:
+        assert "product_activity" not in inspect(connection).get_table_names()
+        assert "presented_at" not in {row["name"] for row in inspect(connection).get_columns("operation_metrics")}
+        assert connection.execute(text("SELECT count(*) FROM operation_metrics")).scalar_one() == 1
+    engine.dispose()
+
+
+def test_requested_range_migration_keeps_old_text_without_inventing_boundaries(tmp_path, monkeypatch):
+    database_url=f"sqlite:///{tmp_path / 'requested-range.db'}"
+    monkeypatch.setenv("DATABASE_URL",database_url)
+    config=_alembic_config(database_url)
+    command.upgrade(config,"a61f04c37de2")
+    engine=create_engine(database_url)
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO users (id,email,password_salt,password_hash,created_at) VALUES (1,'range@example.test','s','h','2026-12-18 12:00:00')"))
+        connection.execute(text("INSERT INTO recipes (id,user_id,mode,is_saved,title,request_context,created_at) VALUES (1,1,'from_products',0,'Рис','Сложность приготовления: от легко до сложно.','2026-12-18 12:00:00')"))
+    engine.dispose()
+    command.upgrade(config,"head")
+    engine=create_engine(database_url)
+    with engine.begin() as connection:
+        assert connection.execute(text("SELECT requested_difficulty_min,requested_difficulty_max,request_context FROM recipes")).one()==(None,None,"Сложность приготовления: от легко до сложно.")
+        connection.execute(text("UPDATE recipes SET requested_difficulty_min=1,requested_difficulty_max=3"))
+        assert connection.execute(text("SELECT requested_difficulty_min,requested_difficulty_max FROM recipes")).one()==(1,3)
+    engine.dispose()
+    command.downgrade(config,"a61f04c37de2")
+    engine=create_engine(database_url)
+    with engine.connect() as connection:
+        assert "requested_difficulty_min" not in {row["name"] for row in inspect(connection).get_columns("recipes")}
+        assert connection.execute(text("SELECT title,request_context FROM recipes")).one()==("Рис","Сложность приготовления: от легко до сложно.")
+    engine.dispose()

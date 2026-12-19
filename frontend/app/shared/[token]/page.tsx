@@ -4,9 +4,11 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { DEFAULT_DESIGN } from "../../design-presets";
 import { api, ApiError } from "../../api";
+import { DIFFICULTY } from "../../recipe-context";
 
 type SharedRecipe = {
   title: string;
+  estimated_difficulty?: number | null;
   ingredients: { name: string; quantity: string | null }[];
   preparation_time_minutes: number | null;
   steps: { instruction: string; duration_minutes: number | null }[];
@@ -55,6 +57,7 @@ export default function SharedRecipePage() {
     {recipe ? <article className="shared-recipe">
       <p className="section-overline">РЕЦЕПТ, КОТОРЫМ ПОДЕЛИЛИСЬ</p>
       <h1>{recipe.title}</h1>
+      {recipe.estimated_difficulty != null && <p className="shared-time">Сложность: {DIFFICULTY[recipe.estimated_difficulty - 1]} · приблизительная оценка рецепта</p>}
       {recipe.preparation_time_minutes && <p className="shared-time">◷ Примерно {recipe.preparation_time_minutes} минут</p>}
       <div className="shared-columns"><section className="recipe-section"><h2><span>01</span> Ингредиенты</h2><ul>{recipe.ingredients.map((item, index) => <li key={`${item.name}-${index}`}><span>{item.name}</span>{item.quantity && <small>{item.quantity}</small>}</li>)}</ul>{recipe.missing_products.length > 0 && <p className="shared-missing">Можно докупить: {recipe.missing_products.join(", ")}</p>}</section>
         <section className="recipe-section"><h2><span>02</span> Приготовление</h2><ol>{recipe.steps.map((step, index) => <li key={`${index}-${step.instruction}`}><i>{String(index + 1).padStart(2, "0")}</i><div>{step.instruction}{step.duration_minutes && <small>{step.duration_minutes} мин</small>}</div></li>)}</ol></section></div>

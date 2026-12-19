@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -36,6 +36,66 @@ class User(Base):
     usage_events: Mapped[list["UsageEvent"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+
+
+class OperationMetric(Base):
+    """Только технические поля и закрытые категории, без вводных и ответа модели."""
+    __tablename__ = "operation_metrics"
+    __table_args__ = (
+        Index("ix_operation_metrics_occurred_id", "occurred_at", "id"),
+        Index("ix_operation_metrics_user_occurred", "user_id", "occurred_at"),
+        Index("ix_operation_metrics_presentation_hash", "presentation_hash", unique=True),
+        Index("ix_operation_metrics_presented_at", "presented_at"),
+        CheckConstraint("calls >= 0 AND attempts >= 0 AND finished_attempts >= 0", name="ck_metric_calls"),
+        CheckConstraint("http_429 >= 0 AND http_503 >= 0 AND duration_ms >= 0", name="ck_metric_counters"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    operation: Mapped[str] = mapped_column(String(20))
+    mode: Mapped[str] = mapped_column(String(20))
+    provider: Mapped[str] = mapped_column(String(12))
+    outcome: Mapped[str] = mapped_column(String(24))
+    duration_ms: Mapped[float] = mapped_column(Float)
+    calls: Mapped[int] = mapped_column(Integer)
+    attempts: Mapped[int] = mapped_column(Integer)
+    finished_attempts: Mapped[int] = mapped_column(Integer)
+    http_429: Mapped[int] = mapped_column(Integer)
+    http_503: Mapped[int] = mapped_column(Integer)
+    recovered_request: Mapped[bool] = mapped_column(Boolean)
+    input_token_calls: Mapped[int] = mapped_column(Integer)
+    output_token_calls: Mapped[int] = mapped_column(Integer)
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    thought_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    presentation_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    presented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    difficulty: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    difficulty_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    difficulty_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    equipment: Mapped[str] = mapped_column(String(100))
+
+
+class ProductActivity(Base):
+    """Факты действий: без текста рецепта/отзыва и без восстановления прошлого."""
+    __tablename__ = "product_activity"
+    __table_args__ = (
+        Index("ix_product_activity_occurred_id", "occurred_at", "id"),
+        Index("ix_product_activity_user_occurred", "user_id", "occurred_at"),
+        CheckConstraint("event_type IN ('saved', 'rated', 'share_created')", name="ck_activity_type"),
+        CheckConstraint("taste_score IS NULL OR (taste_score >= 1 AND taste_score <= 5)", name="ck_activity_taste"),
+        CheckConstraint("clarity_score IS NULL OR (clarity_score >= 1 AND clarity_score <= 5)", name="ck_activity_clarity"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    event_type: Mapped[str] = mapped_column(String(20))
+    liked: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    suitable: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    taste_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    clarity_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class EmailCodeRow(Base):
@@ -141,7 +201,11 @@ class LoginSession(Base):
 
 class Recipe(Base):
     __tablename__ = "recipes"
-    __table_args__ = (Index("ix_recipes_user_created_id", "user_id", "created_at", "id"),)
+    __table_args__ = (
+        Index("ix_recipes_user_created_id", "user_id", "created_at", "id"),
+        CheckConstraint("estimated_difficulty BETWEEN 1 AND 5", name="ck_recipe_estimated_difficulty"),
+        CheckConstraint("personal_difficulty BETWEEN 1 AND 5", name="ck_recipe_personal_difficulty"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -154,6 +218,10 @@ class Recipe(Base):
     preparation_time_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     share_token: Mapped[str | None] = mapped_column(String(64), unique=True, index=True, nullable=True)
     requested_difficulty: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    requested_difficulty_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    requested_difficulty_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    estimated_difficulty: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    personal_difficulty: Mapped[int | None] = mapped_column(Integer, nullable=True)
     request_context: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     parent_recipe_id: Mapped[int | None] = mapped_column(
         ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True, index=True
@@ -192,6 +260,10 @@ class Recipe(Base):
     request_settings: Mapped[list["RecipeRequestSetting"]] = relationship(
         back_populates="recipe", cascade="all, delete-orphan",
         order_by="(RecipeRequestSetting.kind, RecipeRequestSetting.position)",
+    )
+
+    nutrition_settings: Mapped["RecipeNutritionSettings | None"] = relationship(
+        back_populates="recipe", cascade="all, delete-orphan", uselist=False,
     )
 
     @property
@@ -394,3 +466,50 @@ class UsageEvent(Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
 
     user: Mapped[User] = relationship(back_populates="usage_events")
+
+
+class RecipeNutritionSettings(Base):
+    """Уточнения расчёта принадлежат конкретному рецепту, а не внешней модели."""
+    __tablename__ = "recipe_nutrition_settings"
+    __table_args__ = (
+        CheckConstraint("servings >= 1 AND servings <= 20", name="ck_nutrition_servings"),
+        CheckConstraint("kcal_per_serving >= 0", name="ck_nutrition_kcal"),
+    )
+
+    recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True)
+    servings: Mapped[int] = mapped_column(Integer)
+    kcal_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
+    recipe: Mapped[Recipe] = relationship(back_populates="nutrition_settings")
+    items: Mapped[list["RecipeNutritionItem"]] = relationship(
+        back_populates="settings", cascade="all, delete-orphan", order_by="RecipeNutritionItem.position",
+    )
+
+
+class RecipeNutritionItem(Base):
+    """Снимок источника сохраняет расчёт после истечения кеша этикеток."""
+    __tablename__ = "recipe_nutrition_items"
+    __table_args__ = (
+        ForeignKeyConstraint(["recipe_id", "position"], ["recipe_ingredients.recipe_id", "recipe_ingredients.position"], ondelete="CASCADE"),
+        CheckConstraint("position >= 0", name="ck_nutrition_position"),
+        CheckConstraint("grams IS NULL OR (grams > 0 AND grams <= 10000)", name="ck_nutrition_grams"),
+    )
+
+    recipe_id: Mapped[int] = mapped_column(ForeignKey("recipe_nutrition_settings.recipe_id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    food_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    grams: Mapped[float | None] = mapped_column(Float, nullable=True)
+    product_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    kcal: Mapped[float | None] = mapped_column(Float, nullable=True)
+    protein: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    carbs: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    settings: Mapped[RecipeNutritionSettings] = relationship(back_populates="items")
+    # recipe_id задаёт связь с настройками; позиция связывает строку с ингредиентом.
+    # Зависимость нужна также для удаления снимка до удаления ингредиента в ORM.
+    ingredient: Mapped[RecipeIngredientRow] = relationship(
+        foreign_keys=[position],
+        primaryjoin="and_(RecipeNutritionItem.recipe_id == RecipeIngredientRow.recipe_id, RecipeNutritionItem.position == RecipeIngredientRow.position)",
+    )

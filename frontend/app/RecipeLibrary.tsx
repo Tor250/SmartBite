@@ -1,55 +1,105 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import BookSuggestions from "./BookSuggestions";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "./api";
-import { HistoryItem } from "./recipe-library";
+import { HistoryItem, effectiveDifficulty } from "./recipe-library";
+import { DIFFICULTY } from "./recipe-context";
+import { DEFAULT_LIBRARY_TIMEZONE, LibraryFilters, readLibraryFilters, libraryParams, libraryUrl, libraryTimezone, validateLibraryFilters } from "./library-filters";
 
 type RecipePage = { items: HistoryItem[]; total: number; pages: number; page: number; page_size: number };
+type LibrarySnapshot = {
+  owner: string; kind: "saved" | "history"; request: string; revision: number;
+  status: "loading" | "ready" | "error"; data: RecipePage | null; error: string;
+};
 
 export default function RecipeLibrary({ token, kind, onOpen, onNew }: {
-  token: string; kind: "saved" | "history"; onOpen: (item: HistoryItem) => void; onNew: () => void;
+  token: string; kind: "saved" | "history"; onOpen: (item: HistoryItem, returnTo?: string) => void; onNew: () => void;
 }) {
   const router = useRouter();
   const params = useSearchParams();
+  const currentParams = params.toString();
   const rawPage = Number(params.get("page") || 1);
   const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
   const q = params.get("q") || "";
+  const [browserTimezone, setBrowserTimezone] = useState("");
+  const selected = useMemo(() => readLibraryFilters(new URLSearchParams(currentParams), browserTimezone || DEFAULT_LIBRARY_TIMEZONE), [currentParams, browserTimezone]);
   const [query, setQuery] = useState(q);
-  const [data, setData] = useState<RecipePage | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [filters, setFilters] = useState<LibraryFilters>(selected);
+  const [filterError, setFilterError] = useState("");
+  const [snapshot, setSnapshot] = useState<LibrarySnapshot | null>(null);
   const [retry, setRetry] = useState(0);
   const path = kind === "saved" ? "/favorites" : "/history";
-  function url(nextPage: number, search: string) {
-    const values = new URLSearchParams();
-    if (nextPage > 1) values.set("page", String(nextPage));
-    if (search.trim()) values.set("q", search.trim());
-    return path + (values.size ? `?${values}` : "");
-  }
-  useEffect(() => setQuery(q), [q, kind]);
+  const requestParams = libraryParams(q, page, selected).toString();
+  // Список другого владельца или URL не показывается даже до следующего эффекта.
+  const current = snapshot && snapshot.owner === token && snapshot.kind === kind
+    && snapshot.request === requestParams && snapshot.revision === retry ? snapshot : null;
+  const loading = !current || current.status === "loading";
+  const error = current?.status === "error" ? current.error : "";
+  const data = current?.status === "ready" ? current.data : null;
+  const filtered = Boolean(q || libraryParams("", 1, selected).size);
+  const draftFilters = libraryParams("", 1, filters).toString();
+  const selectedFilters = libraryParams("", 1, selected).toString();
+  useEffect(() => { setBrowserTimezone(libraryTimezone()); }, []);
+  useEffect(() => { setQuery(q); setFilters(selected); setFilterError(""); }, [q, selected, kind]);
   useEffect(() => {
-    if (query.trim() === q) return;
-    const timer = setTimeout(() => router.replace(url(1, query), { scroll: false }), 300);
+    if (query.trim() === q || draftFilters !== selectedFilters) return;
+    const timer = setTimeout(() => router.replace(libraryUrl(path, query, 1, selected), { scroll: false }), 300);
     return () => clearTimeout(timer);
-  }, [query, q, kind]);
+  }, [query, q, draftFilters, selectedFilters, path, selected, router]);
   useEffect(() => {
+    if (!browserTimezone) return;
     const controller = new AbortController();
-    setLoading(true); setError("");
-    api<RecipePage>(`/api/recipes/page?${new URLSearchParams({ kind, page: String(page), page_size: "12", q })}`, { signal: controller.signal }, token)
-      .then(setData).catch((caught) => { if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : "Не удалось загрузить рецепты."); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    const identity = { owner: token, kind, request: requestParams, revision: retry };
+    setSnapshot({ ...identity, status: "loading", data: null, error: "" });
+    const values = new URLSearchParams(requestParams);
+    values.set("kind", kind); values.set("page_size", "12");
+    api<RecipePage>(`/api/recipes/page?${values}`, { signal: controller.signal }, token)
+      .then((result) => { if (!controller.signal.aborted) setSnapshot({ ...identity, status: "ready", data: result, error: "" }); })
+      .catch((caught) => { if (!controller.signal.aborted) setSnapshot({
+        ...identity, status: "error", data: null,
+        error: caught instanceof Error ? caught.message : "Не удалось загрузить рецепты.",
+      }); });
     return () => controller.abort();
-  }, [token, kind, page, q, retry]);
+  }, [token, kind, requestParams, retry, browserTimezone]);
+  function apply(event: FormEvent) {
+    event.preventDefault();
+    const applied = { ...filters, timezone: filters.timezone || browserTimezone || DEFAULT_LIBRARY_TIMEZONE };
+    const problem = validateLibraryFilters(applied);
+    setFilterError(problem);
+    if (!problem) router.replace(libraryUrl(path, query, 1, applied), { scroll: false });
+  }
+  function change(key: keyof LibraryFilters, value: string) {
+    setFilters((current) => ({ ...current, [key]: value })); setFilterError("");
+  }
+  function reset() {
+    setQuery(""); setFilters(readLibraryFilters(new URLSearchParams())); setFilterError("");
+    router.replace(path, { scroll: false });
+  }
   return <section className="library-panel" aria-labelledby="library-title">
-    <div className="library-heading"><div><p className="section-overline">ВАШИ РЕЦЕПТЫ</p><h1 id="library-title">{kind === "saved" ? "Избранное" : "История генераций"}</h1><p>{data ? `${data.total} рецептов` : "Личная коллекция"}</p></div><button className="button button-primary" type="button" onClick={onNew}>Новый рецепт ↗</button></div>
-    <div className="library-tools"><nav className="library-tabs" aria-label="Разделы рецептов"><Link href="/favorites" aria-current={kind === "saved" ? "page" : undefined}>Избранное</Link><Link href="/history" aria-current={kind === "history" ? "page" : undefined}>Вся история</Link></nav>
-      <label className="library-search"><span>Найти рецепт</span><input type="search" value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} placeholder="Название или ингредиент" /></label></div>
+    <div className="library-heading"><div><p className="section-overline">ВАШИ РЕЦЕПТЫ</p><h1 id="library-title">{kind === "saved" ? "Избранное" : "История генераций"}</h1><p>{loading ? "Загружаем…" : data ? `${data.total} рецептов` : "Личная коллекция"}</p></div><button className="button button-primary" type="button" onClick={onNew}>Новый рецепт ↗</button></div>
+    {kind === "saved" && !filtered && page === 1 && <BookSuggestions token={token} returnTo={libraryUrl(path, q, page, selected)} onOpen={onOpen} />}
+    <form className="library-filter-form" onSubmit={apply}>
+      <label className="field library-search"><span>Найти рецепт</span><input type="search" value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} placeholder="Название или ингредиент" /></label>
+      <div className="library-filter-grid">
+        <fieldset><legend>Режим подбора</legend><label className="field"><span>Как подбирали рецепт</span><select value={filters.mode || "any"} onChange={(e) => change("mode", e.target.value)}><option value="any">Любой режим</option><option value="from_products">Из того, что есть</option><option value="preferences">По настроению</option></select></label></fieldset>
+        <fieldset><legend>Дата создания</legend><div className="filter-range"><label className="field"><span>С даты</span><input aria-label="Дата создания с" type="date" value={filters.created_from} max={filters.created_to || undefined} onChange={(e) => change("created_from", e.target.value)} /></label><label className="field"><span>По дату</span><input aria-label="Дата создания по" type="date" value={filters.created_to} min={filters.created_from || undefined} onChange={(e) => change("created_to", e.target.value)} /></label></div><small>Обе даты включены. Можно указать только одну. Часовой пояс: {filters.timezone || browserTimezone || DEFAULT_LIBRARY_TIMEZONE}.</small></fieldset>
+        <fieldset><legend>Сложность</legend><label className="field"><span>Какие оценки показывать</span><select value={filters.difficulty_state || "any"} onChange={(e) => change("difficulty_state", e.target.value)}><option value="any">Все рецепты</option><option value="rated">С оценкой</option><option value="unknown">Без оценки</option></select></label><div className="filter-range">{(["min", "max"] as const).map((edge) => <label className="field" key={edge}><span>{edge === "min" ? "От" : "До"}</span><select aria-label={edge === "min" ? "Сложность от" : "Сложность до"} value={filters[`difficulty_${edge}`]} onChange={(e) => change(`difficulty_${edge}`, e.target.value)}><option value="">Любая</option>{DIFFICULTY.map((label, index) => <option key={label} value={index + 1}>{index + 1} — {label}</option>)}</select></label>)}</div><small>Личная оценка имеет приоритет.</small></fieldset>
+        <fieldset><legend>Калории на порцию</legend><label className="field"><span>Какие расчёты показывать</span><select value={filters.kcal_state || "any"} onChange={(e) => change("kcal_state", e.target.value)}><option value="any">Все рецепты</option><option value="complete">С полным расчётом</option><option value="unknown">Без полного расчёта</option></select></label><div className="filter-range">{(["min", "max"] as const).map((edge) => <label className="field" key={edge}><span>{edge === "min" ? "От, ккал" : "До, ккал"}</span><input aria-label={edge === "min" ? "Калории от" : "Калории до"} type="number" min="0" max="4000000" step="0.1" value={filters[`kcal_${edge}`]} onChange={(e) => change(`kcal_${edge}`, e.target.value)} placeholder="Любые" /></label>)}</div><small>По полному расчёту КБЖУ, сохранённому в рецепте, с учётом числа порций.</small></fieldset>
+        <fieldset><legend>Время приготовления</legend><div className="filter-range">{(["min", "max"] as const).map((edge) => <label className="field" key={edge}><span>{edge === "min" ? "От, мин" : "До, мин"}</span><input aria-label={edge === "min" ? "Время от" : "Время до"} type="number" min="1" max="1440" step="1" value={filters[`time_${edge}`]} onChange={(e) => change(`time_${edge}`, e.target.value)} placeholder="Любое" /></label>)}</div><small>Приблизительное время из рецепта.</small></fieldset>
+      </div>
+      {filterError && <p className="error-box" role="alert">{filterError}</p>}
+      <div className="filter-actions"><button className="button button-secondary" type="submit">Применить фильтры</button><button className="text-button" type="button" onClick={reset}>Сбросить</button></div>
+    </form>
     {error && <div className="error-box" role="alert">{error}<button className="text-button" type="button" onClick={() => setRetry(retry + 1)}>Повторить загрузку</button></div>}
     {loading ? <p role="status">Загружаем рецепты…</p> : !error && data?.items.length ? <>
-      <div className="library-grid">{data.items.map((item) => <button className="library-card" type="button" key={item.id} onClick={() => onOpen(item)}><span className="library-card-top">{item.mode === "from_products" ? "Из того, что есть" : "По настроению"}<span aria-hidden="true">↗</span></span><h2>{item.title}</h2><p>{item.ingredients.map((ingredient) => ingredient.name).join(" · ")}</p><span className="library-card-bottom">{item.preparation_time_minutes ? `Около ${item.preparation_time_minutes} мин` : "Пошаговый рецепт"}{item.is_saved && <span>В избранном ✓</span>}</span></button>)}</div>
-      <nav className="pagination" aria-label="Страницы рецептов"><button className="button button-outline" disabled={page <= 1} onClick={() => router.push(url(page - 1, q))}>← Назад</button><span>Страница {page} из {data.pages}</span><button className="button button-outline" disabled={page >= data.pages} onClick={() => router.push(url(page + 1, q))}>Далее →</button></nav>
-    </> : !error && <div className="library-empty"><h2>{q ? "Ничего не нашлось" : kind === "saved" ? "Здесь будут любимые рецепты" : "Начнём с первого рецепта"}</h2><p>{q ? "Попробуйте другое название или ингредиент." : kind === "saved" ? 'Откройте рецепт и нажмите "Сохранить в книгу".' : "Если история включена в профиле, новые рецепты появятся здесь автоматически."}</p><button className="button button-outline" type="button" onClick={onNew}>Подобрать рецепт</button>{page > 1 && <Link href={path}>Первая страница</Link>}</div>}
+      <div className="library-grid">{data.items.map((item) => {
+        const difficulty = effectiveDifficulty(item);
+        return <button className="library-card" type="button" key={item.id} onClick={() => onOpen(item, libraryUrl(path, q, page, selected))}><span className="library-card-top">{item.mode === "from_products" ? "Из того, что есть" : "По настроению"}<span aria-hidden="true">↗</span></span><h2>{item.title}</h2><p>{item.ingredients.map((ingredient) => ingredient.name).join(" · ")}</p><small>{difficulty == null ? "Сложность без оценки" : DIFFICULTY[difficulty - 1]}{item.personal_difficulty != null && " · ваша оценка"} · {item.kcal_per_serving == null ? "КБЖУ не сохранены полностью" : `≈ ${item.kcal_per_serving} ккал/порц. (${item.nutrition_servings} порц.)`}</small><span className="library-card-bottom">{item.preparation_time_minutes ? `Около ${item.preparation_time_minutes} мин` : "Время не указано"}{item.is_saved && <span>В избранном ✓</span>}</span></button>;
+      })}</div>
+      <nav className="pagination" aria-label="Страницы рецептов"><button className="button button-outline" disabled={page <= 1} onClick={() => router.push(libraryUrl(path, q, page - 1, selected))}>← Назад</button><span>Страница {page} из {data.pages}</span><button className="button button-outline" disabled={page >= data.pages} onClick={() => router.push(libraryUrl(path, q, page + 1, selected))}>Далее →</button></nav>
+    </> : !error && <div className="library-empty"><h2>{filtered ? "Ничего не нашлось" : kind === "saved" ? "Здесь будут любимые рецепты" : "Начнём с первого рецепта"}</h2><p>{filtered ? "Измените поиск или диапазоны фильтров." : kind === "saved" ? 'Откройте рецепт и нажмите "Сохранить в книгу".' : "Если история включена в профиле, новые рецепты появятся здесь автоматически."}</p>{filtered && <button className="text-button" type="button" onClick={reset}>Сбросить поиск и фильтры</button>}<button className="button button-outline" type="button" onClick={onNew}>Подобрать рецепт</button>{page > 1 && <Link href={libraryUrl(path, q, 1, selected)}>Первая страница</Link>}</div>}
   </section>;
 }

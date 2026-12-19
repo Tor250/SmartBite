@@ -205,6 +205,7 @@ def test_use_case_passes_difficulty_equipment_and_kitchen_context_to_generator()
     )
 
     assert "скорее легко" in provider.description
+    assert "(2 из 5, где 1 — легко, 5 — сложно)" in provider.description
     assert "Микроволновка" in provider.description
     assert "использовать все сразу не нужно" in provider.description
     assert "Готовлю в общежитии" in provider.description

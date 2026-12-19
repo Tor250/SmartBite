@@ -6,6 +6,8 @@ RECIPE_RESPONSE_SCHEMA = {
         "status": {"type": "string", "enum": ["recipe", "rejected"]},
         "title": {"type": "string"},
         "preparation_time_minutes": {"type": ["integer", "null"]},
+        "estimated_difficulty": {"type": ["integer", "null"], "minimum": 1, "maximum": 5},
+        "source_products": {"type": "array", "items": {"type": "string"}, "maxItems": 40},
         "ingredients": {
             "type": "array",
             "items": {
@@ -30,5 +32,5 @@ RECIPE_RESPONSE_SCHEMA = {
         },
         "missing_products": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["status", "title", "preparation_time_minutes", "ingredients", "steps", "missing_products"],
+    "required": ["status", "title", "preparation_time_minutes", "estimated_difficulty", "source_products", "ingredients", "steps", "missing_products"],
 }

@@ -37,3 +37,17 @@ test("Свободный комментарий передаётся целик�
   const comment = "  Хочу суп вместо запеканки.\nНа двоих, соус отдельно.  ";
   assert.equal(exportsForTest.refinementInstruction("replace", comment), comment.trim());
 });
+
+
+test("Общее поле пожеланий сохраняет ввод из всех трёх полей старого рецепта", () => {
+  assert.equal(exportsForTest.combineRecipeWishes("  Ужин  ", "острое, азиатское", "на двоих"), "Ужин\nострое, азиатское\nна двоих");
+  assert.equal(exportsForTest.combineRecipeWishes("без жарки", "без жарки", " "), "без жарки");
+  assert.equal(exportsForTest.combineRecipeWishes("", "", ""), "");
+});
+
+test("Явный диапазон восстанавливается без разбора пользовательского комментария", () => {
+  const comment = "Сложность приготовления: от легко до сложно. Это мой комментарий.";
+  assert.deepEqual(read(comment, null, { minimum: 2, maximum: 3 }), { text: comment, min: 2, max: 3 });
+  assert.deepEqual(read("на двоих", 4, { minimum: 1, maximum: 5 }), { text: "на двоих", min: 1, max: 5 });
+  assert.deepEqual(read(null, null, { minimum: 4, maximum: 2 }), { text: "", min: 1, max: 5 });
+});

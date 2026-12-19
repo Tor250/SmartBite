@@ -11,7 +11,7 @@ def test_quantity_requires_mass_not_guessed_volume_or_piece(value, expected):
 
 
 def test_catalog_source_and_raw_cooked_distinction():
-    assert len(CATALOG) == 29
+    assert len(CATALOG) == 46
     assert find_product("РИС")["id"] != find_product("рис варёный")["id"]
     assert all(product["source_url"].startswith("https://fdc.nal.usda.gov/") for product in CATALOG)
     assert all(set(product["per_100g"]) == {"kcal", "protein", "fat", "carbs"} for product in CATALOG)

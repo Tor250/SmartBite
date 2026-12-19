@@ -66,3 +66,38 @@ test("Старые рецепты без разовых условий чита�
   assert.deepEqual(Array.from(request.exclusions), []);
   assert.equal(request.description, null);
 });
+
+test("Сложность результата не берётся из пожелания пользователя", () => {
+  assert.equal(library.effectiveDifficulty({ ...items[0], difficulty: 5 }), null);
+  assert.equal(library.effectiveDifficulty({ ...items[0], difficulty: 5, estimated_difficulty: 4 }), 4);
+  assert.equal(library.effectiveDifficulty({ ...items[0], difficulty: 5, estimated_difficulty: 4, personal_difficulty: 2 }), 2);
+  assert.equal(library.effectiveDifficulty({ ...items[0], estimated_difficulty: 4, personal_difficulty: null }), 4);
+  assert.equal(library.effectiveDifficulty({ ...items[0], estimated_difficulty: 9 }), null);
+  const request = library.requestFromRecipe({ ...items[0], mode: "from_products", difficulty: 5, estimated_difficulty: 4, personal_difficulty: 2 });
+  assert.equal(request.difficulty, 5);
+});
+
+test("Повторная загрузка того же рецепта сохраняет квитанцию, новая версия её не наследует", () => {
+  const previous = { ...items[0], presentation_receipt: "old-receipt" };
+  assert.equal(library.retainPresentation({ ...items[0], presentation_receipt: null }, previous).presentation_receipt, "old-receipt");
+  assert.equal(library.retainPresentation({ ...items[0], presentation_receipt: "fresh-receipt" }, previous).presentation_receipt, "fresh-receipt");
+  assert.equal(library.retainPresentation(items[1], previous).presentation_receipt, undefined);
+  assert.equal(library.retainPresentation({ ...items[0], id: null }, { ...previous, id: null }).presentation_receipt, undefined);
+  assert.equal(library.retainPresentation(items[0], null).presentation_receipt, undefined);
+});
+
+test("Исходные условия включают обе численные границы пожелания", () => {
+  const source = library.requestFromRecipe({ ...items[0], mode: "from_products", difficulty_min: 1, difficulty_max: 3 });
+  assert.equal(source.difficulty_min, 1);
+  assert.equal(source.difficulty_max, 3);
+  assert.equal(source.difficulty, null);
+});
+
+test("Ответ разбора сохраняет распознанные продукты для последующей доработки без второго исходного текста", () => {
+  const request = { mode: "from_products", products: [], products_text: "куриная грудка рис", exclusions: ["молоко"], description: null, preferences: [], difficulty: null, equipment: [], request_context: null };
+  const result = library.requestAfterGeneration(request, { input_products: ["куриная грудка", "рис"] });
+  assert.deepEqual(Array.from(result.products), ["куриная грудка", "рис"]);
+  assert.equal("products_text" in result, false);
+  assert.deepEqual(Array.from(result.exclusions), ["молоко"]);
+  assert.equal(request.products_text, "куриная грудка рис");
+});

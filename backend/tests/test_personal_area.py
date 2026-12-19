@@ -69,7 +69,8 @@ def test_profile_partial_settings_and_health_privacy(api_client):
     api_client.put("/api/profile", headers=headers, json={"save_history": False})
     after = api_client.get("/api/profile", headers=headers).json()
     assert after["allergies"] == ["молоко"] and after["preferences"] == ["острое"]
-    assert after["collect_statistics"] is False and after["save_history"] is False and after["share_health_context"] is False
+    assert "collect_statistics" not in after
+    assert after["save_history"] is False and after["share_health_context"] is False
     assert api_client.put("/api/profile", headers=headers, json={"medications": ["x" * 101]}).status_code == 422
 
 
@@ -128,17 +129,24 @@ def test_personalization_consent_and_optional_review(api_client, monkeypatch):
         assert api_client.put(f"/api/recipes/{recipe_id}/rating", headers=headers, json={"taste_score": value}).status_code == 422
 
 
-def test_statistics_opt_out_excludes_existing_records(api_client, db_session, monkeypatch):
+def test_legacy_statistics_setting_keeps_general_aggregates_and_admin_boundary(api_client, db_session, monkeypatch):
     headers = auth(register(api_client, "stats@example.test")["access_token"])
     monkeypatch.setenv("SMARTBITE_ADMIN_EMAILS", "stats@example.test")
     response = api_client.post("/api/recipes/generate", headers=headers, json={"mode": "from_products", "products": ["рис"]})
     api_client.put(f'/api/recipes/{response.json()["id"]}/rating', headers=headers, json={"liked": True})
-    api_client.put("/api/profile", headers=headers, json={"collect_statistics": False})
+    changed = api_client.put("/api/profile", headers=headers, json={"collect_statistics": False})
+    assert changed.status_code == 200 and "collect_statistics" not in changed.json()
     summary = api_client.get("/api/admin/analytics", headers=headers).json()
-    assert summary["users_total"] == summary["recipes_total"] == summary["ratings_total"] == 0 and summary["popular_recipes"] == []
+    assert summary["users_total"] == summary["recipes_total"] == summary["ratings_total"] == 1
+    assert summary["popular_recipes"] == []
     before = db_session.scalar(select(func.count(UsageEvent.id)))
     api_client.post("/api/recipes/generate", headers=headers, json={"mode": "from_products", "products": ["рис"]})
     assert db_session.scalar(select(func.count(UsageEvent.id))) == before
+    guest = api_client.post("/api/v1/recipes/generate", json={"mode": "from_products", "products": ["рис"]})
+    assert guest.status_code == 200
+    assert api_client.get("/api/admin/analytics", headers=headers).json()["recipes_total"] == 3
+    current = api_client.get("/api/admin/operations?period=today&timezone=UTC", headers=headers)
+    assert current.status_code == 200 and current.json()["totals"]["requests"] == 3
 
 
 @pytest.mark.parametrize("provider", ["gemini", "qwen"])

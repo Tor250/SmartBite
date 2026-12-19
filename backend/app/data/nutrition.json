@@ -8,7 +8,14 @@
       "aliases": [
         "рис",
         "белый рис",
-        "риса"
+        "риса",
+        "рис сухой",
+        "сухой рис",
+        "сухой белый рис",
+        "белого риса",
+        "белым рисом",
+        "сухого риса",
+        "сухого белого риса"
       ],
       "per_100g": {
         "fat": 0.66,
@@ -26,7 +33,14 @@
       "name": "Рис белый варёный",
       "aliases": [
         "рис варёный",
-        "вареный рис"
+        "вареный рис",
+        "варёный рис",
+        "отварной рис",
+        "рис отварной",
+        "белый рис варёный",
+        "варёного риса",
+        "отварного риса",
+        "белого варёного риса"
       ],
       "per_100g": {
         "protein": 2.69,
@@ -44,7 +58,13 @@
       "name": "Гречневая крупа сухая",
       "aliases": [
         "гречка",
-        "гречневая крупа"
+        "гречневая крупа",
+        "гречка сухая",
+        "сухая гречка",
+        "гречки",
+        "гречневой крупы",
+        "сухой гречки",
+        "сухой гречневой крупы"
       ],
       "per_100g": {
         "protein": 11.73,
@@ -61,7 +81,12 @@
       "id": "usda:170686",
       "name": "Гречка варёная",
       "aliases": [
-        "гречка варёная"
+        "гречка варёная",
+        "варёная гречка",
+        "гречка отварная",
+        "отварная гречка",
+        "варёной гречки",
+        "отварной гречки"
       ],
       "per_100g": {
         "fat": 0.62,
@@ -80,7 +105,8 @@
       "aliases": [
         "хлеб",
         "пшеничный хлеб",
-        "хлеб пшеничный"
+        "хлеб пшеничный",
+        "пшеничного хлеба"
       ],
       "per_100g": {
         "protein": 10.67,
@@ -98,7 +124,9 @@
       "name": "Хлеб ржаной",
       "aliases": [
         "ржаной хлеб",
-        "хлеб ржаной"
+        "хлеб ржаной",
+        "ржаного хлеба",
+        "хлеба ржаного"
       ],
       "per_100g": {
         "kcal": 259.0,
@@ -117,7 +145,11 @@
       "aliases": [
         "картофель",
         "картошка",
-        "картофеля"
+        "картофеля",
+        "картошки",
+        "картошку",
+        "картофелем",
+        "картошкой"
       ],
       "per_100g": {
         "fat": 0.09,
@@ -137,7 +169,13 @@
         "томат",
         "помидор",
         "помидоры",
-        "томаты"
+        "томаты",
+        "помидора",
+        "помидоров",
+        "томата",
+        "томатов",
+        "помидорами",
+        "томатами"
       ],
       "per_100g": {
         "carbs": 3.89,
@@ -155,7 +193,12 @@
       "name": "Лук репчатый сырой",
       "aliases": [
         "лук",
-        "репчатый лук"
+        "репчатый лук",
+        "лука",
+        "лука репчатого",
+        "репчатого лука",
+        "луком",
+        "репчатым луком"
       ],
       "per_100g": {
         "fat": 0.1,
@@ -173,7 +216,12 @@
       "name": "Морковь сырая",
       "aliases": [
         "морковь",
-        "моркови"
+        "моркови",
+        "морковка",
+        "морковки",
+        "морковку",
+        "морковкой",
+        "морковью"
       ],
       "per_100g": {
         "protein": 0.93,
@@ -191,7 +239,11 @@
       "name": "Огурец с кожурой",
       "aliases": [
         "огурец",
-        "огурцы"
+        "огурцы",
+        "огурца",
+        "огурцов",
+        "огурцом",
+        "огурцами"
       ],
       "per_100g": {
         "carbs": 3.63,
@@ -209,7 +261,14 @@
       "name": "Куриная грудка без кожи, сырая",
       "aliases": [
         "куриная грудка",
-        "куриное филе"
+        "куриное филе",
+        "филе куриной грудки",
+        "грудка куриная",
+        "куриной грудки",
+        "куриную грудку",
+        "куриной грудкой",
+        "куриного филе",
+        "куриным филе"
       ],
       "per_100g": {
         "fat": 2.62,
@@ -227,7 +286,9 @@
       "name": "Лосось сырой (выращенный)",
       "aliases": [
         "лосось",
-        "сёмга"
+        "сёмга",
+        "лосося",
+        "сёмги"
       ],
       "per_100g": {
         "kcal": 208.0,
@@ -244,7 +305,11 @@
       "id": "usda:174030",
       "name": "Говяжий фарш 10% жира, сырой",
       "aliases": [
-        "говяжий фарш"
+        "говяжий фарш",
+        "говяжий фарш 10%",
+        "говяжий фарш 10% жира",
+        "говяжьего фарша 10%",
+        "говяжьего фарша 10% жира"
       ],
       "per_100g": {
         "fat": 10.0,
@@ -263,7 +328,14 @@
       "aliases": [
         "яйцо",
         "яйца",
-        "куриное яйцо"
+        "куриное яйцо",
+        "яиц",
+        "яйцо сырое",
+        "сырое яйцо",
+        "куриного яйца",
+        "куриных яиц",
+        "сырого яйца",
+        "сырых яиц"
       ],
       "per_100g": {
         "kcal": 143.0,
@@ -280,7 +352,8 @@
       "id": "usda:171265",
       "name": "Молоко 3,25%",
       "aliases": [
-        "молоко"
+        "молоко",
+        "молока"
       ],
       "per_100g": {
         "fat": 3.25,
@@ -298,7 +371,9 @@
       "name": "Йогурт натуральный цельномолочный",
       "aliases": [
         "йогурт",
-        "натуральный йогурт"
+        "натуральный йогурт",
+        "йогурта",
+        "натурального йогурта"
       ],
       "per_100g": {
         "kcal": 61.0,
@@ -315,7 +390,11 @@
       "id": "usda:173410",
       "name": "Масло сливочное солёное",
       "aliases": [
-        "сливочное масло"
+        "сливочное масло",
+        "солёное сливочное масло",
+        "масло сливочное солёное",
+        "солёного сливочного масла",
+        "сливочного масла солёного"
       ],
       "per_100g": {
         "kcal": 717.0,
@@ -333,7 +412,10 @@
       "name": "Масло подсолнечное",
       "aliases": [
         "подсолнечное масло",
-        "растительное масло"
+        "растительное масло",
+        "масло подсолнечное",
+        "подсолнечного масла",
+        "масла подсолнечного"
       ],
       "per_100g": {
         "protein": 0.0,
@@ -350,7 +432,10 @@
       "id": "usda:171413",
       "name": "Масло оливковое",
       "aliases": [
-        "оливковое масло"
+        "оливковое масло",
+        "масло оливковое",
+        "оливкового масла",
+        "масла оливкового"
       ],
       "per_100g": {
         "fat": 100.0,
@@ -367,7 +452,8 @@
       "id": "usda:169655",
       "name": "Сахар-песок",
       "aliases": [
-        "сахар"
+        "сахар",
+        "сахара"
       ],
       "per_100g": {
         "protein": 0.0,
@@ -385,7 +471,9 @@
       "name": "Мука пшеничная общего назначения",
       "aliases": [
         "мука",
-        "пшеничная мука"
+        "пшеничная мука",
+        "муки",
+        "пшеничной муки"
       ],
       "per_100g": {
         "protein": 10.33,
@@ -403,7 +491,8 @@
       "name": "Овёс сухой",
       "aliases": [
         "овёс",
-        "овсяная крупа"
+        "овсяная крупа",
+        "овсяной крупы"
       ],
       "per_100g": {
         "protein": 16.89,
@@ -420,7 +509,9 @@
       "id": "usda:172420",
       "name": "Чечевица сухая",
       "aliases": [
-        "чечевица"
+        "чечевица",
+        "чечевицы",
+        "сухой чечевицы"
       ],
       "per_100g": {
         "fat": 1.06,
@@ -438,7 +529,9 @@
       "name": "Макароны сухие",
       "aliases": [
         "макароны",
-        "паста"
+        "паста",
+        "макарон",
+        "сухих макарон"
       ],
       "per_100g": {
         "carbs": 74.67,
@@ -456,7 +549,9 @@
       "name": "Банан без кожуры",
       "aliases": [
         "банан",
-        "бананы"
+        "бананы",
+        "банана",
+        "бананов"
       ],
       "per_100g": {
         "carbs": 22.84,
@@ -474,7 +569,9 @@
       "name": "Яблоко с кожурой",
       "aliases": [
         "яблоко",
-        "яблоки"
+        "яблоки",
+        "яблока",
+        "яблок"
       ],
       "per_100g": {
         "carbs": 13.81,
@@ -491,7 +588,8 @@
       "id": "usda:173468",
       "name": "Соль поваренная",
       "aliases": [
-        "соль"
+        "соль",
+        "соли"
       ],
       "per_100g": {
         "protein": 0.0,
@@ -508,7 +606,8 @@
       "id": "usda:173647",
       "name": "Вода питьевая",
       "aliases": [
-        "вода"
+        "вода",
+        "воды"
       ],
       "per_100g": {
         "fat": 0.0,
@@ -519,6 +618,348 @@
       "source": "USDA FoodData Central · SR Legacy 2018",
       "source_url": "https://fdc.nal.usda.gov/food-details/173647/nutrients",
       "source_description": "Beverages, water, tap, drinking",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:171477",
+      "name": "Куриная грудка без кожи, запечённая",
+      "aliases": [
+        "куриная грудка запечённая",
+        "запечённая куриная грудка",
+        "запечённой куриной грудки",
+        "куриной грудки запечённой"
+      ],
+      "per_100g": {
+        "fat": 3.57,
+        "carbs": 0.0,
+        "kcal": 165.0,
+        "protein": 31.02
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/171477/nutrients",
+      "source_description": "Chicken, broilers or fryers, breast, meat only, cooked, roasted",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:173627",
+      "name": "Куриное бедро без кожи, сырое",
+      "aliases": [
+        "куриное бедро без кожи",
+        "филе куриного бедра",
+        "куриного бедра без кожи"
+      ],
+      "per_100g": {
+        "kcal": 121.0,
+        "fat": 4.12,
+        "protein": 19.66,
+        "carbs": 0.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/173627/nutrients",
+      "source_description": "Chicken, broilers or fryers, dark meat, thigh, meat only, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:172385",
+      "name": "Куриное бедро с кожей, сырое",
+      "aliases": [
+        "куриное бедро с кожей",
+        "куриного бедра с кожей"
+      ],
+      "per_100g": {
+        "kcal": 221.0,
+        "protein": 16.52,
+        "fat": 16.61,
+        "carbs": 0.25
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/172385/nutrients",
+      "source_description": "Chicken, broilers or fryers, thigh, meat and skin, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:174515",
+      "name": "Грудка индейки без кожи, сырая",
+      "aliases": [
+        "грудка индейки",
+        "филе грудки индейки",
+        "грудки индейки"
+      ],
+      "per_100g": {
+        "fat": 2.33,
+        "carbs": 0.0,
+        "kcal": 114.0,
+        "protein": 23.34
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/174515/nutrients",
+      "source_description": "Turkey, retail parts, breast, meat only, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:168249",
+      "name": "Свиная вырезка постная, сырая",
+      "aliases": [
+        "свиная вырезка",
+        "вырезка свиная",
+        "свиной вырезки"
+      ],
+      "per_100g": {
+        "fat": 2.17,
+        "protein": 20.95,
+        "kcal": 109.0,
+        "carbs": 0.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/168249/nutrients",
+      "source_description": "Pork, fresh, loin, tenderloin, separable lean only, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:171767",
+      "name": "Говяжья вырезка без видимого жира, сырая",
+      "aliases": [
+        "говяжья вырезка",
+        "вырезка говяжья",
+        "говяжьей вырезки"
+      ],
+      "per_100g": {
+        "protein": 21.94,
+        "fat": 5.74,
+        "carbs": 0.0,
+        "kcal": 139.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/171767/nutrients",
+      "source_description": "Beef, loin, tenderloin steak, boneless, separable lean only, trimmed to 0\" fat, all grades, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:171790",
+      "name": "Говяжий фарш 5% жира, сырой",
+      "aliases": [
+        "говяжий фарш 5%",
+        "говяжий фарш 5% жира",
+        "говяжьего фарша 5%",
+        "говяжьего фарша 5% жира"
+      ],
+      "per_100g": {
+        "protein": 21.41,
+        "fat": 5.0,
+        "carbs": 0.0,
+        "kcal": 137.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/171790/nutrients",
+      "source_description": "Beef, ground, 95% lean meat / 5% fat, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:174036",
+      "name": "Говяжий фарш 20% жира, сырой",
+      "aliases": [
+        "говяжий фарш 20%",
+        "говяжий фарш 20% жира",
+        "говяжьего фарша 20%",
+        "говяжьего фарша 20% жира"
+      ],
+      "per_100g": {
+        "protein": 17.17,
+        "fat": 20.0,
+        "carbs": 0.0,
+        "kcal": 254.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/174036/nutrients",
+      "source_description": "Beef, ground, 80% lean meat / 20% fat, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:171955",
+      "name": "Треска атлантическая, сырая",
+      "aliases": [
+        "треска",
+        "треска сырая",
+        "филе трески",
+        "трески",
+        "сырой трески"
+      ],
+      "per_100g": {
+        "kcal": 82.0,
+        "protein": 17.81,
+        "fat": 0.67,
+        "carbs": 0.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/171955/nutrients",
+      "source_description": "Fish, cod, Atlantic, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:173725",
+      "name": "Минтай, сырой",
+      "aliases": [
+        "минтай",
+        "сырой минтай",
+        "филе минтая",
+        "минтая",
+        "сырого минтая"
+      ],
+      "per_100g": {
+        "kcal": 76.0,
+        "fat": 0.82,
+        "protein": 17.17,
+        "carbs": 0.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/173725/nutrients",
+      "source_description": "Fish, pollock, Alaska, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:175176",
+      "name": "Тилапия, сырая",
+      "aliases": [
+        "тилапия",
+        "филе тилапии",
+        "тилапии",
+        "сырой тилапии"
+      ],
+      "per_100g": {
+        "fat": 1.7,
+        "protein": 20.08,
+        "carbs": 0.0,
+        "kcal": 96.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/175176/nutrients",
+      "source_description": "Fish, tilapia, raw",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:173424",
+      "name": "Яйцо куриное, сваренное вкрутую",
+      "aliases": [
+        "варёное яйцо",
+        "яйцо варёное",
+        "яйцо вкрутую",
+        "варёные яйца",
+        "варёного яйца",
+        "варёных яиц",
+        "яиц вкрутую"
+      ],
+      "per_100g": {
+        "kcal": 155.0,
+        "protein": 12.58,
+        "fat": 10.61,
+        "carbs": 1.12
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/173424/nutrients",
+      "source_description": "Egg, whole, cooked, hard-boiled",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:173430",
+      "name": "Масло сливочное несолёное",
+      "aliases": [
+        "несолёное сливочное масло",
+        "сливочное масло несолёное",
+        "несолёного сливочного масла",
+        "сливочного масла несолёного"
+      ],
+      "per_100g": {
+        "kcal": 717.0,
+        "fat": 81.11,
+        "carbs": 0.06,
+        "protein": 0.85
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/173430/nutrients",
+      "source_description": "Butter, without salt",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:172205",
+      "name": "Молоко 2%",
+      "aliases": [
+        "молоко 2%",
+        "молоко 2 %",
+        "молока 2%",
+        "молока 2 %"
+      ],
+      "per_100g": {
+        "carbs": 4.8,
+        "kcal": 50.0,
+        "fat": 1.98,
+        "protein": 3.3
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/172205/nutrients",
+      "source_description": "Milk, reduced fat, fluid, 2% milkfat, without added vitamin A and vitamin D",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:170845",
+      "name": "Моцарелла из цельного молока",
+      "aliases": [
+        "моцарелла",
+        "сыр моцарелла",
+        "моцареллы",
+        "сыра моцарелла"
+      ],
+      "per_100g": {
+        "protein": 22.17,
+        "fat": 22.14,
+        "carbs": 2.4,
+        "kcal": 299.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/170845/nutrients",
+      "source_description": "Cheese, mozzarella, whole milk",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:173904",
+      "name": "Овсяные хлопья сухие, без добавок",
+      "aliases": [
+        "овсяные хлопья",
+        "хлопья овсяные",
+        "геркулес",
+        "сухие овсяные хлопья",
+        "овсяных хлопьев",
+        "сухих овсяных хлопьев"
+      ],
+      "per_100g": {
+        "fat": 6.52,
+        "carbs": 67.7,
+        "kcal": 379.0,
+        "protein": 13.15
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/173904/nutrients",
+      "source_description": "Cereals, oats, regular and quick, not fortified, dry",
+      "kind": "generic"
+    },
+    {
+      "id": "usda:173905",
+      "name": "Овсяная каша на воде без соли",
+      "aliases": [
+        "овсяная каша на воде",
+        "овсянка на воде",
+        "каша овсяная на воде",
+        "овсяной каши на воде",
+        "овсянки на воде"
+      ],
+      "per_100g": {
+        "protein": 2.54,
+        "fat": 1.52,
+        "carbs": 12.0,
+        "kcal": 71.0
+      },
+      "source": "USDA FoodData Central · SR Legacy 2018",
+      "source_url": "https://fdc.nal.usda.gov/food-details/173905/nutrients",
+      "source_description": "Cereals, oats, regular and quick, unenriched, cooked with water (includes boiling and microwaving), without salt",
       "kind": "generic"
     }
   ]

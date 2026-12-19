@@ -1,0 +1,4 @@
+# Дополнительный адрес этого публичного развёртывания.
+https://www.mysmartbite.ru {
+    redir {$PUBLIC_ORIGIN}{uri} permanent
+}

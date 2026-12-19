@@ -1,0 +1,3 @@
+# Прежнее приложение с каталогом новых ID для совместимости сохранённых расчётов.
+FROM smartbite-backend:20261218-settings-metrics
+COPY --chown=app:app backend/app/data/nutrition.json /app/app/data/nutrition.json

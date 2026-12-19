@@ -9,13 +9,13 @@ export type ProfileData = {
   provider: ProviderName;
   email: string; preferences: string[]; exclusions: string[]; allergies: string[];
   conditions: string[]; medications: string[]; use_preferences: boolean;
-  learn_from_feedback: boolean; collect_statistics: boolean; save_history: boolean;
+  learn_from_feedback: boolean; save_history: boolean;
   ai_review_enabled: boolean; share_health_context: boolean;
 };
 
 export const EMPTY_PROFILE: ProfileData = {
   provider: "default", email: "", preferences: [], exclusions: [], allergies: [], conditions: [], medications: [],
-  use_preferences: true, learn_from_feedback: true, collect_statistics: true, save_history: true,
+  use_preferences: true, learn_from_feedback: true, save_history: true,
   ai_review_enabled: false, share_health_context: false,
 };
 const lists = [
@@ -29,10 +29,17 @@ const flags = [
   ["use_preferences", "Учитывать мои вкусы", "Использовать сохранённые интересы в новых запросах."],
   ["learn_from_feedback", "Использовать мои оценки для рекомендаций", "Передавать краткую сводку понравившихся и неподходящих рецептов."],
   ["save_history", "Сохранять историю генераций", "Если отключить, новые результаты остаются в текущей вкладке. В избранное можно сохранить вручную; старые записи не удаляются."],
-  ["collect_statistics", "Участвовать в статистике сервиса", "Включать мои действия и оценки в общие показатели без адреса почты и текста запросов."],
   ["ai_review_enabled", "Дополнительная ИИ-проверка", "Отдельный запрос проверяет рецепт перед показом. Это дольше и расходует дополнительный запрос модели. Ошибка проверки блокирует результат."],
   ["share_health_context", "Передавать сведения о здоровье для ИИ-проверки", "Заболевания и препараты отправляются внешней модели только с этой настройкой и только при дополнительной проверке. Проверка не подтверждает медицинскую безопасность."],
 ] as const;
+
+/** Устаревший флаг не отправляется даже из ранее загруженного объекта профиля. */
+export function profileUpdatePayload(draft: ProfileData, texts: Record<string, string>): ProfileData {
+  const value = { ...draft };
+  Reflect.deleteProperty(value, "collect_statistics");
+  for (const [name] of lists) value[name] = (texts[name] || "").split(/[\n,;]/).map((item) => item.trim()).filter(Boolean);
+  return value;
+}
 
 export default function ProfilePage({ profile, providers, healthContextAvailable, onSave, onDelete, onLogout, loading }: {
   providers: ProviderOption[]; healthContextAvailable: boolean;
@@ -49,8 +56,7 @@ export default function ProfilePage({ profile, providers, healthContextAvailable
   }, [profile]);
   async function submit(event: FormEvent) {
     event.preventDefault(); setError(""); setSaved(false);
-    const value = { ...draft };
-    for (const [name] of lists) value[name] = (texts[name] || "").split(/[\n,;]/).map((item) => item.trim()).filter(Boolean);
+    const value = profileUpdatePayload(draft, texts);
     try { await onSave(value); setSaved(true); }
     catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось сохранить профиль."); }
   }
@@ -59,7 +65,7 @@ export default function ProfilePage({ profile, providers, healthContextAvailable
     <form onSubmit={submit}>
       <div className="profile-columns"><section className="profile-card"><h2>Питание и интересы</h2><p>Заполните то, что хотите учитывать. Короткие фразы разделяйте запятыми или новой строкой.</p>
         {lists.map(([name, title, hint]) => <div className="field" key={name}><label htmlFor={`profile-${name}`}>{title}</label><textarea id={`profile-${name}`} aria-describedby={`profile-${name}-hint`} rows={3} value={texts[name] ?? ""} maxLength={3000} onChange={(event) => { setTexts({ ...texts, [name]: event.target.value }); setSaved(false); }} /><small id={`profile-${name}-hint`}>{hint}</small></div>)}
-      </section><section className="profile-card"><h2>Персонализация и данные</h2><p>Аллергии и явные исключения проверяются всегда. Остальным управляете вы.</p>
+      </section><section className="profile-card"><h2>Персонализация и данные</h2><p>Аллергии и явные исключения проверяются всегда. Учёт вкусов, оценок и хранение истории настраиваются отдельно.</p><p>Общие отчёты содержат технические счётчики и числа действий, без адресов почты, текстов запросов и отзывов. Доступ к отчётам закрыт.</p>
         <div className="field"><label htmlFor="profile-provider">Предпочтительный генератор</label><select id="profile-provider" value={draft.provider} onChange={(event) => { setDraft({ ...draft, provider: event.target.value as ProviderName }); setSaved(false); }}>{providers.map((value) => <option key={value.id} value={value.id} disabled={!value.available}>{value.name}{value.available ? "" : " — не подключён"}</option>)}</select></div>
         {flags.map(([name, title, hint]) => <label className="profile-toggle" key={name}><input type="checkbox" checked={draft[name]} disabled={name === "share_health_context" && !healthContextAvailable} onChange={(event) => { setDraft({ ...draft, [name]: event.target.checked }); setSaved(false); }} /><span><strong>{title}</strong><small>{name === "share_health_context" && !healthContextAvailable ? "На этом сервере отправка заболеваний и препаратов внешней модели отключена." : hint}</small></span></label>)}
       </section></div>
@@ -67,6 +73,6 @@ export default function ProfilePage({ profile, providers, healthContextAvailable
       {saved && <p className="profile-success" role="status">Профиль сохранён</p>}
       <button className="button button-primary" type="submit" disabled={loading}>{loading ? "Сохраняем…" : "Сохранить профиль"}</button>
     </form>
-    <div className="profile-delete"><h2>Удаление аккаунта</h2><p>Удалятся профиль, история, избранное и отзывы. Публичные ссылки перестанут работать.</p><button className="text-button recipe-delete" type="button" disabled={loading} onClick={() => { setError(""); void onDelete().catch((caught) => setError(caught instanceof Error ? caught.message : "Не удалось удалить аккаунт.")); }}>Удалить аккаунт и данные</button></div>
+    <div className="profile-delete"><h2>Удаление аккаунта</h2><p>Удалятся профиль, история, избранное, отзывы и связанные технические события. Публичные ссылки перестанут работать.</p><button className="text-button recipe-delete" type="button" disabled={loading} onClick={() => { setError(""); void onDelete().catch((caught) => setError(caught instanceof Error ? caught.message : "Не удалось удалить аккаунт.")); }}>Удалить аккаунт и данные</button></div>
   </section>;
 }

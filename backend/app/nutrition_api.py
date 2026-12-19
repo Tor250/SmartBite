@@ -1,8 +1,8 @@
 """HTTP-граница расчёта КБЖУ и поиска этикеток."""
-from typing import Annotated
+from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
-from .nutrition import CATALOG, NutritionUnavailable, OpenFoodFactsCatalog, ProductNotFound, estimate, normalized
+from .nutrition import CATALOG, NutritionUnavailable, OpenFoodFactsCatalog, ProductNotFound, estimate, search_catalog
 
 router = APIRouter(prefix="/api/nutrition", tags=["КБЖУ"])
 labels = OpenFoodFactsCatalog()
@@ -37,6 +37,8 @@ class Facts(BaseModel):
 
 
 class Food(BaseModel):
+    search_terms: list[str] = Field(default_factory=list)
+    clarification_terms: list[str] = Field(default_factory=list)
     id: str
     name: str
     per_100g: Facts
@@ -46,6 +48,9 @@ class Food(BaseModel):
 
 
 class CalculatedItem(BaseModel):
+    match_status: Literal["matched", "selected", "needs_choice", "unknown"]
+    candidate_ids: list[str]
+    match_message: str | None
     name: str
     grams: float | None
     food_id: str | None
@@ -65,8 +70,7 @@ class NutritionResult(BaseModel):
 
 @router.get("/catalog", response_model=list[Food])
 def catalog(q: str = Query(default="", max_length=100)):
-    search = normalized(q)
-    return [product for product in CATALOG if not search or search in normalized(product["name"] + " " + " ".join(product["aliases"]))]
+    return search_catalog(q)
 
 
 @router.get("/product/{barcode}", response_model=Food)

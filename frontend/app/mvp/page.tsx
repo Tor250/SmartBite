@@ -2,8 +2,13 @@
 
 import { FormEvent, useState } from "react";
 import { api } from "../api";
+import RecipePresented from "../RecipePresented";
+import RequestRestrictions from "../RequestRestrictions";
+import { PRODUCT_INPUT_HINT } from "../product-input";
 
 type Recipe = {
+  input_products?: string[];
+  presentation_receipt?: string | null;
   title: string;
   ingredients: { name: string; quantity: string | null }[];
   preparation_time_minutes: number | null;
@@ -29,18 +34,13 @@ export default function MvpPage() {
 
   async function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const items = parseProducts(products);
-    if (!items.length) {
-      setError("Добавьте хотя бы один продукт.");
-      return;
-    }
-
     setLoading(true);
     setError("");
     try {
+      if (!products.trim()) throw new Error("Добавьте хотя бы один продукт.");
       const result = await api<Recipe>("/api/v1/mvp/recipes/generate", {
         method: "POST",
-        body: JSON.stringify({ products: items, exclusions: parseProducts(exclusions), request_context: comment.trim() || null }),
+        body: JSON.stringify({ products: [], products_text: products.trim(), exclusions: parseProducts(exclusions), request_context: comment.trim() || null }),
       });
       setRecipe(result);
     } catch (caught) {
@@ -74,21 +74,13 @@ export default function MvpPage() {
             onChange={(event) => setProducts(event.target.value)}
             placeholder="Например: картофель, яйца, зелень"
             rows={4}
-            maxLength={1000}
+            maxLength={4000}
           />
-          <p className="mvp-hint">Разделяйте продукты запятыми, точкой с запятой или переносом строки.</p>
+          <p className="mvp-hint">{PRODUCT_INPUT_HINT}</p>
           <label htmlFor="mvp-comment">Пожелания к рецепту <span>(необязательно)</span></label>
           <textarea id="mvp-comment" value={comment} onChange={(event) => setComment(event.target.value)} maxLength={1000} rows={4} placeholder="Опишите своими словами: на сколько человек, какого вкуса хочется и что ещё учесть." />
           <p className="mvp-hint">Можно дополнить пожелания и подобрать рецепт ещё раз.</p>
-          <label htmlFor="mvp-exclusions">Исключить из рецепта <span>(необязательно)</span></label>
-          <input
-            id="mvp-exclusions"
-            className="mvp-exclusions"
-            value={exclusions}
-            onChange={(event) => setExclusions(event.target.value)}
-            placeholder="Например: арахис, молоко"
-            maxLength={1000}
-          />
+          <RequestRestrictions value={exclusions} onChange={setExclusions} id="mvp-exclusions" />
           <p className="mvp-limit-note">Проверка учитывает только названия из ограниченного словаря. Она не выявляет скрытые компоненты и следы перекрёстного загрязнения и не является медицинской гарантией.</p>
           <button className="mvp-submit" type="submit" disabled={loading}>
             {loading ? "Подбираем рецепт…" : "Подобрать рецепт"}
@@ -98,11 +90,13 @@ export default function MvpPage() {
           {error && <p className="mvp-error" role="alert">{error}</p>}
         </form>
 
-        <section className={`mvp-result${recipe ? " has-recipe" : ""}`} aria-live="polite">
+        <section id="mvp-recipe-result" className={`mvp-result${recipe ? " has-recipe" : ""}`} aria-live="polite">
           {recipe ? (
             <>
+              <RecipePresented receipt={recipe.presentation_receipt} elementId="mvp-recipe-result" />
               <div className="mvp-result-kicker">ВАШ РЕЦЕПТ</div>
               <h2>{recipe.title}</h2>
+              {!!recipe.input_products?.length && <p className="mvp-hint"><strong>Распознаны продукты:</strong> {recipe.input_products.join(", ")}</p>}
               {recipe.preparation_time_minutes && <p className="mvp-time">Около {recipe.preparation_time_minutes} минут</p>}
               <div className="mvp-recipe-grid">
                 <section>

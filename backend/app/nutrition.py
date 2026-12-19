@@ -12,15 +12,48 @@ from urllib.request import Request, urlopen
 CATALOG = json.loads((Path(__file__).parent / "data/nutrition.json").read_text())["products"]
 BY_ID = {item["id"]: item for item in CATALOG}
 KEYS = ("kcal", "protein", "fat", "carbs")
+CHOICE_GROUPS = json.loads((Path(__file__).parent / "data/nutrition-choices.json").read_text())
 
 
 def normalized(value: str) -> str:
     return " ".join(value.casefold().replace("ё", "е").split())
 
 
-def find_product(name: str):
+def resolve_product(name: str) -> dict:
     value = normalized(name)
-    return next((item for item in CATALOG if value in [normalized(alias) for alias in item["aliases"] + [item["name"]]]), None)
+    group = next((group for group in CHOICE_GROUPS if value in map(normalized, group["names"])), None)
+    if group:
+        return dict(product=None, match_status="needs_choice",
+                    candidate_ids=[food_id for food_id in group["ids"] if food_id in BY_ID],
+                    match_message=group["message"])
+    matches = [item for item in CATALOG if value in [normalized(alias) for alias in item["aliases"] + [item["name"]]]]
+    if len(matches) == 1:
+        return dict(product=matches[0], match_status="matched", candidate_ids=[], match_message=None)
+    if matches:
+        return dict(product=None, match_status="needs_choice", candidate_ids=[item["id"] for item in matches],
+                    match_message="Название подходит нескольким продуктам. Выберите нужный вариант для расчёта.")
+    return dict(product=None, match_status="unknown", candidate_ids=[],
+                match_message="Продукт не найден. Найдите подходящий вариант по названию или введите данные этикетки.")
+
+
+def find_product(name: str):
+    return resolve_product(name)["product"]
+
+
+def catalog_product(product: dict) -> dict:
+    # Поисковые слова помогают выбрать вариант, но не используются как точные синонимы.
+    groups = [name for group in CHOICE_GROUPS if product["id"] in group["ids"] for name in group["names"]]
+    return {**product, "search_terms": list(dict.fromkeys([*product.get("aliases", []), *groups])),
+            "clarification_terms": list(dict.fromkeys(groups))}
+
+
+def search_catalog(query: str) -> list[dict]:
+    value = normalized(query)
+    group = next((group for group in CHOICE_GROUPS if value in map(normalized, group["names"])), None)
+    if group:
+        return [catalog_product(BY_ID[food_id]) for food_id in group["ids"] if food_id in BY_ID]
+    return [catalog_product(product) for product in CATALOG if not value or
+            value in normalized(product["name"] + " " + " ".join(catalog_product(product)["search_terms"]))]
 
 
 def quantity_grams(value: str | None) -> float | None:
@@ -119,7 +152,11 @@ def estimate(items: list[dict], servings: int, labels: OpenFoodFactsCatalog) -> 
         elif product_id:
             product = BY_ID.get(product_id)
         else:
-            product = find_product(item["name"])
+            resolution = resolve_product(item["name"])
+            product = resolution["product"]
+        if custom or product_id:
+            resolution = dict(match_status="selected" if product else "unknown", candidate_ids=[],
+                              match_message=None if product else "Выбранный продукт не найден. Выберите его заново или укажите этикетку.")
         grams = item.get("grams")
         if grams is None:
             grams = quantity_grams(item.get("quantity"))
@@ -129,10 +166,12 @@ def estimate(items: list[dict], servings: int, labels: OpenFoodFactsCatalog) -> 
         if values:
             for key in KEYS:
                 totals[key] += values[key]
-        rows.append(dict(name=item["name"], grams=grams, food_id=product["id"] if product else None, product=product, nutrients=values))
+        rows.append(dict(name=item["name"], grams=grams, food_id=product["id"] if product else None,
+                         product=catalog_product(product) if product else None, nutrients=values,
+                         **{key: resolution[key] for key in ("match_status", "candidate_ids", "match_message")}))
     totals = {key: round(value, 1) for key, value in totals.items()}
     complete = not missing
     return dict(items=rows, servings=servings, complete=complete, missing=missing,
                 total=totals, per_serving={key: round(value / servings, 1) for key, value in totals.items()} if complete else None,
-                note="Приблизительный расчёт по массе ингредиентов до приготовления. Изменение массы и потери при готовке не учтены."
+                note="Приблизительный расчёт по выбранным продуктам и массе съедобной части. Состояние при взвешивании должно совпадать с записью справочника. Изменение массы и потери при готовке отдельно не учтены."
                      if complete else "Расчёт неполный: выберите продукт и массу для каждого ингредиента. Показана только известная часть.")
