@@ -14,8 +14,14 @@ class SavedNutrition(EstimateRequest):
 class SnapshotCatalog:
     def __init__(self, rows: list[RecipeNutritionItem], prefer_stored: bool):
         self.products = {row.food_id: _product(row) for row in rows
-                         if row.food_id and row.food_id.startswith("off:") and row.product_name}
+                         if row.food_id and row.food_id.startswith(("off:", "ru:")) and row.product_name}
         self.prefer_stored = prefer_stored
+
+    def selected(self, food_id: str, current: dict | None):
+        stored = self.products.get(food_id)
+        if self.prefer_stored and stored:
+            return stored
+        return current or stored
 
     def cached(self, barcode: str):
         stored = self.products.get("off:" + barcode)
@@ -46,17 +52,17 @@ def _request(recipe: Recipe, settings: RecipeNutritionSettings | None):
     return EstimateRequest(items=items, servings=settings.servings if settings else 1)
 
 
-def read_settings(recipe: Recipe) -> SavedNutrition:
+def read_settings(recipe: Recipe, prefer_russian: bool = False) -> SavedNutrition:
     settings = recipe.nutrition_settings
     request = _request(recipe, settings)
     result = estimate([item.model_dump() for item in request.items], request.servings,
-                      SnapshotCatalog(settings.items if settings else [], prefer_stored=True))
+                      SnapshotCatalog(settings.items if settings else [], prefer_stored=True), prefer_russian=prefer_russian)
     items = [NutritionItem(**{**item.model_dump(), "food_id": calculated["food_id"], "grams": calculated["grams"]})
              for item, calculated in zip(request.items, result["items"])]
     return SavedNutrition(items=items, servings=request.servings, result=result, saved=settings is not None)
 
 
-def save_settings(db: Session, recipe: Recipe, request: EstimateRequest) -> SavedNutrition:
+def save_settings(db: Session, recipe: Recipe, request: EstimateRequest, prefer_russian: bool = False) -> SavedNutrition:
     expected = recipe.ingredients
     if len(request.items) != len(expected) or any(
         item.name != original["name"] or item.quantity != original["quantity"]
@@ -65,7 +71,7 @@ def save_settings(db: Session, recipe: Recipe, request: EstimateRequest) -> Save
         raise ValueError("Список ингредиентов изменился. Откройте рецепт заново и повторите расчёт.")
     settings = recipe.nutrition_settings
     result = estimate([item.model_dump() for item in request.items], request.servings,
-                      SnapshotCatalog(settings.items if settings else [], prefer_stored=False))
+                      SnapshotCatalog(settings.items if settings else [], prefer_stored=False), prefer_russian=prefer_russian)
     if settings is None:
         settings = RecipeNutritionSettings(servings=request.servings)
         recipe.nutrition_settings = settings
@@ -80,4 +86,4 @@ def save_settings(db: Session, recipe: Recipe, request: EstimateRequest) -> Save
                       source_url=product["source_url"], kind=product["kind"], **product["per_100g"]) if product else {}
         settings.items.append(RecipeNutritionItem(position=position, food_id=item["food_id"], grams=item["grams"], **fields))
     db.commit()
-    return read_settings(recipe)
+    return read_settings(recipe, prefer_russian=prefer_russian)

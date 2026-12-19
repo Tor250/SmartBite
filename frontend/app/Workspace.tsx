@@ -1,6 +1,6 @@
 "use client";
 
-import { CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_DESIGN } from "./design-presets";
 import { api, ApiError } from "./api";
 import AccountAccess from "./AccountAccess";
@@ -9,6 +9,7 @@ import CookingOptions from "./CookingOptions";
 import NutritionPanel from "./NutritionPanel";
 import RecipeFeedback from "./RecipeFeedback";
 import RecipeDifficulty from "./RecipeDifficulty";
+import DifficultyRange from "./DifficultyRange";
 import OperationsReport from "./OperationsReport";
 import RecipePresented from "./RecipePresented";
 import { DEFAULT_LIBRARY_TIMEZONE, libraryTimezone, libraryReturn, libraryUrl, readLibraryFilters } from "./library-filters";
@@ -685,7 +686,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             {token && profilePreferences && <p className="profile-exclusion-note"><span>Ваши обычные предпочтения:</span> {profilePreferences}</p>}
             {mode === "from_products" && <label className="field"><span>Вкусы и стиль <em>для этого рецепта</em></span><input value={preferences} onChange={(event) => setPreferences(event.target.value)} placeholder="Например: острое, без жарки" /></label>}
 
-            <div className="field range-field"><div className="field-title"><span>Сложность</span><strong>{activeDifficulty}</strong></div><div className="range-slider" style={{ "--range-start": `${(difficultyMin - 1) * 25}%`, "--range-end": `${(difficultyMax - 1) * 25}%` } as CSSProperties}><span className="range-track"/><span className="range-selected"/><input aria-label="Минимальная сложность" type="range" min="1" max="5" step="1" value={difficultyMin} onChange={(event) => setDifficultyMin(Math.min(Number(event.target.value), difficultyMax))} /><input aria-label="Максимальная сложность" type="range" min="1" max="5" step="1" value={difficultyMax} onChange={(event) => setDifficultyMax(Math.max(Number(event.target.value), difficultyMin))} /></div><div className="range-ends"><span>Легко</span><span>Сложно</span></div></div>
+            <div className="field range-field"><div className="field-title"><span>Сложность</span><strong>{activeDifficulty}</strong></div><DifficultyRange minimum={difficultyMin} maximum={difficultyMax} onChange={(minimum, maximum) => { setDifficultyMin(minimum); setDifficultyMax(maximum); }} /><div className="range-ends"><span>Легко</span><span>Сложно</span></div></div>
 
             <CookingOptions key={token || "anonymous"} selected={equipment} onChange={setEquipment} />
 

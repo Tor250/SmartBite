@@ -11,6 +11,10 @@ type Food = { clarification_terms?: string[]; search_terms?: string[]; id: strin
 type Item = { name: string; quantity: string | null; food_id: string | null; grams: number | null; label?: { name: string; kcal: number | null; protein: number | null; fat: number | null; carbs: number | null } | null };
 type Result = { complete: boolean; note: string; missing: string[]; total: Facts; per_serving: Facts | null; items: { food_id: string | null; grams: number | null; product: Food | null; nutrients: Facts | null; match_status?: string; candidate_ids?: string[]; match_message?: string | null }[] };
 type Saved = { items: Item[]; servings: number; result: Result; saved: boolean };
+const nutritionHeaders = { "X-Nutrition-Catalog": "russian" };
+const sourceGroup = (food: Food) => food.id.startsWith("ru:") ? "russian" : food.kind === "generic" ? "reference" : "label";
+const groups = [["russian", "Российские продукты"], ["reference", "Запасной справочник (USDA)"], ["label", "Другие этикетки"]] as const;
+const foodCaption = (food: Food) => food.name + (sourceGroup(food) === "reference" ? " · запасной справочник USDA" : "");
 const fields = [["kcal", "Ккал"], ["protein", "Белки"], ["fat", "Жиры"], ["carbs", "Углеводы"]] as const;
 
 export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe; token?: string }) {
@@ -46,10 +50,10 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
     const initial: Item[] = recipe.ingredients.map((item) => ({ ...item, food_id: null, grams: null }));
     setItems(initial); setLoading(true); setError(""); setDirty(false); setSaved(false); setResult(null); setBarcodes({}); setSearches({}); setDetailsOpen(false); setServings(1);
     const calculation = recipe.id && token
-      ? api<Saved>(`/api/recipes/${recipe.id}/nutrition`, { signal: controller.signal }, token)
-      : api<Result>("/api/nutrition/estimate", { method: "POST", signal: controller.signal, body: JSON.stringify({ items: initial, servings: 1 }) })
+      ? api<Saved>(`/api/recipes/${recipe.id}/nutrition`, { signal: controller.signal, headers: nutritionHeaders }, token)
+      : api<Result>("/api/nutrition/estimate", { method: "POST", signal: controller.signal, headers: nutritionHeaders, body: JSON.stringify({ items: initial, servings: 1 }) })
         .then((result) => ({ result, servings: 1, saved: false, items: initial.map((item, index) => ({ ...item, food_id: result.items[index].food_id, grams: result.items[index].grams })) }));
-    Promise.all([api<Food[]>("/api/nutrition/catalog", { signal: controller.signal }), calculation])
+    Promise.all([api<Food[]>("/api/nutrition/catalog", { signal: controller.signal, headers: nutritionHeaders }), calculation])
       .then(([catalog, value]) => {
         if (current()) {
           setFoods(withSelectedProducts(catalog, value.result)); setResult(value.result); setItems(value.items); setServings(value.servings); setSaved(value.saved); setDetailsOpen(!value.result.complete);
@@ -72,12 +76,12 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
     try {
       const body = JSON.stringify({ items, servings });
       if (recipe.id && token) {
-        const value = await api<Saved>(`/api/recipes/${recipe.id}/nutrition`, { method: "PUT", body, signal: controller.signal }, token);
+        const value = await api<Saved>(`/api/recipes/${recipe.id}/nutrition`, { method: "PUT", body, signal: controller.signal, headers: nutritionHeaders }, token);
         if (!current()) return;
         setResult(value.result); setItems(value.items); setServings(value.servings); setSaved(value.saved);
         setFoods((catalog) => withSelectedProducts(catalog, value.result));
       } else {
-        const value = await api<Result>("/api/nutrition/estimate", { method: "POST", body, signal: controller.signal });
+        const value = await api<Result>("/api/nutrition/estimate", { method: "POST", body, signal: controller.signal, headers: nutritionHeaders });
         if (!current()) return;
         setResult(value); setFoods((catalog) => withSelectedProducts(catalog, value)); setSaved(false);
         setItems(items.map((item, index) => value.items[index]
@@ -119,17 +123,17 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
   </section>;
   return <section className="nutrition-panel" aria-labelledby="nutrition-title">
     <div className="feedback-heading"><div><p className="section-overline">ПИЩЕВАЯ ЦЕННОСТЬ</p><h3 id="nutrition-title">Приблизительные КБЖУ</h3></div></div>
-    <p className="nutrition-note">Проверьте продукты и массу съедобной части. При взвешивании состояние должно соответствовать записи: сухой, сырой или приготовленный продукт. Для конкретного товара можно использовать штрихкод или данные этикетки.</p>
+    <p className="nutrition-note">Проверьте продукты и массу съедобной части. При взвешивании состояние должно соответствовать записи: сухой, сырой или приготовленный продукт. В начале списка — конкретные российские товары по данным производителей. Выберите тот, который используете; бренд по общему названию не подставляется. USDA отмечен как запасной справочник. Также доступны штрихкод и своя этикетка.</p>
     {result && <><p className="nutrition-note" role="status">{dirty ? "Условия изменены — пересчитайте значения." : hasKnownData ? result.note : "Пока нет данных для расчёта. Уточните продукт и массу для каждого ингредиента."}</p>{hasKnownData && <div className="nutrition-totals" aria-label={result.complete ? "КБЖУ блюда" : "КБЖУ известной части"}>{fields.map(([key, title]) => <div key={key}><strong>{result.total[key]}{key !== "kcal" ? " г" : ""}</strong><span>{title}</span></div>)}</div>}{result.per_serving && !dirty && <p className="nutrition-note">{servings === 1 ? "На порцию" : `На одну из ${servings} порций`}: {result.per_serving.kcal} ккал · Б {result.per_serving.protein} г · Ж {result.per_serving.fat} г · У {result.per_serving.carbs} г</p>}</>}
     <details className="nutrition-details" open={detailsOpen} onToggle={(event) => { if (ownsState()) setDetailsOpen(event.currentTarget.open); }}><summary>Уточнить продукты, количество и порции</summary><form onSubmit={calculate}>
       <label className="field"><span>Количество порций</span><input type="number" min="1" max="20" value={servings} required disabled={loading} onChange={(event) => { if (!ownsState()) return; setServings(Number(event.target.value)); setDirty(true); setSaved(false); }} /></label>
       {items.map((item, index) => <fieldset className="nutrition-item" disabled={loading} key={`${item.name}-${index}`}><legend>{item.name}{item.quantity ? ` · ${item.quantity}` : ""}</legend>
         {!item.food_id && <p className="nutrition-note">{result?.items[index]?.match_message || "Продукт пока не определён. Выберите подходящий вариант или введите данные этикетки."}</p>}
         {!item.food_id && (result?.items[index]?.candidate_ids?.length ?? 0) > 0 && <div className="nutrition-candidates" aria-label={`Варианты для уточнения: ${item.name}`}>
-          {candidateFoods(foods, result?.items[index]?.candidate_ids ?? []).map((food) => <button key={food.id} type="button" className="button button-outline" onClick={() => update(index, { food_id: food.id, label: undefined })}>{food.name}</button>)}
+          {candidateFoods(foods, result?.items[index]?.candidate_ids ?? []).map((food) => <button key={food.id} type="button" className="button button-outline" onClick={() => update(index, { food_id: food.id, label: undefined })}>{foodCaption(food)}</button>)}
         </div>}
         <label className="field"><span>Поиск в справочнике</span><input type="search" value={searches[index] || ""} maxLength={100} placeholder="Название или синоним продукта" onChange={(event) => { if (ownsState()) setSearches((values) => ({ ...values, [index]: event.target.value })); }} /></label>
-        <div className="nutrition-row"><label className="field"><span>Продукт для расчёта</span><select value={item.food_id ?? ""} onChange={(event) => update(index, { food_id: event.target.value || null, label: event.target.value === "manual" ? { name: item.name, kcal: null, protein: null, fat: null, carbs: null } : undefined })}><option value="">Нужно выбрать продукт</option>{filterFoods(foods, searches[index] || "", item.food_id).map((food) => <option key={food.id} value={food.id}>{food.name}</option>)}<option value="manual">Своя этикетка</option></select></label>
+        <div className="nutrition-row"><label className="field"><span>Продукт для расчёта</span><select value={item.food_id ?? ""} onChange={(event) => update(index, { food_id: event.target.value || null, label: event.target.value === "manual" ? { name: item.name, kcal: null, protein: null, fat: null, carbs: null } : undefined })}><option value="">Нужно выбрать продукт</option>{groups.map(([group, title]) => { const matches = filterFoods(foods, searches[index] || "", item.food_id).filter((food) => sourceGroup(food) === group); return matches.length ? <optgroup key={group} label={title}>{matches.map((food) => <option key={food.id} value={food.id}>{food.name}</option>)}</optgroup> : null; })}<option value="manual">Своя этикетка</option></select></label>
         <label className="field"><span>Масса съедобной части, г или кг</span><input type="text" inputMode="decimal" maxLength={40}
           value={massDrafts[index] ?? (item.grams == null ? "" : String(item.grams))} placeholder="250 г или 0,25 кг"
           aria-invalid={Boolean(massErrors[index])} aria-describedby={`nutrition-mass-${index}-hint`}

@@ -11,6 +11,12 @@ from urllib.request import Request, urlopen
 
 CATALOG = json.loads((Path(__file__).parent / "data/nutrition.json").read_text())["products"]
 BY_ID = {item["id"]: item for item in CATALOG}
+RUSSIAN_CATALOG = [
+    {**item, "per_100g": {key: item[key] for key in ("kcal", "protein", "fat", "carbs")}, "kind": "label"}
+    for item in json.loads((Path(__file__).parent / "data/russian-nutrition.json").read_text())["products"]
+]
+BY_ID.update({item["id"]: item for item in RUSSIAN_CATALOG})
+REFERENCE_IDS = {item["id"] for item in CATALOG}
 KEYS = ("kcal", "protein", "fat", "carbs")
 CHOICE_GROUPS = json.loads((Path(__file__).parent / "data/nutrition-choices.json").read_text())
 
@@ -19,7 +25,7 @@ def normalized(value: str) -> str:
     return " ".join(value.casefold().replace("ё", "е").split())
 
 
-def resolve_product(name: str) -> dict:
+def _reference_resolution(name: str) -> dict:
     value = normalized(name)
     group = next((group for group in CHOICE_GROUPS if value in map(normalized, group["names"])), None)
     if group:
@@ -36,24 +42,71 @@ def resolve_product(name: str) -> dict:
                 match_message="Продукт не найден. Найдите подходящий вариант по названию или введите данные этикетки.")
 
 
+def resolve_product(name: str, prefer_russian: bool = False) -> dict:
+    reference = _reference_resolution(name)
+    if not prefer_russian:
+        return reference
+    value = normalized(name)
+    exact = [item for item in RUSSIAN_CATALOG
+             if value in map(normalized, [item["name"], *item.get("aliases", [])])]
+    if len(exact) == 1:
+        return dict(product=exact[0], match_status="matched", candidate_ids=[], match_message=None)
+    reference_ids = ([reference["product"]["id"]] if reference["product"] else reference["candidate_ids"])
+    candidates = exact or [item for item in RUSSIAN_CATALOG
+        if value in map(normalized, item.get("search_terms", []))
+        or set(reference_ids) & set(item.get("reference_ids", []))]
+    if not candidates:
+        return reference
+    ids = list(dict.fromkeys([*[item["id"] for item in candidates], *reference_ids,
+        *[food_id for item in candidates for food_id in item.get("reference_ids", []) if food_id in REFERENCE_IDS]]))
+    return dict(product=None, match_status="needs_choice", candidate_ids=ids,
+                match_message="Выберите конкретный российский продукт или запасную запись USDA. Бренд по общему названию не выбирается.")
+
+
 def find_product(name: str):
     return resolve_product(name)["product"]
 
 
-def catalog_product(product: dict) -> dict:
-    # Поисковые слова помогают выбрать вариант, но не используются как точные синонимы.
-    groups = [name for group in CHOICE_GROUPS if product["id"] in group["ids"] for name in group["names"]]
-    return {**product, "search_terms": list(dict.fromkeys([*product.get("aliases", []), *groups])),
+def catalog_product(product: dict, prefer_russian: bool = False) -> dict:
+    # Поисковое родство не выбирает бренд и не переводит сырое в приготовленное.
+    related_ids = {product["id"]}
+    if product["id"].startswith("ru:"):
+        related_ids.update(product.get("reference_ids", []))
+    groups = [name for group in CHOICE_GROUPS if related_ids & set(group["ids"])
+              for name in group["names"]]
+    related_terms = [term for item in RUSSIAN_CATALOG
+                     if prefer_russian and product["id"] in item.get("reference_ids", [])
+                     for term in item.get("search_terms", [])]
+    source = product["source"]
+    if prefer_russian and product["id"] in REFERENCE_IDS:
+        source += " · запасной справочник USDA"
+    return {**product, "source": source,
+            "search_terms": list(dict.fromkeys([
+                *product.get("aliases", []), *product.get("search_terms", []), *related_terms, *groups])),
             "clarification_terms": list(dict.fromkeys(groups))}
 
 
-def search_catalog(query: str) -> list[dict]:
+def search_catalog(query: str, include_russian: bool = False) -> list[dict]:
     value = normalized(query)
     group = next((group for group in CHOICE_GROUPS if value in map(normalized, group["names"])), None)
     if group:
-        return [catalog_product(BY_ID[food_id]) for food_id in group["ids"] if food_id in BY_ID]
-    return [catalog_product(product) for product in CATALOG if not value or
+        reference = [BY_ID[food_id] for food_id in group["ids"] if food_id in REFERENCE_IDS]
+    else:
+        reference = [product for product in CATALOG if not value or
             value in normalized(product["name"] + " " + " ".join(catalog_product(product)["search_terms"]))]
+    if not include_russian:
+        return [catalog_product(product) for product in reference]
+    russian = [product for product in RUSSIAN_CATALOG if not value or value in normalized(
+        " ".join([product["name"], *product.get("aliases", []), *product.get("search_terms", [])]))]
+    resolution = resolve_product(query, prefer_russian=True)
+    by_reference = {product["id"]: product for product in reference}
+    for food_id in resolution["candidate_ids"]:
+        if food_id in REFERENCE_IDS:
+            by_reference.setdefault(food_id, BY_ID[food_id])
+    if group:
+        russian = list({product["id"]: product for product in [*russian, *[
+            item for item in RUSSIAN_CATALOG if set(item.get("reference_ids", [])) & set(group["ids"])]]}.values())
+    return [catalog_product(product, prefer_russian=True) for product in [*russian, *by_reference.values()]]
 
 
 def quantity_grams(value: str | None) -> float | None:
@@ -139,7 +192,7 @@ class OpenFoodFactsCatalog:
         return product
 
 
-def estimate(items: list[dict], servings: int, labels: OpenFoodFactsCatalog) -> dict:
+def estimate(items: list[dict], servings: int, labels: OpenFoodFactsCatalog, prefer_russian: bool = False) -> dict:
     rows, totals, missing = [], dict.fromkeys(KEYS, 0.0), []
     for item in items:
         product_id = item.get("food_id")
@@ -149,10 +202,14 @@ def estimate(items: list[dict], servings: int, labels: OpenFoodFactsCatalog) -> 
                            kind="label", source="Этикетка — данные пользователя", source_url=None)
         elif product_id and product_id.startswith("off:"):
             product = labels.cached(product_id[4:])
+        elif product_id and product_id.startswith("ru:"):
+            current = BY_ID.get(product_id)
+            selected = getattr(labels, "selected", None)
+            product = selected(product_id, current) if callable(selected) else current
         elif product_id:
             product = BY_ID.get(product_id)
         else:
-            resolution = resolve_product(item["name"])
+            resolution = resolve_product(item["name"], prefer_russian=prefer_russian)
             product = resolution["product"]
         if custom or product_id:
             resolution = dict(match_status="selected" if product else "unknown", candidate_ids=[],
@@ -167,7 +224,7 @@ def estimate(items: list[dict], servings: int, labels: OpenFoodFactsCatalog) -> 
             for key in KEYS:
                 totals[key] += values[key]
         rows.append(dict(name=item["name"], grams=grams, food_id=product["id"] if product else None,
-                         product=catalog_product(product) if product else None, nutrients=values,
+                         product=catalog_product(product, prefer_russian=prefer_russian) if product else None, nutrients=values,
                          **{key: resolution[key] for key in ("match_status", "candidate_ids", "match_message")}))
     totals = {key: round(value, 1) for key, value in totals.items()}
     complete = not missing

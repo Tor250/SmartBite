@@ -72,7 +72,7 @@ app.add_middleware(
     allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Idempotency-Key"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Idempotency-Key", "X-Nutrition-Catalog"],
 )
 app.add_middleware(RequestLoggingMiddleware)
 
@@ -1209,21 +1209,23 @@ async def update_recipe_difficulty(recipe_id: int, request: DifficultyUpdate,
 
 
 @app.get("/api/recipes/{recipe_id}/nutrition", response_model=SavedNutrition)
-async def get_recipe_nutrition(recipe_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)) -> SavedNutrition:
+async def get_recipe_nutrition(recipe_id: int, user: User = Depends(current_user), db: Session = Depends(get_db),
+                               nutrition_catalog: Literal["russian", "reference"] = Header(default="reference", alias="X-Nutrition-Catalog")) -> SavedNutrition:
     record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id))
     if record is None:
         raise HTTPException(404, detail="Рецепт не найден.")
-    return read_settings(record)
+    return read_settings(record, prefer_russian=nutrition_catalog == "russian")
 
 
 @app.put("/api/recipes/{recipe_id}/nutrition", response_model=SavedNutrition)
 async def save_recipe_nutrition(recipe_id: int, request: EstimateRequest,
-                                user: User = Depends(current_user), db: Session = Depends(get_db)) -> SavedNutrition:
+                                user: User = Depends(current_user), db: Session = Depends(get_db),
+                                nutrition_catalog: Literal["russian", "reference"] = Header(default="reference", alias="X-Nutrition-Catalog")) -> SavedNutrition:
     record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id))
     if record is None:
         raise HTTPException(404, detail="Рецепт не найден.")
     try:
-        return save_settings(db, record, request)
+        return save_settings(db, record, request, prefer_russian=nutrition_catalog == "russian")
     except NutritionUnavailable as error:
         raise HTTPException(503, detail=str(error)) from error
     except ValueError as error:

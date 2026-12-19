@@ -325,3 +325,48 @@ test("SSR не делает запросов и не выводит ингред
   assert.match(html, /Загружаем расчёт для этого рецепта/);
   assert.doesNotMatch(html, /PRIVATE_INGREDIENT|PRIVATE_QUANTITY|PRIVATE_SESSION/);
 });
+
+
+test("Российский каталог запрашивается для гостевого расчёта и повторного пересчёта", async () => {
+  const h = await ready({ recipe: { ...recipe, id: null }, token: "" }, calculated());
+  for (const call of h.calls) assert.equal(call.init.headers["X-Nutrition-Catalog"], "russian");
+  await h.writeMass("100 г"); const pending = h.submit(); await h.settle();
+  const call = h.calls.at(-1); assert.equal(call.init.headers["X-Nutrition-Catalog"], "russian");
+  call.resolve(calculated(100)); await pending; await h.settle(); h.unmount();
+});
+
+test("Российские карточки показаны первыми, USDA явно обозначен запасным и не выбирается вместо пользователя", async () => {
+  const h = harness(); await h.settle();
+  const russian = product({ id: "ru:sample", name: "Российский йогурт 2%" });
+  const reference = product({ id: "usda:sample", name: "Йогурт усреднённый", kind: "generic" });
+  const labelFood = product({ id: "off:12345678", name: "Своя упаковка" });
+  h.calls.find((call) => call.url === "/api/nutrition/catalog").resolve([reference, labelFood, russian]);
+  h.calls.find((call) => call.url !== "/api/nutrition/catalog").resolve(saved(null, {
+    items: [{ ...ingredient, grams: 100, food_id: null }],
+    result: calculated(100, { complete: false, per_serving: null, items: [{ food_id: null, grams: 100,
+      product: null, nutrients: null, candidate_ids: [russian.id, reference.id], match_status: "needs_choice" }] }),
+  }));
+  await h.settle();
+  const labels = h.nodes().filter((node) => node.type === "optgroup").map((node) => node.props.label);
+  assert.deepEqual(labels, ["Российские продукты", "Запасной справочник (USDA)", "Другие этикетки"]);
+  const select = h.nodes().find((node) => node.type === "select"); assert.equal(select.props.value, "");
+  assert.match(h.html(), /Йогурт усреднённый · запасной справочник USDA/);
+  select.props.onChange({ target: { value: russian.id } }); await h.settle();
+  const pending = h.submit(); await h.settle(); const call = h.calls.at(-1);
+  assert.equal(call.init.method, "PUT"); assert.equal(call.init.headers["X-Nutrition-Catalog"], "russian");
+  assert.equal(JSON.parse(call.init.body).items[0].food_id, russian.id);
+  call.resolve(saved(100, { items: [{ ...ingredient, grams: 100, food_id: russian.id }],
+    result: calculated(100, { items: [{ food_id: russian.id, grams: 100, product: russian, nutrients: facts }] }) }));
+  await pending; await h.settle(); assert.equal(h.nodes().find((node) => node.type === "select").props.value, russian.id);
+  h.unmount();
+});
+
+test("Сохранённый российский товар остаётся доступен, даже если его нет в текущем каталоге", async () => {
+  const russian = product({ id: "ru:saved", name: "Сохранённая российская этикетка" });
+  const value = saved(80, { items: [{ ...ingredient, grams: 80, food_id: russian.id }],
+    result: calculated(80, { items: [{ food_id: russian.id, grams: 80, product: russian, nutrients: facts }] }) });
+  const h = await ready({}, value);
+  assert.equal(h.calls.find((call) => call.url === "/api/recipes/11/nutrition").init.headers["X-Nutrition-Catalog"], "russian");
+  assert.equal(h.nodes().find((node) => node.type === "select").props.value, russian.id);
+  assert.match(h.html(), /Сохранённая российская этикетка/); h.unmount();
+});

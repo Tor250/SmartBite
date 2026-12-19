@@ -76,7 +76,7 @@ async function run() {
     await page.getByLabel("Вкусы и интересы", { exact: true }).fill("итальянская кухня");
     await page.getByLabel("Аллергии", { exact: true }).fill("молоко");
     await page.getByLabel("Дополнительная ИИ-проверка", { exact: false }).check();
-    assert.equal(await page.getByRole("checkbox", { name: "Передавать сведения о здоровье для ИИ-проверки", exact: false }).isDisabled(), true);
+    assert.equal(await page.getByRole("checkbox", { name: "Передавать сведения о здоровье для ИИ-проверки", exact: false }).count(), 0);
     await saveProfile();
     await page.screenshot({ path: `${screenshots}/profile-desktop.png`, fullPage: true });
     await page.getByRole("link", { name: "Подобрать", exact: true }).click();

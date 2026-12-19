@@ -1,6 +1,6 @@
 """HTTP-граница расчёта КБЖУ и поиска этикеток."""
 from typing import Annotated, Literal
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from .nutrition import CATALOG, NutritionUnavailable, OpenFoodFactsCatalog, ProductNotFound, estimate, search_catalog
 
@@ -69,8 +69,9 @@ class NutritionResult(BaseModel):
 
 
 @router.get("/catalog", response_model=list[Food])
-def catalog(q: str = Query(default="", max_length=100)):
-    return search_catalog(q)
+def catalog(q: str = Query(default="", max_length=100),
+            nutrition_catalog: Annotated[Literal["russian", "reference"], Header(alias="X-Nutrition-Catalog")] = "reference"):
+    return search_catalog(q, include_russian=nutrition_catalog == "russian")
 
 
 @router.get("/product/{barcode}", response_model=Food)
@@ -84,9 +85,11 @@ def product(barcode: str):
 
 
 @router.post("/estimate", response_model=NutritionResult)
-def calculate(request: EstimateRequest):
+def calculate(request: EstimateRequest,
+              nutrition_catalog: Annotated[Literal["russian", "reference"], Header(alias="X-Nutrition-Catalog")] = "reference"):
     try:
-        return estimate([item.model_dump() for item in request.items], request.servings, labels)
+        return estimate([item.model_dump() for item in request.items], request.servings, labels,
+                        prefer_russian=nutrition_catalog == "russian")
     except ProductNotFound as error:
         raise HTTPException(422, detail=str(error)) from error
     except NutritionUnavailable as error:

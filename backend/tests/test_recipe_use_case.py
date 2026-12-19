@@ -242,3 +242,82 @@ def test_use_case_rejects_invalid_recipe_and_step_times(total_time, step_time, e
 
     with pytest.raises(RecipeRequestError, match=error_text):
         generate_recipe(command(), GeneratorWithInvalidTime())
+
+
+class _CompoundConsistencyGenerator:
+    def __init__(self, ingredients, instruction):
+        self.ingredients, self.instruction = ingredients, instruction
+
+    def generate(self, *_args):
+        return RecipeDraft("Десерт", self.ingredients, None, [RecipeStep(self.instruction)], [])
+
+
+def test_use_case_matches_declared_branded_compounds_without_changing_stock_or_quantities():
+    ingredients = [
+        RecipeIngredient("творог 5% Простоквашино", "200 г"),
+        RecipeIngredient("греческий йогурт Teos 2%", "150 г"),
+    ]
+    recipe = generate_recipe(
+        command(mode="preferences", products=["творог"]),
+        _CompoundConsistencyGenerator(ingredients, "Смешайте творог с йогуртом."),
+    )
+
+    assert recipe.ingredients == ingredients
+    assert recipe.input_products == ["творог"]
+    # Согласованность шагов не подменяет прежнее точное сопоставление запасов.
+    assert recipe.missing_products == [item.name for item in ingredients]
+
+
+def test_use_case_matches_unbranded_compound_and_known_step_word_form():
+    ingredient = RecipeIngredient("греческий йогурт", "150 г")
+    recipe = generate_recipe(
+        command(mode="preferences", products=[]),
+        _CompoundConsistencyGenerator([ingredient], "Перемешайте с йогуртом."),
+    )
+
+    assert recipe.ingredients == [ingredient]
+
+
+@pytest.mark.parametrize("extra", ["молоко", "оливковое масло", "яйцо"])
+def test_use_case_compound_does_not_allow_another_unlisted_step_ingredient(extra):
+    with pytest.raises(RecipeRequestError, match="нет в списке ингредиентов"):
+        generate_recipe(
+            command(mode="preferences", products=[]),
+            _CompoundConsistencyGenerator(
+                [RecipeIngredient("греческий йогурт Teos 2%", "150 г")],
+                f"Смешайте йогурт и {extra}.",
+            ),
+        )
+
+
+def test_use_case_compound_word_boundary_does_not_treat_raw_as_cheese():
+    with pytest.raises(RecipeRequestError, match="нет в списке ингредиентов"):
+        generate_recipe(
+            command(mode="preferences", products=[]),
+            _CompoundConsistencyGenerator(
+                [RecipeIngredient("сырой рис", "100 г")],
+                "Добавьте сыр к рису.",
+            ),
+        )
+
+
+def test_use_case_branded_compound_still_fails_closed_with_active_milk_exclusion():
+    with pytest.raises(RecipeRequestError, match="не распознан словарём"):
+        generate_recipe(
+            command(mode="preferences", products=[], exclusions=["молоко"]),
+            _CompoundConsistencyGenerator(
+                [RecipeIngredient("греческий йогурт Teos 2%", "150 г")],
+                "Перемешайте йогурт.",
+            ),
+        )
+
+
+def test_use_case_step_consistency_does_not_expand_from_products_inventory():
+    with pytest.raises(RecipeRequestError, match="нет в вашем списке"):
+        generate_recipe(
+            command(products=["йогурт"]),
+            _CompoundConsistencyGenerator(
+                [RecipeIngredient("греческий йогурт Teos 2%", "150 г")],
+                "Перемешайте йогурт.",
+            ),
+        )

@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "verified_at": "2026-12-19",
+  "products": [
+    {
+      "id": "ru:uvelka-rice-round-dry",
+      "name": "Увелка — рис круглозёрный шлифованный, сухой",
+      "aliases": [
+        "Увелка рис круглозёрный шлифованный",
+        "Увелка рис круглозерный",
+        "рис круглозёрный Увелка"
+      ],
+      "search_terms": [
+        "рис",
+        "круглозёрный рис",
+        "рис круглозёрный",
+        "рис сухой",
+        "сухой рис"
+      ],
+      "reference_ids": [
+        "usda:168877"
+      ],
+      "kcal": 340,
+      "protein": 7,
+      "fat": 1,
+      "carbs": 75,
+      "source": "Этикетка производителя «Увелка»; на 100 г сухого продукта; проверено 19.12.2026",
+      "source_url": "https://www.uvelka.ru/products/krupy-v-myagkoy-upakovke/ris-kruglozernyy-2/",
+      "page_sha256": "2045c4ea456ae1f31e3a68f23c07c98a51c53c0eeb77cedef923592907ea268b"
+    },
+    {
+      "id": "ru:uvelka-buckwheat-extra-dry",
+      "name": "Увелка — гречневая крупа «Экстра», сухая",
+      "aliases": [
+        "Увелка гречка Экстра",
+        "Увелка гречневая крупа Экстра",
+        "гречка Экстра Увелка"
+      ],
+      "search_terms": [
+        "гречка",
+        "гречневая крупа",
+        "гречка сухая",
+        "сухая гречка"
+      ],
+      "reference_ids": [
+        "usda:170685"
+      ],
+      "kcal": 340,
+      "protein": 13,
+      "fat": 2.5,
+      "carbs": 61,
+      "source": "Этикетка производителя «Увелка»; на 100 г сухого продукта; проверено 19.12.2026",
+      "source_url": "https://www.uvelka.ru/products/krupy-v-myagkoy-upakovke/grechka-ekstra/",
+      "page_sha256": "e4bf7f5005917590ca5928028b8b08cf2658cff41f0e4def9558a736f0a3e936"
+    },
+    {
+      "id": "ru:uvelka-oat-flakes-15min-dry",
+      "name": "Увелка — геркулес «Богатырский», 15 минут, сухие хлопья",
+      "aliases": [
+        "Увелка геркулес Богатырский 15 минут",
+        "Увелка геркулес 15 минут",
+        "геркулес Богатырский 15 минут Увелка"
+      ],
+      "search_terms": [
+        "овсяные хлопья",
+        "хлопья овсяные",
+        "геркулес",
+        "геркулес 15 минут",
+        "сухие овсяные хлопья"
+      ],
+      "reference_ids": [
+        "usda:173904"
+      ],
+      "kcal": 370,
+      "protein": 12,
+      "fat": 6,
+      "carbs": 64,
+      "source": "Этикетка производителя «Увелка»; на 100 г сухого продукта; проверено 19.12.2026",
+      "source_url": "https://www.uvelka.ru/products/gerkules-bogatyrskiy/gerkules-bogatyrskiy-15-minut/",
+      "page_sha256": "949242f9ed8d96d7a8a70173c2c87cddd0b6655c093acfcc47d27fa5d62633b6"
+    },
+    {
+      "id": "ru:uvelka-lentils-green-dry",
+      "name": "Увелка — чечевица зелёная, сухая",
+      "aliases": [
+        "Увелка чечевица зелёная",
+        "Увелка чечевица зеленая",
+        "чечевица зелёная Увелка"
+      ],
+      "search_terms": [
+        "чечевица",
+        "чечевица зелёная",
+        "зелёная чечевица",
+        "чечевица сухая",
+        "сухая чечевица"
+      ],
+      "reference_ids": [
+        "usda:172420"
+      ],
+      "kcal": 330,
+      "protein": 20,
+      "fat": 1,
+      "carbs": 55,
+      "source": "Этикетка производителя «Увелка»; на 100 г сухого продукта; проверено 19.12.2026",
+      "source_url": "https://www.uvelka.ru/products/krupy-v-myagkoy-upakovke/chechevitsa-zelenaya/",
+      "page_sha256": "14e5156f2181f2a72d79f8ae15c256b3c5321949efc3602b37a3955c028f5abe"
+    },
+    {
+      "id": "ru:prostokvashino-greek-yogurt-2",
+      "name": "Простоквашино — йогурт «Греческий» 2%",
+      "aliases": [
+        "Простоквашино греческий йогурт 2%",
+        "Простоквашино йогурт Греческий 2%",
+        "греческий йогурт Простоквашино 2%"
+      ],
+      "search_terms": [
+        "греческий йогурт",
+        "йогурт",
+        "натуральный йогурт",
+        "греческий йогурт 2%"
+      ],
+      "reference_ids": [],
+      "kcal": 63,
+      "protein": 8.7,
+      "fat": 2,
+      "carbs": 2.5,
+      "source": "Этикетка производителя «Простоквашино»; на 100 г; проверено 19.12.2026",
+      "source_url": "https://prostokvashino.ru/product/yogurt-prostokvashino-grecheskiy-2---135g/",
+      "page_sha256": "bc6c932869d2c80059814301dfc42afd415be3366384a9f6e4b7ac5c2d8506ed"
+    },
+    {
+      "id": "ru:prostokvashino-kefir-2-5",
+      "name": "Простоквашино — кефир 2,5%",
+      "aliases": [
+        "Простоквашино кефир 2,5%",
+        "Простоквашино кефир 2.5%",
+        "кефир Простоквашино 2,5%"
+      ],
+      "search_terms": [
+        "кефир",
+        "кефир 2,5%",
+        "кефир 2.5%"
+      ],
+      "reference_ids": [],
+      "kcal": 51,
+      "protein": 3,
+      "fat": 2.5,
+      "carbs": 4,
+      "source": "Этикетка производителя «Простоквашино»; на 100 г; проверено 19.12.2026",
+      "source_url": "https://prostokvashino.ru/product/kefir-2-5-930-g/",
+      "page_sha256": "cc55a02ef4e18ace3553a31213c4be9bc8a15394e35accc04ec7b2297315d8bc"
+    },
+    {
+      "id": "ru:prostokvashino-milk-pasteurized-2-5",
+      "name": "Простоквашино — молоко пастеризованное 2,5%",
+      "aliases": [
+        "Простоквашино молоко пастеризованное 2,5%",
+        "Простоквашино молоко 2,5%",
+        "Простоквашино молоко 2.5%",
+        "молоко Простоквашино 2,5%"
+      ],
+      "search_terms": [
+        "молоко",
+        "молоко пастеризованное",
+        "молоко 2,5%",
+        "молоко 2.5%"
+      ],
+      "reference_ids": [
+        "usda:172205",
+        "usda:171265"
+      ],
+      "kcal": 53,
+      "protein": 3,
+      "fat": 2.5,
+      "carbs": 4.7,
+      "source": "Этикетка производителя «Простоквашино»; на 100 г; проверено 19.12.2026",
+      "source_url": "https://prostokvashino.ru/product/moloko-pasterizovannoe-2-5-930-ml/",
+      "page_sha256": "747a7f53089a826a8ff1217208a3c8068bd4ae6ac80dc22360fb6e9276f09289"
+    }
+  ]
+}

@@ -29,6 +29,7 @@ class ApiError extends Error {
 }
 const Empty = () => null;
 const Account = () => null;
+const Difficulty = () => null;
 const Profile = () => null;
 const PROFILE = { email: OWNER.email, preferences: [], exclusions: [], allergies: [], provider: "default",
   ai_review_enabled: false, save_history: false };
@@ -105,7 +106,7 @@ function harness(options = {}) {
     location: { origin: "https://synthetic.example.test" },
   };
   const dependencies = {
-    react: hooks, "./recipe-library": library, "./design-presets": { DEFAULT_DESIGN: "synthetic" },
+    react: hooks, "./DifficultyRange": { default: Difficulty }, "./recipe-library": library, "./design-presets": { DEFAULT_DESIGN: "synthetic" },
     "./library-filters": load("library-filters.ts"), "./recipe-context": load("recipe-context.ts"),
     "./product-input": { PRODUCT_INPUT_HINT: "Укажите продукты через запятую." }, "./ProfilePage": { default: Profile, EMPTY_PROFILE: PROFILE },
     "./AccountAccess": { default: Account }, "next/link": { default: ({ children, ...props }) => React.createElement("a", props, children) },
@@ -172,6 +173,8 @@ function harness(options = {}) {
       const node = walk(tree).find((node) => node.type === Account); assert.ok(node);
       await node.props.onAuthenticated({ access_token: identity.token, email: identity.email }); await settle();
     },
+    range() { const node = walk(tree).find((node) => node.type === Difficulty); assert.ok(node); return node; },
+    form() { const node = walk(tree).find((node) => node.type === "form"); assert.ok(node); return node; },
     wishes() {
       const label = walk(tree).find((node) => node.type === "label" && text(node).includes("Пожелания к рецепту"));
       assert.ok(label, "Нет поля пожеланий");
@@ -378,4 +381,23 @@ test("Вставка, замена и очистка пожеланий не м�
     h.render(); await h.settle(); assert.equal(h.wishes().props.value, value);
   }
   h.unmount();
+});
+
+
+test("После отказа генерации можно изменить диапазон сложности и повторить запрос", async () => {
+  const h = await ready({ owner: null }); await h.navigate("/"); await h.mood();
+  const wishes = "хочу что-нибудь с творогом, греческим йогуртом";
+  h.wishes().props.onChange({ target: { value: wishes } }); await h.settle();
+  h.range().props.onChange(3, 3); await h.settle();
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const first = h.calls.findLast((call) => call.url === "/api/v1/recipes/generate"); assert.ok(first);
+  await h.reject(first, new ApiError("В названии или шагах упомянут продукт, которого нет в списке ингредиентов.", 422));
+  assert.match(h.html(), /нет в списке ингредиентов/); assert.equal(h.wishes().props.value, wishes);
+  assert.equal(h.range().props.minimum, 3); assert.equal(h.range().props.maximum, 3);
+  h.range().props.onChange(1, 3); await h.settle();
+  assert.equal(h.range().props.minimum, 1); assert.equal(h.range().props.maximum, 3);
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const retry = h.calls.findLast((call) => call.url === "/api/v1/recipes/generate"); assert.notEqual(retry, first);
+  const body = JSON.parse(retry.init.body); assert.equal(body.difficulty_min, 1); assert.equal(body.difficulty_max, 3);
+  assert.equal(body.description, wishes); await h.resolve(retry, { ...recipe }); h.unmount();
 });

@@ -176,9 +176,14 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         canonical_name(item.name) or normalize_ingredient_name(item.name)
         for item in ingredients
     }
+    # Для согласованности шагов учитываем явные словарные фразы внутри уже
+    # перечисленных названий. Проверки исключений, запасов и количеств не меняются.
+    listed_mentions = listed_ingredients | set().union(
+        *(mentioned_known_ingredients(item.name) for item in ingredients)
+    )
     unlisted_mentions = mentioned_known_ingredients(
         " ".join([draft.title, *(step.instruction for step in steps)])
-    ) - listed_ingredients
+    ) - listed_mentions
     for generic, specific in {"мука": {"пшеница"}, "хлеб": {"ржаной хлеб"}, "рыба": {"лосось"}}.items():
         if listed_ingredients & specific:
             unlisted_mentions.discard(generic)
@@ -187,7 +192,8 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         unlisted_mentions.discard("вода")
     if unlisted_mentions:
         raise RecipeRequestError(
-            "В названии или шагах упомянут продукт, которого нет в списке ингредиентов."
+            "В названии или шагах упомянут продукт, которого нет в списке ингредиентов: "
+            + ", ".join(sorted(unlisted_mentions)) + "."
         )
     inventory = {
         canonical_name(item) or normalize_ingredient_name(item)
