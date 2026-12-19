@@ -4,11 +4,11 @@
 
 ## Что запущено
 
-PostgreSQL → отдельный read-only exporter → Prometheus → Grafana → localhost/SSH.
+PostgreSQL → отдельный read-only exporter → Prometheus → Grafana → SSH-туннель к private IP контейнера → localhost ноутбука.
 
 - Exporter: тот же проверенный backend image, команда python -m app.metrics_exporter; только DATABASE_URL и технические Python-настройки, без ключей модели и SMTP. Порт 9108 не публикуется. Сети: monitoring и существующая data.
 - Prometheus: один статический target metrics-exporter:9108, scrape каждые 30 с. Порт не публикуется; только внутренняя сеть monitoring. Срок хранения 7 дней, retention.size 512MB. Последний ограничивает блоки, но не весь размер тома с WAL/head; свободный диск нужно контролировать.
-- Grafana OSS: только 127.0.0.1:13000, anonymous Viewer. Нет первоначального admin-пользователя, basic-login, signup или редактирования provisioned dashboard/datasource. Не подключайте существующий чужой том Grafana: отключение первоначального admin не удаляет прежние аккаунты.
+- Grafana OSS: без опубликованного порта, только internal monitoring; через SSH доступна на 127.0.0.1:13000 ноутбука, anonymous Viewer. Нет первоначального admin-пользователя, basic-login, signup или редактирования provisioned dashboard/datasource. Не подключайте существующий чужой том Grafana: отключение первоначального admin не удаляет прежние аккаунты.
 - Все новые службы непривилегированные, read-only rootfs, cap_drop ALL, no-new-privileges; writable только собственные named volumes и ограниченный noexec tmpfs. Лимиты exporter 192m/0.25 CPU/64 PID, Prometheus 256m/0.5 CPU/64 PID, Grafana 256m/0.5 CPU/128 PID.
 - Отчёты и labels не содержат email, текстов, рецептов, user/request/session ID. Не добавляйте их в exporter. Участие в счётчиках не зависит от настроек вкусов/истории.
 - Dashboard не создаёт alerts. SMTP, внешняя телеметрия, обновления, маркетплейс и установка внешних plugins отключены. monitoring — internal сеть; у Grafana/Prometheus нет сети приложения или data.
@@ -24,7 +24,7 @@ Grafana bootstrap создаёт собственный случайный appli
 
 ## Установка оператором
 
-Ниже — действия оператора после review, проверок и выпуска совместимого backend. Сначала перенесите в /opt/smartbite только эти monitoring-файлы. Убедитесь, что локально уже существует проверенный smartbite-backend:20261219-social-monitoring. Exporter обязан использовать тот же проверенный app-image: при следующем обновлении приложения согласованно обновляйте и его, не подставляйте latest.
+Ниже — действия оператора после review, проверок и выпуска совместимого backend. Сначала перенесите в /opt/smartbite только эти monitoring-файлы и scripts/monitoring_access.py. Убедитесь, что локально уже существует проверенный smartbite-backend:20261219-social-monitoring. Exporter обязан использовать тот же проверенный app-image: при следующем обновлении приложения согласованно обновляйте и его, не подставляйте latest.
 
 Не печатайте .env.production или развёрнутую конфигурацию с её значениями. Команды не требуют изменения существующего env, нового admin email или пароля. DATABASE_URL подставляется Compose из штатной защищённой настройки.
 
@@ -55,18 +55,29 @@ docker compose --env-file .env.production -p smartbite \
   --profile monitoring up -d --no-deps --no-build metrics-exporter prometheus grafana
 ~~~
 
-Проверить контейнеры, фактические image ID/digest, лимиты, сети и host binding. IDs PostgreSQL/Caddy/egress не должны измениться. Отдельно проверить /health, /ready и Prometheus target из внутреннего окружения, datasource health и provisioned dashboard через Grafana API. Нужна также проверка JSON/PromQL и запросов панелей. Статические guards не заменяют эти runtime-проверки.
+Проверить контейнеры, фактические image ID/digest, лимиты, сети и отсутствие опубликованных портов. IDs PostgreSQL/Caddy/egress не должны измениться. Отдельно проверить /health, /ready и Prometheus target из внутреннего окружения, datasource health и provisioned dashboard через Grafana API. Нужна также проверка JSON/PromQL и запросов панелей. Статические guards не заменяют эти runtime-проверки.
 
 ## Как открыть
 
-На ноутбуке, используя уже настроенный SSH-хост:
+Порты всех трёх служб не публикуются. В проверенном Docker internal-only сеть не дала рабочего localhost binding: PortBindings был задан, но host-порт не слушал. Не добавляйте внешнюю сеть, host-network, Caddy-маршрут или отдельный прокси ради обхода. Используется обычный SSH local-forward: SSH-сервер VPS соединяется с private IPv4 Grafana внутри bridge-сети.
+
+На VPS после запуска мониторинга выполните read-only помощник:
 
 ~~~sh
-ssh -N -o ExitOnForwardFailure=yes \
-  -L 127.0.0.1:13000:127.0.0.1:13000 smartbite-vps
+python3 /opt/smartbite/scripts/monitoring_access.py --ssh-host smartbite-vps
 ~~~
 
-Адрес: http://127.0.0.1:13000/ . Dashboard UID: smartbite-daily-snapshot; folder SmartBite. Логин и пароль не нужны. Не меняйте host binding на 0.0.0.0 и не добавляйте маршрут Caddy. Доступ к локальному порту имеют доверенные пользователи VPS/ноутбука; SSH-туннель не заменяет контроль доступа к самим машинам.
+Он выбирает единственный running container с Compose labels project=smartbite/service=grafana на локальном Docker socket. Читает только явно выбранные metadata, без Config.Env/credential-файлов: проверяет healthy, закреплённый image/digest, readonly/caps/лимиты, отсутствие published ports и ровно одну internal smartbite_monitoring сеть. Docker-подкоманды ограничены 5 с, общий бюджет 10 с. Если состояние не подходит, команда завершится с закрытой ошибкой без сырого вывода Docker.
+
+Выданную SSH-команду запустите в терминале НА MAC, с уже настроенным SSH-алиасом smartbite-vps. Она имеет вид (IPv4 ниже только пример, не фиксированный адрес):
+
+~~~sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:13000:172.20.0.4:3000 smartbite-vps
+~~~
+
+Помощник только печатает команду: не запускает SSH, контейнеры, exec, сборку, Compose или изменения конфигурации. IP берётся заново; после пересоздания Grafana повторите помощник на VPS и перезапустите туннель. При коллизии локального порта сначала завершите прежний свой туннель, не меняйте адрес привязки на 0.0.0.0.
+
+Адрес на ноутбуке: http://127.0.0.1:13000/ . Dashboard UID: smartbite-daily-snapshot; folder SmartBite. Логин и пароль не нужны. Для Host/root_url используется именно 127.0.0.1, не private IP в адресной строке. /api/health при hide_version=true показывает состояние БД без версии; версию проверяют по закреплённому image/digest, не включают её выдачу. Доступ к Docker/SSH и localhost имеют доверенные пользователи VPS/ноутбука; туннель не заменяет контроль доступа к машинам.
 
 ## Что показывают графики
 

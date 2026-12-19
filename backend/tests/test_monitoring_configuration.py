@@ -19,7 +19,7 @@ def ini():
 def dashboard():
     return json.loads((MON / "dashboards/smartbite-snapshot.json").read_text())
 
-def test_profile_preserves_app_and_never_publishes_metrics():
+def test_profile_preserves_app_and_never_publishes_any_monitoring_ports():
     value = compose()
     assert set(value["services"]) == {"metrics-exporter", "prometheus", "grafana"}
     assert value["networks"] == {"monitoring": {"internal": True}}
@@ -27,8 +27,7 @@ def test_profile_preserves_app_and_never_publishes_metrics():
     base = yaml.safe_load((ROOT / "compose.production.yaml").read_text())
     assert base["networks"]["data"]["internal"] is True
     services = value["services"]
-    assert services["grafana"]["ports"] == ["127.0.0.1:13000:3000"]
-    assert not services["prometheus"].get("ports") and not services["metrics-exporter"].get("ports")
+    assert all(not service.get("ports") for service in services.values())
     for item in services.values():
         assert item["profiles"] == ["monitoring"]
         assert not item.get("build") and not item.get("privileged")

@@ -96,8 +96,6 @@ services:
     environment:
       GOMAXPROCS: "1"
       GOMEMLIMIT: 160MiB
-    ports:
-      - "127.0.0.1:13000:3000"
     volumes:
       - ./deploy/monitoring/grafana.ini:/etc/grafana/grafana.ini:ro
       - ./deploy/monitoring/grafana-entrypoint.sh:/etc/grafana/smartbite-entrypoint.sh:ro
