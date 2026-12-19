@@ -284,18 +284,15 @@ test("Поздние ответы каталога и начального со�
   assert.doesNotMatch(h.html(), /Моя сохранённая этикетка/);
 });
 
-test("Поздний поиск этикетки отменяется при смене рецепта и не переносит источник", async () => {
-  const h = await ready();
-  const barcode = h.nodes().find((node) => node.type === "input" && node.props.placeholder === "8–14 цифр с упаковки");
-  barcode.props.onChange({ target: { value: "12345678" } }); await h.settle();
-  const button = h.nodes().find((node) => node.type === "button" && text(node) === "Найти товар");
-  const pending = button.props.onClick(); await h.settle();
-  const lookup = h.calls.at(-1);
+test("Поздний пересчёт сохранённой этикетки отменяется при смене рецепта и не переносит источник", async () => {
+  const h = await ready(); const pending = h.submit(); await h.settle();
+  const calculation = h.calls.at(-1);
   h.update({ recipe: { ...recipe, id: 22 } }); await h.settle();
-  assert.equal(lookup.init.signal.aborted, true);
-  lookup.resolve(product({ id: "off:12345678", name: "OLD_LABEL", source: "OLD_SOURCE" }));
+  assert.equal(calculation.init.signal.aborted, true);
+  calculation.resolve(saved(125, { result: calculated(125, { items: [{ food_id: "off:12345678", grams: 125,
+    product: product({ id: "off:12345678", name: "OLD_LABEL", source: "OLD_SOURCE" }), nutrients: facts }] }) }));
   await pending; await h.settle();
-  assert.doesNotMatch(h.html(), /OLD_LABEL|OLD_SOURCE/);
+  assert.doesNotMatch(h.html(), /OLD_LABEL|OLD_SOURCE/); h.unmount();
 });
 
 test("Повтор submit не дублирует запрос, закрытая форма не получает позднюю ошибку", async () => {
@@ -369,4 +366,33 @@ test("Сохранённый российский товар остаётся д
   assert.equal(h.calls.find((call) => call.url === "/api/recipes/11/nutrition").init.headers["X-Nutrition-Catalog"], "russian");
   assert.equal(h.nodes().find((node) => node.type === "select").props.value, russian.id);
   assert.match(h.html(), /Сохранённая российская этикетка/); h.unmount();
+});
+
+
+test("Внешнего поиска и ввода штрихкода нет, ручная этикетка и локальный расчёт остаются", async () => {
+  const h = await ready();
+  assert.doesNotMatch(h.html(), /штрихкод|Найти товар|openfoodfacts/i);
+  assert.match(h.html(), /Своя этикетка|Значения с этикетки на 100 г/);
+  assert.ok(h.calls.every((call) => !call.url.includes("/nutrition/product/")));
+  await h.writeMass("100 г"); const pending = h.submit(); await h.settle();
+  const call = h.calls.at(-1); assert.equal(call.init.method, "PUT");
+  const body = JSON.parse(call.init.body); assert.equal(body.items[0].food_id, "manual");
+  call.resolve(saved(100)); await pending; await h.settle();
+  assert.ok(h.calls.every((call) => !call.url.includes("/nutrition/product/"))); h.unmount();
+});
+
+test("Прежний off-снимок читается и пересчитывается локально без внешней ссылки или поиска", async () => {
+  const off = product({ id: "off:12345678", name: "Моя прежняя упаковка", source: "Open Food Facts (ODbL)",
+    source_url: "https://world.openfoodfacts.org/product/12345678" });
+  const snapshot = (grams) => saved(grams, { items: [{ ...ingredient, grams, food_id: off.id }],
+    result: calculated(grams, { items: [{ food_id: off.id, grams, product: off, nutrients: facts }] }) });
+  const h = await ready({}, snapshot(125));
+  assert.equal(h.nodes().find((node) => node.type === "select").props.value, off.id);
+  assert.match(h.html(), /ранее сохранённая этикетка/);
+  assert.ok(h.nodes().every((node) => node.type !== "a" || !String(node.props.href).includes("openfoodfacts")));
+  await h.writeMass("150 г"); const pending = h.submit(); await h.settle();
+  const call = h.calls.at(-1); assert.equal(JSON.parse(call.init.body).items[0].food_id, off.id);
+  call.resolve(snapshot(150)); await pending; await h.settle();
+  assert.equal(h.nodes().find((node) => node.type === "select").props.value, off.id);
+  assert.ok(h.calls.every((call) => !call.url.includes("/nutrition/product/"))); h.unmount();
 });

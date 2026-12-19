@@ -74,14 +74,10 @@ def catalog(q: str = Query(default="", max_length=100),
     return search_catalog(q, include_russian=nutrition_catalog == "russian")
 
 
-@router.get("/product/{barcode}", response_model=Food)
+@router.get("/product/{barcode}", response_model=Food, include_in_schema=False)
 def product(barcode: str):
-    try:
-        return labels.get(barcode)
-    except ProductNotFound as error:
-        raise HTTPException(404, detail=str(error)) from error
-    except NutritionUnavailable as error:
-        raise HTTPException(503, detail=str(error)) from error
+    raise HTTPException(410, detail="Поиск товаров по штрихкоду отключён. "
+                        "Выберите продукт из справочника или введите значения с этикетки.")
 
 
 @router.post("/estimate", response_model=NutritionResult)

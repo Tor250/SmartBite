@@ -90,11 +90,11 @@ def test_nutrition_api_is_public_and_validated(api_client, monkeypatch):
         def get(self, _code): raise ProductNotFound("Нет товара")
     Missing.cached = Missing.get
     monkeypatch.setattr(nutrition_api, "labels", Missing())
-    assert api_client.get("/api/nutrition/product/12345678").status_code == 404
+    assert api_client.get("/api/nutrition/product/12345678").status_code == 410
     assert api_client.post("/api/nutrition/estimate", json={"items": [{"name": "хлеб", "food_id": "off:12345678", "grams": 100}]}).status_code == 422
     class Unavailable:
         def get(self, _code): raise NutritionUnavailable("Временно недоступно")
     Unavailable.cached = Unavailable.get
     monkeypatch.setattr(nutrition_api, "labels", Unavailable())
-    assert api_client.get("/api/nutrition/product/12345678").status_code == 503
+    assert api_client.get("/api/nutrition/product/12345678").status_code == 410
     assert api_client.post("/api/nutrition/estimate", json={"items": [{"name": "хлеб", "food_id": "off:12345678", "grams": 100}]}).status_code == 503

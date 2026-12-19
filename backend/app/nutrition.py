@@ -140,7 +140,7 @@ class OpenFoodFactsCatalog:
             if value and self.clock() - value[0] < 86400:
                 self.cache.move_to_end(barcode)
                 return value[1]
-        raise ProductNotFound("Сначала найдите товар по штрихкоду; сохранённая этикетка отсутствует или устарела.")
+        raise ProductNotFound("Сохранённая этикетка недоступна. Выберите продукт из локального справочника или введите данные этикетки.")
 
     def get(self, barcode: str) -> dict:
         if not re.fullmatch(r"\d{8,14}", barcode):
