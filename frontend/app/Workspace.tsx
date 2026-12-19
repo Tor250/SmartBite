@@ -661,15 +661,15 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     return (
     <main className="page-shell" data-theme={theme} data-design={DEFAULT_DESIGN}>
       <header className="topbar">
-        <Link className="brand" href="/" aria-label="SmartBite — главная"><span className="brand-symbol">sb</span><span>smartbite</span></Link>
+        <Link className="brand" href="/" aria-label="SmartBite — главная"><span className="brand-name">SmartBite</span><span className="brand-caption">Личная книга рецептов</span></Link>
         <div className="top-actions">
-          <nav className="main-nav" aria-label="Основные разделы"><Link href="/" aria-current={view === "form" ? "page" : undefined}>Подобрать</Link>{token && <><Link href={favoritesHref} aria-current={pathname === "/favorites" ? "page" : undefined}>Избранное</Link><Link href={historyHref} aria-current={pathname === "/history" ? "page" : undefined}>История</Link></>}<Link href="/help" aria-current={view === "help" ? "page" : undefined}>Как это работает</Link></nav>
           <button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={theme === "day" ? "Включить ночную расцветку" : "Включить дневную расцветку"} title={theme === "day" ? "Ночная расцветка" : "Дневная расцветка"}>
             {theme === "day" ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></svg>}
           </button>
           {token && canViewAnalytics && <button className="text-button analytics-link" onClick={() => { setAnalyticsOpen(true); void refreshAnalytics(); }}>Аналитика</button>}
           {token ? <Link className="account-chip" href="/profile" aria-label="Мой профиль">Мой профиль</Link> : <button className="button button-outline" disabled={loading} onClick={() => { setError(""); setAccountOpen(true); }}>Войти</button>}
         </div>
+        <nav className="main-nav" aria-label="Основные разделы"><Link href="/" aria-current={view === "form" ? "page" : undefined}>Подобрать</Link>{token && <><Link href={favoritesHref} aria-current={pathname === "/favorites" ? "page" : undefined}>Избранное</Link><Link href={historyHref} aria-current={pathname === "/history" ? "page" : undefined}>История</Link></>}<Link href="/help" aria-current={view === "help" ? "page" : undefined}>Как это работает</Link></nav>
       </header>
 
       {analyticsOpen && token && canViewAnalytics && <section className="analytics-panel" aria-label="Аналитика SmartBite">
@@ -757,7 +757,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
       {token && view === "form" && <section className="history-section"><div className="history-heading"><div><p className="section-overline">ВАШИ ИДЕИ</p><h2>Недавние рецепты</h2></div><button className="text-button" type="button" onClick={() => router.push("/history")}>Вся история →</button></div>{historyError && <div className="error-box" role="alert">{historyError}<button type="button" className="text-button" onClick={() => setAccountRefresh((value) => value + 1)}>Повторить загрузку</button></div>}{historyLoading ? <p role="status">Загружаем историю…</p> : history.length ? <div className="history-list">{history.slice(0, 6).map((item) => <button className="history-item" disabled={loading} type="button" key={item.id} onClick={() => openHistory(item)}><span className="history-bullet">✳</span><span><strong>{item.title}</strong><small>{item.mode === "from_products" ? "Из продуктов дома" : "По пожеланиям"}</small></span><span className="history-arrow">↗</span></button>)}</div> : !historyError && <p className="history-empty">Сгенерируйте первый рецепт — он появится здесь.</p>}</section>}
 
-      <footer className="footer"><Link className="brand footer-brand" href="/"><span className="brand-symbol">sb</span><span>smartbite</span></Link><span>Идеи для кухни, которая у вас есть.</span><span>Рецепты требуют проверки перед приготовлением.</span></footer>
+      <footer className="footer"><Link className="brand footer-brand" href="/"><span className="brand-name">SmartBite</span></Link><span>Идеи для кухни, которая у вас есть.</span><span>Рецепты требуют проверки перед приготовлением.</span></footer>
 
       {notice && <div className="toast" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Закрыть уведомление">×</button></div>}
       {error && accountOpen && <div className="toast toast-error" role="alert">{error}<button onClick={() => setError("")} aria-label="Закрыть уведомление">×</button></div>}

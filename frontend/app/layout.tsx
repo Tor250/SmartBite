@@ -9,6 +9,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ru">
+      <head><link rel="preload" href="/fonts/pt-serif-regular-v19.ttf" as="font" type="font/ttf" crossOrigin="anonymous" /></head>
       <body>{children}</body>
     </html>
   );

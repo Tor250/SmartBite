@@ -54,7 +54,7 @@ export default function MvpPage() {
     <main className="mvp-page" data-design="editorial">
       <header className="mvp-header">
         <a className="mvp-brand" href="/mvp" aria-label="SmartBite — MVP">
-          <span className="mvp-brand-mark">sb</span> smartbite
+          <span className="brand-name">SmartBite</span>
         </a>
         <span className="mvp-edition">Демонстрационная версия</span>
       </header>

@@ -1,0 +1,24 @@
+{
+  "family": "PT Serif",
+  "license": "SIL OFL 1.1",
+  "license_source": "https://raw.githubusercontent.com/google/fonts/main/ofl/ptserif/OFL.txt",
+  "stylesheet_source": "https://fonts.googleapis.com/css2?family=PT+Serif:wght@400;700&display=swap",
+  "files": [
+    {
+      "file": "pt-serif-regular-v19.ttf",
+      "weight": 400,
+      "url": "https://fonts.gstatic.com/s/ptserif/v19/EJRVQgYoZZY2vCFuvDFR.ttf",
+      "bytes": 202596,
+      "sha256": "6902e32186c45fd344901f936d563fe61dfd8d29133e3d97f7163c86b08ede9c",
+      "russian_latin_digits_verified": true
+    },
+    {
+      "file": "pt-serif-bold-v19.ttf",
+      "weight": 700,
+      "url": "https://fonts.gstatic.com/s/ptserif/v19/EJRSQgYoZZY2vCFuvAnt65qV.ttf",
+      "bytes": 183172,
+      "sha256": "86fe68d3c03f693cfeb3bfa2410273d3f688c712581d738201bf69fb832545fc",
+      "russian_latin_digits_verified": true
+    }
+  ]
+}
