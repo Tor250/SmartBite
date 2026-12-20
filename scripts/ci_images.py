@@ -14,14 +14,48 @@ REVISION = re.compile(r"[0-9a-f]{40}\Z")
 REGISTRY = re.compile(r"(?:ghcr\.io|registry\.gitlab\.com)/[a-z0-9][a-z0-9._/-]*\Z")
 
 
+def push_failure_code(stdout, stderr):
+    """Возвращает только закрытый код; исходный вывод реестра не раскрывается."""
+    output = ((stdout or "")[-32768:] + "\n" + (stderr or "")[-32768:]).casefold()
+    if output.strip() == "eof":
+        return "registry_connection_failed"
+    groups = (
+        ("registry_quota_exceeded", ("quota exceeded", "storage limit", "billing limit")),
+        ("registry_rate_limited", ("toomanyrequests", "too many requests", "rate limit")),
+        ("registry_unavailable", ("500 internal server error", "502 bad gateway", "503 service unavailable",
+                                   "504 gateway timeout", "http status: 500", "http status: 502",
+                                   "http status: 503", "http status: 504")),
+        ("registry_authentication_failed", ("unauthorized", "authentication required", "invalid token")),
+        ("registry_permission_denied", ("permission_denied", "permission denied", "write_package",
+                                        "requested access to the resource is denied", "403 forbidden",
+                                        "insufficient_scope", "installation not allowed")),
+        ("registry_manifest_rejected", ("manifest invalid", "manifest_invalid", "blob unknown", "blob_unknown")),
+        ("registry_connection_failed", ("i/o timeout", "connection reset", "connection refused",
+                                        "tls handshake timeout", "no such host", "network is unreachable",
+                                        "unexpected eof", ": eof", "\neof")),
+    )
+    for code, patterns in groups:
+        if any(pattern in output for pattern in patterns):
+            return code
+    return "registry_push_failed"
+
+
 def checked(args, *, env=None, data=None, timeout=600):
     """Не печатает вывод Docker, где могут оказаться реквизиты реестра."""
+    publishing = list(args[:2]) == ["docker", "push"]
     try:
         value = subprocess.run(args, cwd=ROOT, env=env, input=data, capture_output=True,
                                text=True, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
+        if publishing:
+            code = "registry_timeout" if isinstance(error, subprocess.TimeoutExpired) else "registry_command_unavailable"
+            raise RuntimeError("Публикация не подтверждена. Закрытая причина: " + code + ".") from None
         raise RuntimeError("Команда недоступна или превышен лимит времени; проверьте состояние запуска.") from error
     if value.returncode:
+        if publishing:
+            code = push_failure_code(value.stdout, value.stderr)
+            raise RuntimeError("Не пройдена публикация образа. Закрытая причина: " + code
+                               + ". Код: " + str(value.returncode))
         raise RuntimeError("Не пройдена стадия: " + " ".join(args[:3]) + ". Код: " + str(value.returncode))
     return value.stdout.strip()
 
