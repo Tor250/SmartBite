@@ -46,7 +46,7 @@ jobs:
           deploy = os.environ["WANT_DEPLOY"] == "true"
           if (publish or deploy) and os.environ["GITHUB_REF"] != os.environ["DEFAULT_REF"]:
               raise SystemExit("Публикация и production допускаются только с основной ветки.")
-          if deploy and (not publish or os.environ["CONFIRMATION"] != "DEPLOY "):
+          if deploy and (not publish or os.environ["CONFIRMATION"] != "DEPLOY"):
               raise SystemExit("Для выпуска нужны publish_images и отдельное DEPLOY.")
           PY
 
