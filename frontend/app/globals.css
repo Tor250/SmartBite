@@ -710,7 +710,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .feedback-kind input, .feedback-attachment input { flex: none; width: 20px; height: 20px; margin-top: 3px; accent-color: var(--button-dark); }
 .feedback-comment { display: block; font-size: 16px; line-height: 1.6; margin-bottom: 20px; }
 .feedback-comment textarea { display: block; width: 100%; min-height: 150px; margin-top: 8px; padding: 12px; border: 1px solid var(--input-border); background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.6; resize: vertical; }
-.feedback-preview { max-height: 240px; overflow: auto; padding: 14px; border: 1px solid var(--input-border); background: var(--surface-soft); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; line-height: 1.6; }
+.feedback-preview { max-height: 320px; overflow: auto; padding: 14px; border: 1px solid var(--input-border); background: var(--surface-soft); color: var(--ink); overflow-wrap: anywhere; font: inherit; font-size: 16px; line-height: 1.6; }
+.feedback-preview > div + div { margin-top: 14px; }
+.feedback-preview dt { font-weight: 700; }
+.feedback-preview dd { margin: 4px 0 0; white-space: pre-wrap; }
+.feedback-note code { overflow-wrap: anywhere; font: inherit; }
+.error-box .problem-report { display: block; min-height: 44px; margin-top: 12px; background: var(--surface-panel); color: var(--ink); border-color: var(--input-border); }
 .feedback-note { font-size: 14px; color: var(--ink-muted); line-height: 1.65; }
 .feedback-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 24px; }
 .feedback-error { padding: 14px; background: var(--error-bg); color: var(--error-ink); line-height: 1.6; }

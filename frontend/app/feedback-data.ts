@@ -102,6 +102,33 @@ export function feedbackSnapshot(context?: FeedbackContext): FeedbackContext {
   return snapshot;
 }
 
+const INPUT_LABELS: Record<string, string> = {
+  products_text: "Продукты", products: "Продукты списком", description: "Пожелания к рецепту",
+  preferences: "Вкусы и стиль", exclusions: "Исключить продукты", equipment: "Посуда и техника",
+  request_context: "Что ещё учесть", instruction: "Что изменить в рецепте",
+  difficulty_min: "Сложность — от", difficulty_max: "Сложность — до",
+  ai_review_enabled: "Дополнительная ИИ-проверка",
+};
+
+// Превью строится из того же ограниченного снимка, который разрешён для отправки.
+export function feedbackPreview(value: unknown): { label: string; value: string }[] {
+  const input = feedbackInput(value);
+  if (!input) return [];
+  const rows: { label: string; value: string }[] = [];
+  for (const [field, label] of Object.entries(INPUT_LABELS)) {
+    if (!Object.hasOwn(input, field)) continue;
+    const item = input[field];
+    const text = Array.isArray(item) ? item.join("\n") :
+      typeof item === "boolean" ? item ? "Включена" : "Выключена" : String(item);
+    rows.push({ label, value: text || "Не указано" });
+  }
+  if (Array.isArray(input.truncated_fields) && input.truncated_fields.length) rows.push({
+    label: "Сокращено из-за ограничения размера",
+    value: input.truncated_fields.map((field) => INPUT_LABELS[String(field)]).filter(Boolean).join(", "),
+  });
+  return rows;
+}
+
 export function feedbackPayload(
   kind: FeedbackKind, comment: string, attachInput: boolean, context?: FeedbackContext,
 ): FeedbackPayload {

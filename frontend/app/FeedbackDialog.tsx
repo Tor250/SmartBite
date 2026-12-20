@@ -3,11 +3,13 @@
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import {
-  FEEDBACK_COMMENT_LIMIT, FeedbackContext, FeedbackKind, feedbackPayload, feedbackSnapshot,
+  FEEDBACK_COMMENT_LIMIT, FeedbackContext, FeedbackKind, feedbackPayload, feedbackPreview, feedbackSnapshot,
 } from "./feedback-data";
 
 export type { FeedbackContext } from "./feedback-data";
-export type FeedbackDialogProps = { onClose: () => void; token?: string; context?: FeedbackContext };
+export type FeedbackDialogProps = {
+  onClose: () => void; token?: string; context?: FeedbackContext; initialKind?: FeedbackKind;
+};
 
 function sendingError(caught: unknown): string {
   if (caught instanceof ApiError) {
@@ -19,10 +21,10 @@ function sendingError(caught: unknown): string {
   return "Не удалось подтвердить отправку. Комментарий и выбор вложения сохранены; попробуйте ещё раз.";
 }
 
-export default function FeedbackDialog({ onClose, token, context }: FeedbackDialogProps) {
+export default function FeedbackDialog({ onClose, token, context, initialKind = "feedback" }: FeedbackDialogProps) {
   const id = "feedback-" + useId();
   const [snapshot] = useState(() => feedbackSnapshot(context));
-  const [kind, setKind] = useState<FeedbackKind>("feedback");
+  const [kind, setKind] = useState<FeedbackKind>(initialKind === "problem" ? "problem" : "feedback");
   const [comment, setComment] = useState("");
   const [attach, setAttach] = useState(false);
   const [pending, setPending] = useState(false);
@@ -143,8 +145,13 @@ export default function FeedbackDialog({ onClose, token, context }: FeedbackDial
           <label><input type="checkbox" checked={attach} disabled={pending}
             onChange={(event) => { if (!request.current) setAttach(event.target.checked); }} />Прикрепить ввод последнего запроса</label>
           <p className="feedback-note">Почта, профиль и пароли автоматически не прикладываются. Проверьте содержимое перед отправкой.</p>
-          {attach && <pre className="feedback-preview" aria-label="Ввод, который будет приложен">{JSON.stringify(snapshot.input, null, 2)}</pre>}
+          {attach && <dl className="feedback-preview" tabIndex={0} aria-label="Ввод, который будет приложен">
+            {feedbackPreview(snapshot.input).map((row) => <div key={row.label}>
+              <dt>{row.label}</dt><dd>{row.value}</dd>
+            </div>)}
+          </dl>}
         </> : <p className="feedback-note">Нет ввода последнего запроса для приложения.</p>}
+        {snapshot.requestId && <p className="feedback-note">К обращению добавится код последнего запроса: <code>{snapshot.requestId}</code>.</p>}
       </section>
       {error && <p className="feedback-error" role="alert">{error}</p>}
       <div className="feedback-actions">

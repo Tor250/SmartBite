@@ -115,11 +115,11 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [accountRefresh, setAccountRefresh] = useState(0);
   const [recipeAction, setRecipeAction] = useState(false);
   const [error, setError] = useState("");
-  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState<"feedback" | "problem" | null>(null);
   const lastGeneration = useRef<{ owner: string; context: FeedbackContext } | null>(null);
   const [loading, setLoading] = useState(false);
   const [token, setToken] = useState("");
-  useEffect(() => { setFeedbackOpen(false); }, [token]);
+  useEffect(() => { setFeedbackOpen(null); }, [token]);
   const [email, setEmail] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
   const [needsVerification, setNeedsVerification] = useState(false);
@@ -289,8 +289,6 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setError("");
     setNotice("");
     setLoading(true);
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 35_000);
     let feedbackFlight: typeof lastGeneration.current = null;
     try {
       const payload = requestPayload();
@@ -301,7 +299,6 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       if ((payload.description?.length ?? 0) > 1000) throw new Error("Сократите пожелания до 1000 символов. Текст остался в форме.");
       const result = await api<Recipe>(endpoint, {
         method: "POST",
-        signal: controller.signal,
         body: JSON.stringify(payload),
       }, token || undefined);
       rememberResult(result, requestAfterGeneration(payload, result));
@@ -320,11 +317,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         lastGeneration.current.context = { ...lastGeneration.current.context,
           requestId: caught.requestId, errorCode: caught.code || undefined, status: caught.status };
       }
-      setError(caught instanceof Error && caught.name === "AbortError"
-        ? "Генератор не ответил вовремя. Все поля запроса сохранены; попробуйте ещё раз."
-        : generationErrorMessage(caught, "Не удалось получить рецепт."));
+      setError(generationErrorMessage(caught, "Не удалось получить рецепт."));
     } finally {
-      window.clearTimeout(timeout);
       setLoading(false);
     }
   }
@@ -689,18 +683,18 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
           {token && canViewAnalytics && <button className="text-button analytics-link" onClick={() => { setAnalyticsOpen(true); void refreshAnalytics(); }}>Аналитика</button>}
           {token ? <Link className="account-chip" href="/profile" aria-label="Мой профиль">Мой профиль</Link> : <button className="button button-outline" disabled={loading} onClick={() => { setError(""); setAccountOpen(true); }}>Войти</button>}
         </div>
-        <nav className="main-nav" aria-label="Основные разделы"><Link href="/" aria-current={view === "form" ? "page" : undefined}>Подобрать</Link>{token && <><Link href={favoritesHref} aria-current={pathname === "/favorites" ? "page" : undefined}>Избранное</Link><Link href={historyHref} aria-current={pathname === "/history" ? "page" : undefined}>История</Link></>}<Link href="/help" aria-current={view === "help" ? "page" : undefined}>Как это работает</Link><button className="text-button feedback-open" type="button" onClick={() => setFeedbackOpen(true)}>Обратная связь</button></nav>
+        <nav className="main-nav" aria-label="Основные разделы"><Link href="/" aria-current={view === "form" ? "page" : undefined}>Подобрать</Link>{token && <><Link href={favoritesHref} aria-current={pathname === "/favorites" ? "page" : undefined}>Избранное</Link><Link href={historyHref} aria-current={pathname === "/history" ? "page" : undefined}>История</Link></>}<Link href="/help" aria-current={view === "help" ? "page" : undefined}>Как это работает</Link><button className="text-button feedback-open" type="button" onClick={() => setFeedbackOpen("feedback")}>Обратная связь</button></nav>
       </header>
       {feedbackOpen && <FeedbackDialog token={token || undefined}
         context={lastGeneration.current?.owner === token ? lastGeneration.current.context : undefined}
-        onClose={() => setFeedbackOpen(false)} />}
+        initialKind={feedbackOpen} onClose={() => setFeedbackOpen(null)} />}
 
       {analyticsOpen && token && canViewAnalytics && <section className="analytics-panel" aria-label="Аналитика SmartBite">
         <div className="analytics-title"><div><p className="section-overline">СВОДКА</p><h2>Как пользуются SmartBite</h2></div><button className="text-button" onClick={() => setAnalyticsOpen(false)}>Закрыть</button></div>
         <OperationsReport token={token} />
       </section>}
 
-      {view === "recipe" && error && <div className="error-box" role="alert">{error}</div>}
+      {view === "recipe" && error && <div className="error-box" role="alert">{error}<button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
       {view === "help" ? <HelpPage /> : view === "profile" || view === "library" || (view === "recipe" && pathname !== "/recipes/current") && !token ? (
         !authReady || historyLoading ? <p role="status">Загружаем личные данные…</p> : !token ? <section className="library-empty"><h1>Войдите в аккаунт</h1><p>Профиль, история и избранное доступны после входа.</p><button className="button button-primary" onClick={() => setAccountOpen(true)}>Войти</button></section> : view === "profile" ? <ProfilePage profile={profileData} providers={providers} healthContextAvailable={healthContextAvailable} onSave={saveFullProfile} onDelete={deleteFullAccount} onLogout={logout} loading={loading || profileData.email !== email} /> : <RecipeLibrary token={token} kind={pathname === "/favorites" ? "saved" : "history"} onOpen={openHistory} onNew={() => setView("form")} />
       ) : <div className={`content-grid ${view === "recipe" ? "show-recipe" : "show-form"}`} id="top">
@@ -730,7 +724,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             <div className="field"><label htmlFor="request-provider">Генератор</label><select id="request-provider" value={provider} onChange={(event) => setProvider(event.target.value as ProviderName)}>{providers.map((value) => <option key={value.id} value={value.id} disabled={!value.available}>{value.name}{value.available ? "" : " — не подключён"}</option>)}</select></div>
             <label className="profile-toggle request-review"><input type="checkbox" checked={aiReview} onChange={(event) => setAiReview(event.target.checked)} /><span><strong>Дополнительная ИИ-проверка</strong><small>Проверить рецепт отдельным запросом модели перед показом. Это займёт больше времени.</small></span></label>
             <div className="safety-note"><span aria-hidden="true">i</span><p>Проверка учитывает только названия из ограниченного словаря. Она не выявляет скрытые компоненты и следы перекрёстного загрязнения и не является медицинской гарантией.</p></div>
-            {error && <div className="error-box" role="alert">{error}<small>Ваш запрос остался в форме.</small></div>}
+            {error && <div className="error-box" role="alert">{error}<small>Ваш запрос остался в форме.</small><button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
             <button className="button button-primary submit-button" type="submit" disabled={loading}>{loading ? <><span className="spinner" /> Готовим идею…</> : <>Подобрать рецепт <span aria-hidden="true">↗</span></>}</button>
             <p className="account-hint">Ввод и результат проверки сохраняются в закрытом журнале диагностики до 7 дней. Не указывайте пароли и коды доступа.</p>
             <p className="account-hint">{token ? profileData.save_history ? `История сохранится в аккаунте ${email}` : "История отключена: результат можно сохранить вручную." : <>Можно попробовать без входа. <button type="button" onClick={() => setAccountOpen(true)}>Войдите</button>, чтобы сохранять историю и отзывы.</>}</p>
@@ -742,7 +736,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             <RecipePresented receipt={recipe.presentation_receipt} token={token || undefined} elementId="recipe-result" />
             {returnToLibrary && <button className="text-button" type="button" onClick={() => router.push(returnToLibrary)}>← К списку с фильтрами</button>}
             <div className="recipe-navigation"><button className="text-button" type="button" disabled={loading || recipeAction} onClick={() => { setView("form"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>← Изменить запрос</button><button className="button button-outline" type="button" onClick={regenerateRecipe} disabled={loading || recipeAction}>{loading ? "Готовим…" : "Другой рецепт по тем же вводным"}</button></div>
-            {error && <div className="error-box" role="alert">{error}<small>Текущий рецепт остался на экране.</small></div>}
+            {error && <div className="error-box" role="alert">{error}<small>Текущий рецепт остался на экране.</small><button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
             <div className="result-topline"><span className="result-label"><i /> {recipe.generator === "ai" ? "РЕЦЕПТ ГОТОВ" : "ДЕМО-РЕЖИМ"}</span>{recipe.preparation_time_minutes && <span className="time-badge">◷ {recipe.preparation_time_minutes} мин</span>}</div>
             <h2>{recipe.title}</h2>
             {!!recipe.input_products?.length && <p className="recipe-input-summary"><strong>Распознаны продукты:</strong> {recipe.input_products.join(", ")}</p>}

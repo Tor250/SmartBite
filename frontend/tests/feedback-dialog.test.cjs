@@ -338,3 +338,46 @@ test("Лимиты списков вложения совпадают с тек�
   assert.equal(input.preferences.length,30);
   assert.equal(input.equipment.length,12);
 });
+
+test("Переход из ошибки выбирает проблему, обычное открытие оставляет отзыв", async () => {
+  for (const initialKind of [undefined, "feedback", "problem"]) {
+    const h = await ready({ context: CONTEXT, initialKind });
+    const selected = h.nodes().find((node) => node.props.type === "radio" && node.props.checked);
+    assert.equal(selected.props.value, initialKind || "feedback");
+    assert.equal(h.nodes().find((node) => node.props.type === "checkbox").props.checked, false);
+    await h.changeComment("Комментарий"); await h.submit();
+    assert.equal(JSON.parse(h.calls[0].init.body).kind, initialKind || "feedback");
+    assert.equal(Object.hasOwn(JSON.parse(h.calls[0].init.body), "input"), false); h.unmount();
+  }
+});
+
+test("Превью имеет русские подписи, сохраняет переносы и доступно с клавиатуры", async () => {
+  const h = await ready({ context: { ...CONTEXT, input: { ...CONTEXT.input, description: "Мягкий вкус\nНа двоих" } } });
+  assert.doesNotMatch(h.html(), /Мягкий вкус/);
+  await h.attach(true);
+  const preview = h.nodes().find((node) => node.type === "dl");
+  assert.equal(preview.props.tabIndex, 0);
+  assert.equal(preview.props["aria-label"], "Ввод, который будет приложен");
+  const labels = h.nodes().filter((node) => node.type === "dt").map(text);
+  assert.ok(labels.includes("Продукты")); assert.ok(labels.includes("Пожелания к рецепту"));
+  assert.ok(labels.includes("Дополнительная ИИ-проверка"));
+  const values = h.nodes().filter((node) => node.type === "dd").map(text);
+  assert.ok(values.includes("Мягкий вкус\nНа двоих")); assert.ok(values.includes("Выключена"));
+  assert.match(h.html(), /synthetic-request-12/);
+  assert.doesNotMatch(h.html(), /products_text|difficulty_min|ai_review_enabled|<pre/);
+  await h.attach(false); assert.equal(h.nodes().some((node) => node.type === "dl"), false); h.unmount();
+});
+
+test("Превью показывает сокращения и пустые значения, неизвестные поля не раскрывает", () => {
+  const rows = plain(data.feedbackPreview({ products_text: "", equipment: [], difficulty_min: 1,
+    ai_review_enabled: false, instruction: "A".repeat(1001), email: "PRIVATE_EMAIL", profile: "PRIVATE_PROFILE",
+    truncated_fields: ["products_text", "email"],
+  }));
+  assert.deepEqual(rows.find((row) => row.label === "Продукты"), { label: "Продукты", value: "Не указано" });
+  assert.equal(rows.find((row) => row.label === "Посуда и техника").value, "Не указано");
+  assert.equal(rows.find((row) => row.label === "Сложность — от").value, "1");
+  assert.equal(rows.find((row) => row.label === "Дополнительная ИИ-проверка").value, "Выключена");
+  const warning = rows.find((row) => row.label === "Сокращено из-за ограничения размера");
+  assert.match(warning.value, /Продукты|Что изменить в рецепте/);
+  assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_|email|profile|truncated_fields/);
+});

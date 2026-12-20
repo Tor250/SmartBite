@@ -25,13 +25,14 @@ const recipe = {
   input_products: ["рис"], is_saved: false,
 };
 class ApiError extends Error {
-  constructor(message, status, code = "") { super(message); this.status = status; this.code = code; }
+  constructor(message, status, code = "", requestId = "") { super(message); this.status = status; this.code = code; this.requestId = requestId; }
 }
 const Empty = () => null;
 const Account = () => null;
 const Difficulty = () => null;
 const PersonalDifficulty = () => null;
 const Profile = () => null;
+const Feedback = () => null;
 const PROFILE = { email: OWNER.email, preferences: [], exclusions: [], allergies: [], provider: "default",
   ai_review_enabled: false, save_history: false };
 function load(filename, dependencies = {}, globals = {}) {
@@ -130,6 +131,7 @@ function harness(options = {}) {
   for (const name of ["FeedbackDialog", "RecipeLibrary", "CookingOptions", "NutritionPanel", "RecipeFeedback", "RecipeDifficulty",
     "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions"]) dependencies["./" + name] = { default: Empty };
   dependencies["./RecipeDifficulty"] = { default: PersonalDifficulty };
+  dependencies["./FeedbackDialog"] = { default: Feedback };
   const Workspace = load("Workspace.tsx", dependencies, {
     window, crypto: { randomUUID: nextKey }, navigator: { clipboard: { writeText: async () => {} } },
     document: { body: { dataset: {} }, getElementById: () => ({ focus() {}, scrollIntoView() {} }) },
@@ -164,6 +166,8 @@ function harness(options = {}) {
     async navigate(url) { const parsed = new URL(url, window.location.origin); pathname = parsed.pathname; query = parsed.search.slice(1); render(); await settle(); },
     async logout() { await h.navigate("/profile"); const node = walk(tree).find((node) => node.type === Profile); assert.ok(node); await node.props.onLogout(); await settle(); },
     account() { return walk(tree).find((node) => node.type === Account); },
+    feedback() { return walk(tree).find((node) => node.type === Feedback); },
+    refinement() { return walk(tree).find((node) => node.type === "textarea" && node.props.id === "refinement-comment"); },
     editProducts(value) { const field = walk(tree).find((node) => node.type === "textarea" && node.props.required); assert.ok(field); field.props.onChange({ target: { value } }); },
     async refineAgain() {
       const field = walk(tree).find((node) => node.type === "textarea" && node.props.id === "refinement-comment"); assert.ok(field);
@@ -441,4 +445,52 @@ test("Ошибка сохранения сложности не блокируе
   assert.equal(JSON.parse(last.init.body).personal_difficulty, null);
   await h.resolve(last, { ...saved(), personal_difficulty: null }); await retry; await h.settle();
   assert.equal(h.personalDifficulty().props.busy, false); h.unmount();
+});
+
+test("Из ошибки подбора гость и пользователь открывают проблему с исходным снимком", async () => {
+  for (const owner of [null, OWNER]) {
+    const h = await ready({ owner }); await h.navigate("/");
+    h.editProducts("рис, томат\nлук"); await h.settle();
+    void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+    const call = h.calls.findLast((call) => call.url === (owner ? "/api/recipes/generate" : "/api/v1/recipes/generate"));
+    assert.ok(call);
+    await h.reject(call, new ApiError("Попробуйте ещё раз.", 0, "NETWORK_ERROR", "synthetic-generation-failed"));
+    h.editProducts("Уже другой ввод"); await h.settle();
+    await h.click("Сообщить о проблеме");
+    const dialog = h.feedback(); assert.ok(dialog);
+    assert.equal(dialog.props.initialKind, "problem"); assert.equal(dialog.props.token, owner?.token);
+    assert.equal(dialog.props.context.input.products_text, "рис, томат\nлук");
+    assert.equal(dialog.props.context.requestId, "synthetic-generation-failed");
+    assert.equal(dialog.props.context.errorCode, "NETWORK_ERROR");
+    assert.equal(dialog.props.context.status, 0);
+    dialog.props.onClose(); await h.settle(); assert.equal(h.feedback(), undefined);
+    await h.click("Обратная связь"); assert.equal(h.feedback().props.initialKind, "feedback");
+    h.unmount();
+  }
+});
+
+test("Ошибка доработки связывает обращение с пожеланием и оставляет рецепт", async () => {
+  const h = await ready({ owner: null });
+  h.refinement().props.onChange({ target: { value: "Объясните шаг без духовки" } }); await h.settle();
+  await h.click("Отправить пожелание →");
+  const call = h.calls.findLast((call) => call.url === "/api/v1/recipes/refine"); assert.ok(call);
+  await h.reject(call, new ApiError("Не удалось уточнить рецепт.", 503, "GENERATOR_TIMEOUT", "synthetic-refinement-failed"));
+  await h.click("Сообщить о проблеме");
+  assert.equal(h.feedback().props.initialKind, "problem");
+  assert.equal(h.feedback().props.context.input.instruction, "Объясните шаг без духовки");
+  assert.equal(h.feedback().props.context.requestId, "synthetic-refinement-failed");
+  assert.equal(h.feedback().props.context.errorCode, "GENERATOR_TIMEOUT");
+  assert.match(h.html(), /Рис с томатом/); h.unmount();
+});
+
+test("Выход закрывает обращение и не передаёт последнюю ошибку аккаунта гостю", async () => {
+  const h = await ready(); await h.navigate("/");
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const call = h.calls.findLast((call) => call.url === "/api/recipes/generate"); assert.ok(call);
+  await h.reject(call, new ApiError("Ошибка.", 503, "GENERATOR_UNAVAILABLE", "synthetic-owner-only"));
+  await h.click("Сообщить о проблеме"); assert.equal(h.feedback().props.context.requestId, "synthetic-owner-only");
+  await h.logout(); assert.equal(h.feedback(), undefined);
+  await h.click("Обратная связь");
+  assert.equal(h.feedback().props.context, undefined); assert.equal(h.feedback().props.token, undefined);
+  h.unmount();
 });
