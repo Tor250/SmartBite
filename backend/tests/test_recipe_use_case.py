@@ -302,7 +302,8 @@ def test_use_case_compound_word_boundary_does_not_treat_raw_as_cheese():
 
 
 def test_use_case_branded_compound_still_fails_closed_with_active_milk_exclusion():
-    with pytest.raises(RecipeRequestError, match="не распознан словарём"):
+    # Полный текст теперь распознаёт молочный компонент и отклоняет точнее.
+    with pytest.raises(RecipeRequestError, match="найдено пищевое исключение") as failure:
         generate_recipe(
             command(mode="preferences", products=[], exclusions=["молоко"]),
             _CompoundConsistencyGenerator(
@@ -310,6 +311,7 @@ def test_use_case_branded_compound_still_fails_closed_with_active_milk_exclusion
                 "Перемешайте йогурт.",
             ),
         )
+    assert failure.value.reason_code == "excluded_ingredient"
 
 
 def test_use_case_step_consistency_does_not_expand_from_products_inventory():
