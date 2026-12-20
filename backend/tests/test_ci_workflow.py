@@ -9,10 +9,11 @@ import pytest
 import yaml
 
 
-def test_github_checks_require_manual_launch_and_explicit_container_choice():
+def test_github_checks_run_on_push_and_keep_release_explicit():
     root = Path(__file__).resolve().parents[2]
     workflow = yaml.load((root / ".github/workflows/checks.yml").read_text(), Loader=yaml.BaseLoader)
-    assert set(workflow["on"]) == {"workflow_dispatch"}
+    assert set(workflow["on"]) == {"push", "workflow_dispatch"}
+    assert workflow["on"]["push"] == {"branches": ["**"]}
     inputs = workflow["on"]["workflow_dispatch"]["inputs"]
     for name in ("containers", "publish_images", "deploy_production"):
         assert inputs[name]["type"] == "boolean"
@@ -26,15 +27,23 @@ def test_github_checks_require_manual_launch_and_explicit_container_choice():
     for name in ("lint", "web-build", "test-and-migrations"):
         assert jobs[name]["needs"] == "validate-inputs"
     validation = jobs["validate-inputs"]["steps"][0]
-    assert validation["env"]["WANT_PUBLISH"] == "${{ inputs.publish_images }}"
-    assert validation["env"]["WANT_DEPLOY"] == "${{ inputs.deploy_production }}"
-    assert validation["env"]["CONFIRMATION"] == "${{ inputs.deployment_confirmation }}"
+    assert validation["env"]["WANT_PUBLISH"] == (
+        "${{ github.event_name == 'workflow_dispatch' && inputs.publish_images || false }}"
+    )
+    assert validation["env"]["WANT_DEPLOY"] == (
+        "${{ github.event_name == 'workflow_dispatch' && inputs.deploy_production || false }}"
+    )
+    assert validation["env"]["CONFIRMATION"] == (
+        "${{ github.event_name == 'workflow_dispatch' && inputs.deployment_confirmation || '' }}"
+    )
     assert validation["env"]["DEFAULT_REF"] == "refs/heads/${{ github.event.repository.default_branch }}"
     assert 'if (publish or deploy) and os.environ["GITHUB_REF"] != os.environ["DEFAULT_REF"]:' in validation["run"]
     assert 'if deploy and (not publish or os.environ["CONFIRMATION"] != "DEPLOY"):' in validation["run"]
 
     containers = jobs["container-images"]
-    assert containers["if"] == "${{ inputs.containers || inputs.publish_images || inputs.deploy_production }}"
+    assert containers["if"] == (
+        "${{ github.event_name == 'workflow_dispatch' && (inputs.containers || inputs.publish_images || inputs.deploy_production) }}"
+    )
     assert set(containers["needs"]) == {"lint", "web-build", "test-and-migrations"}
     build = next(step for step in containers["steps"] if "scripts/ci_images.py" in step.get("run", ""))
     assert build["env"]["PUBLISH_IMAGES"] == "${{ inputs.publish_images }}"
@@ -47,7 +56,9 @@ def test_github_checks_require_manual_launch_and_explicit_container_choice():
 
     production = jobs["deploy-production"]
     assert production["needs"] == "container-images"
-    assert production["if"] == "${{ inputs.deploy_production && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}"
+    assert production["if"] == (
+        "${{ github.event_name == 'workflow_dispatch' && inputs.deploy_production && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}"
+    )
     assert production["environment"]["name"] == "production"
     assert production["permissions"] == {"contents": "read", "packages": "read"}
     assert production["concurrency"] == {"group": "smartbite-production", "cancel-in-progress": "false"}
@@ -64,6 +75,20 @@ def test_github_checks_require_manual_launch_and_explicit_container_choice():
             "container-images": 25, "deploy-production": 25}
     assert set(jobs) == set(caps)
     assert all(0 < int(job["timeout-minutes"]) <= caps[name] for name, job in jobs.items())
+
+
+def test_automatic_checks_have_read_only_permissions_and_no_release_secrets():
+    """Обычные автопроверки не получают права выпуска или секреты окружения."""
+    root = Path(__file__).resolve().parents[2]
+    workflow = yaml.load(
+        (root / ".github/workflows/checks.yml").read_text(encoding="utf-8"),
+        Loader=yaml.BaseLoader,
+    )
+    for name in ("validate-inputs", "lint", "web-build", "test-and-migrations"):
+        job = workflow["jobs"][name]
+        assert job.get("permissions", workflow["permissions"]) == {"contents": "read"}
+        assert "environment" not in job
+        assert "secrets." not in yaml.dump(job)
 
 
 def _validation_program():
