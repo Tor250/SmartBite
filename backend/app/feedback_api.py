@@ -20,9 +20,7 @@ from sqlalchemy.orm import Session
 from .database import get_db
 from .generation_diagnostics import MAX_INPUT_BYTES, snapshot_input
 from .models import FeedbackReport, Profile, User, utc_now
-
-RETENTION_DAYS = 30
-MAX_ROWS = 5000
+from .feedback_status import RETENTION_DAYS, MAX_ROWS, checked_status, retained_feedback_ids
 ERROR_CODES = frozenset({
     "GENERATOR_BUSY", "GENERATOR_TIMEOUT", "GENERATOR_UNAVAILABLE", "RECIPE_REJECTED",
     "SAFETY_CHECK_UNAVAILABLE", "IMPORT_DELETED", "IMPORT_KEY_CONFLICT", "FEEDBACK_INVALID",
@@ -204,7 +202,7 @@ def _iso(value):
     return value.astimezone(timezone.utc).isoformat()
 
 
-def list_feedback(db, *, limit=20, offset=0, report_id=None, kind=None, now=None):
+def list_feedback(db, *, limit=20, offset=0, report_id=None, kind=None, processing_status=None, now=None):
     """SELECT-only: список без содержимого; конкретный id раскрывает обращение оператору."""
     if type(limit) is not int or not 1 <= limit <= 100 or type(offset) is not int or not 0 <= offset <= MAX_ROWS:
         raise ValueError("Недопустимые границы списка обращений.")
@@ -212,13 +210,14 @@ def list_feedback(db, *, limit=20, offset=0, report_id=None, kind=None, now=None
         raise ValueError("Укажите положительный идентификатор обращения.")
     if kind is not None and (not isinstance(kind, str) or kind not in {"feedback", "problem"}):
         raise ValueError("Недопустимый тип обращения.")
+    if processing_status is not None:
+        checked_status(processing_status)
     now = now or utc_now()
-    retained = select(FeedbackReport.id).where(
-        FeedbackReport.created_at >= now - timedelta(days=RETENTION_DAYS)).order_by(
-        FeedbackReport.created_at.desc(), FeedbackReport.id.desc()).limit(MAX_ROWS).correlate(None)
+    retained = retained_feedback_ids(now, max_rows=MAX_ROWS, retention_days=RETENTION_DAYS)
     columns = [
         FeedbackReport.id, FeedbackReport.created_at, FeedbackReport.kind, FeedbackReport.request_id,
         FeedbackReport.error_code, FeedbackReport.http_status, FeedbackReport.client_occurred_at,
+        FeedbackReport.processing_status, FeedbackReport.processing_updated_at,
         FeedbackReport.user_id.is_not(None).label("registered_user"),
         FeedbackReport.input_json.is_not(None).label("input_attached"),
     ]
@@ -229,6 +228,8 @@ def list_feedback(db, *, limit=20, offset=0, report_id=None, kind=None, now=None
         statement = statement.where(FeedbackReport.id == report_id)
     if kind is not None:
         statement = statement.where(FeedbackReport.kind == kind)
+    if processing_status is not None:
+        statement = statement.where(FeedbackReport.processing_status == processing_status)
     statement = statement.order_by(FeedbackReport.created_at.desc(), FeedbackReport.id.desc()).limit(limit).offset(offset)
     with db.no_autoflush:
         rows = db.execute(statement).mappings().all()
@@ -237,6 +238,8 @@ def list_feedback(db, *, limit=20, offset=0, report_id=None, kind=None, now=None
         item = dict(row)
         item["created_at"] = _iso(item["created_at"])
         item["client_occurred_at"] = _iso(item["client_occurred_at"])
+        item["processing_status"] = checked_status(item["processing_status"])
+        item["processing_updated_at"] = _iso(item["processing_updated_at"])
         if report_id is not None:
             raw = item.pop("input_json")
             try:

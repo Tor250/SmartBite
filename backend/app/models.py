@@ -567,6 +567,7 @@ class FeedbackReport(Base):
         Index("ix_feedback_reports_user_created", "user_id", "created_at"),
         Index("ix_feedback_reports_request_id", "request_id"),
         CheckConstraint("kind IN ('feedback', 'problem')", name="ck_feedback_kind"),
+        CheckConstraint("processing_status IN ('new', 'in_progress', 'closed')", name="ck_feedback_processing_status"),
         CheckConstraint("length(comment) BETWEEN 1 AND 2000", name="ck_feedback_comment_size"),
         CheckConstraint("http_status IS NULL OR http_status BETWEEN 100 AND 599", name="ck_feedback_http"),
         CheckConstraint("input_json IS NULL OR length(input_json) <= 16384", name="ck_feedback_input_size"),
@@ -575,6 +576,8 @@ class FeedbackReport(Base):
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     kind: Mapped[str] = mapped_column(String(12))
+    processing_status: Mapped[str] = mapped_column(String(16), default="new", server_default="new")
+    processing_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     comment: Mapped[str] = mapped_column(String(2000))
     request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
