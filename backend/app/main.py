@@ -37,6 +37,7 @@ from .generator import (
 from .generation_runner import GenerationBusy, GenerationRunner, GenerationTimedOut
 from .models import OperationMetric, Profile, Recipe, RecipeIngredientRow, RecipeRating, User, utc_now
 from .observability import RequestLoggingMiddleware, configure_logging
+from .feedback_api import create_router as create_feedback_router
 from .safety import check_ingredients
 from .product_input_api import router as product_input_router
 from .nutrition_api import router as nutrition_router
@@ -73,6 +74,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Idempotency-Key", "X-Nutrition-Catalog"],
+    expose_headers=["X-Request-ID"],
 )
 app.add_middleware(RequestLoggingMiddleware)
 
@@ -423,6 +425,17 @@ async def optional_metrics_user(credentials: HTTPAuthorizationCredentials | None
     return resolve_session(db, credentials.credentials) if credentials else None
 
 
+async def optional_feedback_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+                                 db: Session = Depends(get_db)) -> User | None:
+    # Предъявленная сессия проверяется строго; просроченный аккаунт не становится гостем.
+    if credentials is None:
+        return None
+    return await current_user(credentials, db)
+
+
+app.include_router(create_feedback_router(optional_feedback_user))
+
+
 def _feedback_preferences(db: Session, user_id: int) -> list[str]:
     recent = db.execute(
         select(RecipeRating.liked, RecipeRating.suitable, Recipe.title, RecipeRating.taste_score, RecipeRating.clarity_score)
@@ -527,7 +540,7 @@ async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request
             request_context=request.request_context,
             ai_review_enabled=request.ai_review_enabled,
         )
-        candidate = await measured_run(db, stats_user, generation_runner, generate_recipe_use_case, command, chosen_generator, chosen_reviewer, receipt=receipt)
+        candidate = await measured_run(db, stats_user, generation_runner, generate_recipe_use_case, command, chosen_generator, chosen_reviewer, receipt=receipt, diagnostic_input=request.model_dump())
     except GenerationBusy:
         return JSONResponse(
             status_code=503,
@@ -698,7 +711,7 @@ async def generate_recipe(
                 health_context=personal.health_context,
                 provider=provider,
             ),
-            chosen_generator, chosen_reviewer, receipt=receipt,
+            chosen_generator, chosen_reviewer, receipt=receipt, diagnostic_input=request.model_dump(),
         )
     except RecipeSafetyCheckError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
@@ -988,10 +1001,10 @@ async def recipe_history(user: User = Depends(current_user), db: Session = Depen
     return [recipe_response(record, record.rating) for record in records]
 
 
-async def _run_refinement(command: RefineRecipeCommand, db: Session, user: User | None = None, *, receipt=None):
+async def _run_refinement(command: RefineRecipeCommand, db: Session, user: User | None = None, *, receipt=None, diagnostic_input=None):
     chosen_generator, chosen_reviewer = _runtime(command.request.provider)
     try:
-        return await measured_run(db, user, generation_runner, refine_recipe_use_case, command, chosen_generator, chosen_reviewer, receipt=receipt)
+        return await measured_run(db, user, generation_runner, refine_recipe_use_case, command, chosen_generator, chosen_reviewer, receipt=receipt, diagnostic_input=diagnostic_input)
     except RecipeSafetyCheckError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     except (RecipeRequestError, RecipeRefusedError) as error:
@@ -1014,7 +1027,7 @@ async def refine_anonymous_recipe(request: AnonymousRefineRequest, db: Session =
         request=GenerateRecipeCommand(**source.model_dump()),
         scope=request.scope,
         instruction=request.instruction,
-    ), db, stats_user, receipt=receipt)
+    ), db, stats_user, receipt=receipt, diagnostic_input={**source.model_dump(), "instruction": request.instruction})
     return MvpRecipeResponse(
         input_products=candidate.input_products or [],
         presentation_receipt=receipt.value,
@@ -1041,7 +1054,7 @@ async def refine_transient_recipe(request: AnonymousRefineRequest, user: User = 
             preferences=personal.preferences + source.preferences, exclusions=personal.exclusions + source.exclusions,
             difficulty=source.difficulty, difficulty_min=source.difficulty_min, difficulty_max=source.difficulty_max, equipment=source.equipment, request_context=source.request_context,
             ai_review_enabled=source.ai_review_enabled or bool(profile and profile.ai_review_enabled), health_context=personal.health_context, provider=source.provider),
-        scope=request.scope, instruction=request.instruction), db, user, receipt=receipt)
+        scope=request.scope, instruction=request.instruction), db, user, receipt=receipt, diagnostic_input={**source.model_dump(), "instruction": request.instruction})
     return MvpRecipeResponse(input_products=candidate.input_products or [], presentation_receipt=receipt.value, mode=source.mode, title=candidate.title,
         ingredients=[IngredientResponse(name=item.name, quantity=item.quantity) for item in candidate.ingredients],
         steps=[_step_response(item) for item in candidate.steps], preparation_time_minutes=candidate.preparation_time_minutes,
@@ -1088,7 +1101,7 @@ async def refine_recipe(
             missing_products=source.missing_products,
         ),
         request=command, scope=request.scope, instruction=request.instruction,
-    ), db, user, receipt=receipt)
+    ), db, user, receipt=receipt, diagnostic_input=request.model_dump(exclude_unset=True))
     refined = Recipe(
         user_id=user.id, parent_recipe_id=source.id, mode=source.mode,
         input_products=source.input_products, description=source.description,

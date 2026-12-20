@@ -2,8 +2,9 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_DESIGN } from "./design-presets";
-import { api, ApiError } from "./api";
+import { api, ApiError, generationErrorMessage } from "./api";
 import AccountAccess from "./AccountAccess";
+import FeedbackDialog, { type FeedbackContext } from "./FeedbackDialog";
 import RecipeLibrary from "./RecipeLibrary";
 import CookingOptions from "./CookingOptions";
 import NutritionPanel from "./NutritionPanel";
@@ -114,8 +115,11 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [accountRefresh, setAccountRefresh] = useState(0);
   const [recipeAction, setRecipeAction] = useState(false);
   const [error, setError] = useState("");
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const lastGeneration = useRef<{ owner: string; context: FeedbackContext } | null>(null);
   const [loading, setLoading] = useState(false);
   const [token, setToken] = useState("");
+  useEffect(() => { setFeedbackOpen(false); }, [token]);
   const [email, setEmail] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
   const [needsVerification, setNeedsVerification] = useState(false);
@@ -287,11 +291,14 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setLoading(true);
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 35_000);
+    let feedbackFlight: typeof lastGeneration.current = null;
     try {
-      if (mode === "from_products" && !products.trim()) throw new Error("Добавьте хотя бы один продукт.");
       const payload = requestPayload();
-      if ((payload.description?.length ?? 0) > 1000) throw new Error("Сократите пожелания до 1000 символов. Текст остался в форме.");
       const endpoint = token ? "/api/recipes/generate" : "/api/v1/recipes/generate";
+      feedbackFlight = { owner: token, context: { input: { ...payload }, occurredAt: new Date().toISOString() } };
+      lastGeneration.current = feedbackFlight;
+      if (mode === "from_products" && !products.trim()) throw new Error("Добавьте хотя бы один продукт.");
+      if ((payload.description?.length ?? 0) > 1000) throw new Error("Сократите пожелания до 1000 символов. Текст остался в форме.");
       const result = await api<Recipe>(endpoint, {
         method: "POST",
         signal: controller.signal,
@@ -309,9 +316,13 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       setInstruction("");
       if (token && result.id) setHistory((items) => updateHistory(items, result as HistoryItem));
     } catch (caught) {
+      if (caught instanceof ApiError && feedbackFlight && lastGeneration.current === feedbackFlight) {
+        lastGeneration.current.context = { ...lastGeneration.current.context,
+          requestId: caught.requestId, errorCode: caught.code || undefined, status: caught.status };
+      }
       setError(caught instanceof Error && caught.name === "AbortError"
         ? "Генератор не ответил вовремя. Все поля запроса сохранены; попробуйте ещё раз."
-        : caught instanceof Error ? caught.message : "Не удалось получить рецепт.");
+        : generationErrorMessage(caught, "Не удалось получить рецепт."));
     } finally {
       window.clearTimeout(timeout);
       setLoading(false);
@@ -446,6 +457,9 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   async function refineRecipe() {
     const comment = refinementInstruction(refinement, instruction);
     if (!recipe || !recipeRequest || !comment) return;
+    const feedbackFlight = { owner: token, context: { input: { ...recipeRequest, instruction: comment },
+      occurredAt: new Date().toISOString() } as FeedbackContext };
+    lastGeneration.current = feedbackFlight;
     invalidateRecipeSave();
     setError("");
     setLoading(true);
@@ -478,7 +492,13 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       setShareMessage("");
       setShareLink("");
       if (updated.id && token) setHistory((items) => updateHistory(items, updated as HistoryItem));
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось обработать уточнение."); }
+    } catch (caught) {
+      if (caught instanceof ApiError && lastGeneration.current === feedbackFlight) {
+        feedbackFlight.context = { ...feedbackFlight.context, requestId: caught.requestId,
+          errorCode: caught.code || undefined, status: caught.status };
+      }
+      setError(generationErrorMessage(caught, "Не удалось обработать уточнение."));
+    }
     finally { setLoading(false); }
   }
 
@@ -669,8 +689,11 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
           {token && canViewAnalytics && <button className="text-button analytics-link" onClick={() => { setAnalyticsOpen(true); void refreshAnalytics(); }}>Аналитика</button>}
           {token ? <Link className="account-chip" href="/profile" aria-label="Мой профиль">Мой профиль</Link> : <button className="button button-outline" disabled={loading} onClick={() => { setError(""); setAccountOpen(true); }}>Войти</button>}
         </div>
-        <nav className="main-nav" aria-label="Основные разделы"><Link href="/" aria-current={view === "form" ? "page" : undefined}>Подобрать</Link>{token && <><Link href={favoritesHref} aria-current={pathname === "/favorites" ? "page" : undefined}>Избранное</Link><Link href={historyHref} aria-current={pathname === "/history" ? "page" : undefined}>История</Link></>}<Link href="/help" aria-current={view === "help" ? "page" : undefined}>Как это работает</Link></nav>
+        <nav className="main-nav" aria-label="Основные разделы"><Link href="/" aria-current={view === "form" ? "page" : undefined}>Подобрать</Link>{token && <><Link href={favoritesHref} aria-current={pathname === "/favorites" ? "page" : undefined}>Избранное</Link><Link href={historyHref} aria-current={pathname === "/history" ? "page" : undefined}>История</Link></>}<Link href="/help" aria-current={view === "help" ? "page" : undefined}>Как это работает</Link><button className="text-button feedback-open" type="button" onClick={() => setFeedbackOpen(true)}>Обратная связь</button></nav>
       </header>
+      {feedbackOpen && <FeedbackDialog token={token || undefined}
+        context={lastGeneration.current?.owner === token ? lastGeneration.current.context : undefined}
+        onClose={() => setFeedbackOpen(false)} />}
 
       {analyticsOpen && token && canViewAnalytics && <section className="analytics-panel" aria-label="Аналитика SmartBite">
         <div className="analytics-title"><div><p className="section-overline">СВОДКА</p><h2>Как пользуются SmartBite</h2></div><button className="text-button" onClick={() => setAnalyticsOpen(false)}>Закрыть</button></div>
@@ -709,6 +732,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             <div className="safety-note"><span aria-hidden="true">i</span><p>Проверка учитывает только названия из ограниченного словаря. Она не выявляет скрытые компоненты и следы перекрёстного загрязнения и не является медицинской гарантией.</p></div>
             {error && <div className="error-box" role="alert">{error}<small>Ваш запрос остался в форме.</small></div>}
             <button className="button button-primary submit-button" type="submit" disabled={loading}>{loading ? <><span className="spinner" /> Готовим идею…</> : <>Подобрать рецепт <span aria-hidden="true">↗</span></>}</button>
+            <p className="account-hint">Ввод и результат проверки сохраняются в закрытом журнале диагностики до 7 дней. Не указывайте пароли и коды доступа.</p>
             <p className="account-hint">{token ? profileData.save_history ? `История сохранится в аккаунте ${email}` : "История отключена: результат можно сохранить вручную." : <>Можно попробовать без входа. <button type="button" onClick={() => setAccountOpen(true)}>Войдите</button>, чтобы сохранять историю и отзывы.</>}</p>
           </form>
         </section>

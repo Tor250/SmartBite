@@ -140,3 +140,27 @@ test("Внешняя отмена прерывает общий запрос", a
   await assert.rejects(pending, { status: 0 });
   assert.equal(api.clock.active, false);
 });
+
+test("Код обращения берётся из безопасного серверного заголовка", async () => {
+  const api = client(async () => ({ ...response({ detail: "Не удалось получить рецепт." }, 503),
+    headers: { get: () => "server-request-42" } }));
+  await assert.rejects(api.api("/api/v1/recipes/generate"), (error) => {
+    assert.equal(error.requestId, "server-request-42");
+    assert.match(api.generationErrorMessage(error, "Ошибка"), /Код обращения: server-request-42/);
+    return true;
+  });
+});
+test("При отсутствии или плохом ID остаётся корреляция отправленного запроса", async () => {
+  for (const id of ["bad\nheader", "x".repeat(65), null]) {
+    const api = client(async () => ({ ...response({ detail: "Ошибка." }, 422), headers: { get: () => id } }));
+    await assert.rejects(api.api("/api/v1/recipes/generate"), (error) => {
+      assert.equal(error.requestId, "synthetic-request-id");
+      assert.doesNotMatch(api.generationErrorMessage(error, "Ошибка"), /bad|x{65}/);
+      return true;
+    });
+  }
+});
+test("Локальная ошибка не получает выдуманный код обращения", () => {
+  const api = client(async () => response({}));
+  assert.equal(api.generationErrorMessage(new Error("Локальная проверка."), "Запасной текст"), "Локальная проверка.");
+});

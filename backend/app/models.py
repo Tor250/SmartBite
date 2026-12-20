@@ -530,3 +530,54 @@ class RecipeNutritionItem(Base):
         foreign_keys=[position],
         primaryjoin="and_(RecipeNutritionItem.recipe_id == RecipeIngredientRow.recipe_id, RecipeNutritionItem.position == RecipeIngredientRow.position)",
     )
+
+
+class GenerationDiagnostic(Base):
+    """Короткий закрытый журнал исходного DTO; не является агрегатом или историей рецептов."""
+    __tablename__ = "generation_diagnostics"
+    __table_args__ = (
+        Index("ix_generation_diagnostics_occurred_id", "occurred_at", "id"),
+        Index("ix_generation_diagnostics_user_occurred", "user_id", "occurred_at"),
+        Index("ix_generation_diagnostics_request_id", "request_id"),
+        CheckConstraint("duration_ms IS NULL OR duration_ms >= 0", name="ck_diagnostic_duration"),
+        CheckConstraint("provider_http_status IS NULL OR provider_http_status BETWEEN 100 AND 599", name="ck_diagnostic_http"),
+        CheckConstraint("length(input_json) <= 16384", name="ck_diagnostic_input_size"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    operation: Mapped[str] = mapped_column(String(20))
+    mode: Mapped[str] = mapped_column(String(20))
+    provider: Mapped[str] = mapped_column(String(12))
+    outcome: Mapped[str] = mapped_column(String(24))
+    stage: Mapped[str] = mapped_column(String(24))
+    reason_code: Mapped[str] = mapped_column(String(40))
+    duration_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    provider_http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    app_version: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    input_json: Mapped[str] = mapped_column(String(16384))
+
+
+class FeedbackReport(Base):
+    """Явно отправленное обращение; вводные сохраняются только при приложении клиентом."""
+    __tablename__ = "feedback_reports"
+    __table_args__ = (
+        Index("ix_feedback_reports_created_id", "created_at", "id"),
+        Index("ix_feedback_reports_user_created", "user_id", "created_at"),
+        Index("ix_feedback_reports_request_id", "request_id"),
+        CheckConstraint("kind IN ('feedback', 'problem')", name="ck_feedback_kind"),
+        CheckConstraint("length(comment) BETWEEN 1 AND 2000", name="ck_feedback_comment_size"),
+        CheckConstraint("http_status IS NULL OR http_status BETWEEN 100 AND 599", name="ck_feedback_http"),
+        CheckConstraint("input_json IS NULL OR length(input_json) <= 16384", name="ck_feedback_input_size"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    kind: Mapped[str] = mapped_column(String(12))
+    comment: Mapped[str] = mapped_column(String(2000))
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    client_occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    input_json: Mapped[str | None] = mapped_column(String(16384), nullable=True)

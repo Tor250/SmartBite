@@ -96,3 +96,8 @@ Journal хранится на VPS: `/opt/smartbite/deploy/ci-runs/<ID>.json`, а
 4. При необходимости - журнал разрешённого deployment и рабочий HTTPS health. Не отдавать ключи, env, дампы или закрытые журналы.
 
 Без фактического запуска пункты 2-4 не отмечать выполненными. GitHub- и GitLab-ссылки не взаимозаменяемы без согласования с преподавателем.
+
+
+### Независимо подтверждённый ручной GitHub Actions — 20.12.2026
+
+[Run 50464421800](https://github.com/Tor250/SmartBite/actions/runs/50464421800), workflow_dispatch, 19.12.2026 08:18–08:22 UTC, commit 9beebe8af0675b486f96a2b5d9fac1a621337d7d: validate-inputs, lint, test-and-migrations, web-build и container-images — SUCCESS; deploy-production — SKIPPED. Через публичный API подтверждены артефакты smartbite-images (17300830581, 402 bytes) и backend-test-reports (17300212322). Это свидетельство проверки контейнеров; не доказательство публикации образов или production deploy. Новые feedback-изменения к этому запуску не относятся; агент Actions не запускает.

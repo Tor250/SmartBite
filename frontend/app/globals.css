@@ -697,3 +697,25 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .show-form .equipment-choice, .show-form .equipment-more, .choice, .refine-option { min-height: 44px; }
 .nutrition-row select, .score-fields select { border-color: var(--input-border); }
 .range-track { background: var(--input-border); }
+
+/* Обратная связь использует ту же типографику и цветовые пары книги. */
+.main-nav .feedback-open { font: inherit; margin: 0; min-height: 44px; padding: 8px 0; }
+.feedback-dialog { width: min(680px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); overflow-y: auto; margin: auto; padding: 28px; color: var(--ink); background: var(--surface-panel); border: 1px solid var(--input-border); font: inherit; box-shadow: 0 18px 70px #0005; }
+.feedback-dialog::backdrop { background: #0008; }
+.feedback-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.feedback-header h2 { margin: 0 0 20px; font-size: clamp(24px, 5vw, 32px); line-height: 1.25; }
+.feedback-header button { min-width: 44px; min-height: 44px; border: 1px solid var(--input-border); background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.feedback-kind { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 20px; padding: 14px; border: 1px solid var(--input-border); }
+.feedback-kind label, .feedback-attachment > label { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; font-size: 16px; line-height: 1.55; }
+.feedback-kind input, .feedback-attachment input { flex: none; width: 20px; height: 20px; margin-top: 3px; accent-color: var(--button-dark); }
+.feedback-comment { display: block; font-size: 16px; line-height: 1.6; margin-bottom: 20px; }
+.feedback-comment textarea { display: block; width: 100%; min-height: 150px; margin-top: 8px; padding: 12px; border: 1px solid var(--input-border); background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.6; resize: vertical; }
+.feedback-preview { max-height: 240px; overflow: auto; padding: 14px; border: 1px solid var(--input-border); background: var(--surface-soft); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; line-height: 1.6; }
+.feedback-note { font-size: 14px; color: var(--ink-muted); line-height: 1.65; }
+.feedback-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+.feedback-error { padding: 14px; background: var(--error-bg); color: var(--error-ink); line-height: 1.6; }
+.feedback-success { padding: 16px; background: var(--surface-soft); color: var(--ink); line-height: 1.65; }
+@media (max-width: 600px) { .feedback-dialog { padding: 20px; } .feedback-actions .button { width: 100%; } .feedback-kind { gap: 10px; } }
+
+.feedback-attachment { display: block; margin-top: 20px; }
+.feedback-attachment h3 { font-size: 18px; margin-bottom: 12px; }

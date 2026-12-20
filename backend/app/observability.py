@@ -8,6 +8,7 @@ from uuid import uuid4
 
 logger = logging.getLogger("smartbite.http")
 generator_logger = logging.getLogger("smartbite.generator")
+operation_logger = logging.getLogger("smartbite.operation")
 request_id_context: ContextVar[str | None] = ContextVar("smartbite_request_id", default=None)
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
@@ -18,6 +19,7 @@ def configure_logging() -> None:
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     logger.setLevel(logging.INFO)
     generator_logger.setLevel(logging.INFO)
+    operation_logger.setLevel(logging.INFO)
 
 
 def request_id_from_header(value: str | None) -> str:
@@ -66,5 +68,7 @@ class RequestLoggingMiddleware:
                 "status_code": status_code,
                 "duration_ms": round((time.perf_counter() - started) * 1000, 2),
             }
-            logger.info(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
+            # Успешные probe-запросы не вытесняют ошибки и генерации из ротации.
+            if record["path"] != "/api/health" or status_code >= 400:
+                logger.info(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
             request_id_context.reset(context_token)

@@ -129,9 +129,16 @@ def mentioned_known_ingredients(text: str) -> set[str]:
     return found
 
 
+def _normalize_exclusion_text(value: str) -> str:
+    """Сохраняет слова внутри скобок и кавычек для проверки явных исключений."""
+    value = unicodedata.normalize("NFKC", value).casefold().strip()
+    value = re.sub(r"[^\w\s-]", " ", value)
+    return re.sub(r"\s+", " ", value).strip()
+
+
 def contains_excluded_name(text: str, exclusions: list[str]) -> bool:
-    """Находит явно названное исключение в тексте шагов приготовления."""
-    normalized_text = normalize_ingredient_name(text)
+    """Находит явно названное исключение во всём тексте, включая пояснения."""
+    normalized_text = _normalize_exclusion_text(text)
     for exclusion in exclusions:
         canonical = canonical_name(exclusion)
         variants = set().union(*(ALIASES[name] for name in EXCLUSION_GROUPS.get(canonical, {canonical}))) if canonical else {exclusion}
@@ -180,6 +187,9 @@ def check_ingredients(ingredients: list[str], exclusions: list[str]) -> CheckRes
             return CheckResult(False, "Название одного из ингредиентов не указано.")
         if any(marker in f" {normalized} " for marker in _AMBIGUOUS_MARKERS) or "/" in item:
             return CheckResult(False, f"Не удалось однозначно проверить ингредиент: {item}.")
+
+        if contains_excluded_name(item, exclusions):
+            return CheckResult(False, f"В рецепте найдено пищевое исключение: {item}.")
 
         canonical = canonical_name(item)
         if normalized in normalized_exclusions or (canonical and canonical in canonical_exclusions):

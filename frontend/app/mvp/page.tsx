@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { api } from "../api";
+import { api, generationErrorMessage } from "../api";
 import RecipePresented from "../RecipePresented";
 import RequestRestrictions from "../RequestRestrictions";
 import { PRODUCT_INPUT_HINT } from "../product-input";
@@ -44,7 +44,7 @@ export default function MvpPage() {
       });
       setRecipe(result);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Сервис сейчас недоступен. Попробуйте ещё раз.");
+      setError(caught instanceof Error ? generationErrorMessage(caught, "Не удалось получить рецепт.") : "Сервис сейчас недоступен. Попробуйте ещё раз.");
     } finally {
       setLoading(false);
     }
@@ -86,7 +86,7 @@ export default function MvpPage() {
             {loading ? "Подбираем рецепт…" : "Подобрать рецепт"}
             <span aria-hidden="true">↗</span>
           </button>
-          <p className="mvp-note">Результат создаётся по запросу и не сохраняется.</p>
+          <p className="mvp-note">Рецепт не сохраняется в истории. Ввод и исход запроса хранятся в закрытом журнале диагностики до 7 дней; не указывайте пароли и коды доступа.</p>
           {error && <p className="mvp-error" role="alert">{error}</p>}
         </form>
 

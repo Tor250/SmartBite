@@ -15,6 +15,10 @@ from ..safety import (
 class RecipeRequestError(ValueError):
     """Запрос неполон или полученный рецепт не прошёл проверку."""
 
+    def __init__(self, message, *, reason_code="invalid_input"):
+        super().__init__(message)
+        self.reason_code = reason_code
+
 
 class RecipeSafetyCheckError(RuntimeError):
     """Проверка завершилась с ошибкой; рецепт нельзя показывать."""
@@ -121,34 +125,34 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         try:
             products = interpreted_products(products_text, draft.source_products)
         except ValueError as error:
-            raise RecipeRequestError("Не удалось подтвердить, как разобран список продуктов. Уточните названия или разделите их запятыми; запрос сохранён.") from error
+            raise RecipeRequestError("Не удалось подтвердить, как разобран список продуктов. Уточните названия или разделите их запятыми; запрос сохранён.", reason_code="source_parse_mismatch") from error
     else:
         draft = generator.generate(command.mode, products, preferences, description)
     if not draft.title.strip() or not draft.steps:
-        raise RecipeRequestError("Генератор вернул неполный рецепт.")
+        raise RecipeRequestError("Генератор вернул неполный рецепт.", reason_code="response_structure")
     if draft.preparation_time_minutes is not None and (
         isinstance(draft.preparation_time_minutes, bool)
         or not isinstance(draft.preparation_time_minutes, int)
         or not 1 <= draft.preparation_time_minutes <= 1440
     ):
-        raise RecipeRequestError("Генератор вернул некорректное время приготовления.")
+        raise RecipeRequestError("Генератор вернул некорректное время приготовления.", reason_code="response_structure")
     if draft.estimated_difficulty is not None and (
         isinstance(draft.estimated_difficulty, bool)
         or not isinstance(draft.estimated_difficulty, int)
         or not 1 <= draft.estimated_difficulty <= 5
     ):
-        raise RecipeRequestError("Генератор вернул некорректную оценку сложности.")
+        raise RecipeRequestError("Генератор вернул некорректную оценку сложности.", reason_code="response_structure")
     ingredients = [
         RecipeIngredient(name=item.name.strip(), quantity=item.quantity.strip() if item.quantity else None)
         for item in draft.ingredients
     ]
     if not ingredients or any(not item.name for item in ingredients):
-        raise RecipeRequestError("Генератор вернул неполный список ингредиентов.")
+        raise RecipeRequestError("Генератор вернул неполный список ингредиентов.", reason_code="response_structure")
     if any(item.quantity is not None and not is_valid_quantity(item.quantity) for item in ingredients):
-        raise RecipeRequestError("Не удалось проверить количество одного из ингредиентов.")
+        raise RecipeRequestError("Не удалось проверить количество одного из ингредиентов.", reason_code="invalid_quantity")
     steps = [item for item in draft.steps if isinstance(item, RecipeStep)]
     if len(steps) != len(draft.steps) or any(not item.instruction.strip() for item in steps):
-        raise RecipeRequestError("Генератор вернул некорректные шаги рецепта.")
+        raise RecipeRequestError("Генератор вернул некорректные шаги рецепта.", reason_code="response_structure")
     if any(
         item.duration_minutes is not None
         and (
@@ -158,7 +162,7 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         )
         for item in steps
     ):
-        raise RecipeRequestError("Генератор вернул некорректное время шага.")
+        raise RecipeRequestError("Генератор вернул некорректное время шага.", reason_code="response_structure")
 
     try:
         result = check_ingredients([item.name for item in ingredients], command.exclusions)
@@ -167,11 +171,11 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
             "Не удалось проверить ингредиенты. Рецепт не показан; попробуйте ещё раз."
         ) from error
     if not result.allowed:
-        raise RecipeRequestError(result.reason or "Рецепт не прошёл проверку.")
+        raise RecipeRequestError(result.reason or "Рецепт не прошёл проверку.", reason_code="excluded_ingredient")
     if contains_excluded_name(draft.title, command.exclusions) or any(
         contains_excluded_name(step.instruction, command.exclusions) for step in steps
     ):
-        raise RecipeRequestError("В шагах найдено упоминание пищевого исключения.")
+        raise RecipeRequestError("В шагах найдено упоминание пищевого исключения.", reason_code="excluded_ingredient")
     listed_ingredients = {
         canonical_name(item.name) or normalize_ingredient_name(item.name)
         for item in ingredients
@@ -193,7 +197,7 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
     if unlisted_mentions:
         raise RecipeRequestError(
             "В названии или шагах упомянут продукт, которого нет в списке ингредиентов: "
-            + ", ".join(sorted(unlisted_mentions)) + "."
+            + ", ".join(sorted(unlisted_mentions)) + ".", reason_code="ingredient_consistency"
         )
     inventory = {
         canonical_name(item) or normalize_ingredient_name(item)
@@ -207,7 +211,7 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
             if (canonical_name(item.name) or normalize_ingredient_name(item.name)) not in inventory
         ]
         if outside_inventory:
-            raise RecipeRequestError("В рецепте появились продукты, которых нет в вашем списке.")
+            raise RecipeRequestError("В рецепте появились продукты, которых нет в вашем списке.", reason_code="inventory_mismatch")
 
     candidate = GeneratedRecipe(
         input_products=products,
@@ -233,7 +237,7 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
             reviewer.check(candidate, exclusions=command.exclusions, preferences=preferences,
                            equipment=equipment, context=request_context, health_context=command.health_context or [])
         except ReviewRejected as error:
-            raise RecipeRequestError(str(error)) from error
+            raise RecipeRequestError(str(error), reason_code="review_rejected") from error
         except Exception as error:
             raise RecipeSafetyCheckError("Дополнительная проверка недоступна. Рецепт не показан; попробуйте ещё раз.") from error
     return replace(candidate, review_status="passed") if command.ai_review_enabled else candidate

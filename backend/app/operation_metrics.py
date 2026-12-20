@@ -4,6 +4,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import wraps
 import logging
+import os
 import hashlib
 import secrets
 import json
@@ -14,6 +15,9 @@ from time import perf_counter
 from datetime import datetime, timedelta
 from sqlalchemy import delete, select
 
+from .generation_diagnostics import snapshot_input, add_diagnostic, prune_diagnostics, forget_diagnostics
+from .feedback_api import prune_feedback, forget_feedback
+from .observability import request_id_context, operation_logger
 from .models import OperationMetric, ProductActivity, Profile, UsageEvent, User, utc_now
 
 RETENTION_DAYS = 90
@@ -47,6 +51,11 @@ class Trace:
     output_tokens: int | None = None
     thought_tokens: int | None = None
     total_tokens: int | None = None
+    request_id: str | None = None
+    input_snapshot: dict | None = None
+    stage: str = "unknown"
+    reason_code: str = "unknown"
+    provider_http_status: int | None = None
     outcome: str = "internal_error"
     duration_ms: float = 0
     closed: bool = False
@@ -208,6 +217,8 @@ def prune_metrics(db, now=None):
 
 
 def forget_metrics(db, user_id):
+    forget_diagnostics(db, user_id)
+    forget_feedback(db, user_id)
     db.execute(delete(OperationMetric).where(OperationMetric.user_id == user_id))
     db.execute(delete(ProductActivity).where(ProductActivity.user_id == user_id))
     db.execute(delete(UsageEvent).where(UsageEvent.user_id == user_id))
@@ -240,24 +251,58 @@ def _persist(db, user, trace, command):
                 equipment=_equipment(command.equipment),
                 **{name: getattr(item, name) for name in TOKEN_FIELDS}))
     db.flush()
+    # Снимок диагностики отделён от технических метрик и не ломает их запись.
+    try:
+        with db.begin_nested():
+            add_diagnostic(db, user_id=user.id if user else None,
+                request_id=trace.request_id, operation=trace.operation,
+                mode=trace.mode, provider=trace.provider, outcome=trace.outcome,
+                duration_ms=trace.duration_ms, input_snapshot=trace.input_snapshot or {},
+                stage=trace.stage, reason_code=trace.reason_code,
+                provider_http_status=trace.provider_http_status,
+                app_version=os.getenv("SMARTBITE_APP_VERSION", "unknown"), now=trace.occurred_at)
+            prune_diagnostics(db)
+    except Exception:
+        logger.warning("generation_diagnostic_write_failed")
     prune_metrics(db)
     db.commit()
     return presentation
 
 
-async def measured_run(db, user, runner, function, command, generator, reviewer, *, receipt=None):
+async def measured_run(db, user, runner, function, command, generator, reviewer, *, receipt=None, diagnostic_input=None):
     request = getattr(command, "request", command)
     operation = getattr(command, "scope", "generate")
-    trace = Trace(operation, request.mode, _provider(generator))
+    from uuid import uuid4
+    trace = Trace(operation, request.mode, _provider(generator),
+        request_id=request_id_context.get() or uuid4().hex,
+        input_snapshot=snapshot_input(diagnostic_input or {}))
     token = current_trace.set(trace)
     outcome = "success"
     try:
         return await runner.run(function, command, generator, reviewer)
     except BaseException as error:
         outcome = outcome_for(error)
+        from .application.recipes import RecipeRequestError
+        from .generator import _failure_details
+        details = _failure_details(error)
+        trace.provider_http_status = details.get("provider_http_status")
+        trace.reason_code = getattr(error, "reason_code", None) if isinstance(error, RecipeRequestError) else None
+        trace.reason_code = trace.reason_code or {"success": "none", "refused": "model_refusal", "validation_rejected": "review_rejected"}.get(outcome, outcome)
+        trace.stage = ("input" if trace.reason_code == "invalid_input" else
+            "review" if trace.reason_code in {"review_rejected", "check_unavailable"} else
+            "validation" if outcome == "validation_rejected" else
+            "provider" if outcome in {"refused", "provider_http", "network", "invalid_json", "invalid_response", "provider_response"} else "execution")
         raise
     finally:
+        if outcome == "success":
+            trace.stage, trace.reason_code = "success", "none"
         trace.finish(outcome)
+        operation_logger.info(json.dumps({
+            "event": "recipe_operation_finished", "request_id": trace.request_id,
+            "operation": trace.operation, "mode": trace.mode, "provider": trace.provider,
+            "outcome": trace.outcome, "stage": trace.stage, "reason_code": trace.reason_code,
+            "provider_http_status": trace.provider_http_status, "duration_ms": trace.duration_ms,
+        }, ensure_ascii=False, separators=(",", ":")))
         for child in trace.children:
             if not child.closed:
                 child.finish("timeout" if outcome == "timeout" else "cancelled")
@@ -281,6 +326,8 @@ async def retention_loop(stop, session_factory, interval_seconds=3600):
             try:
                 with session_factory() as db:
                     prune_metrics(db)
+                    prune_diagnostics(db)
+                    prune_feedback(db)
                     db.commit()
             except Exception:
                 logger.warning("operation_metrics_cleanup_failed")
