@@ -166,7 +166,7 @@ def check_exclusions(exclusions: list[str]) -> CheckResult:
     visible = ", ".join("«" + re.sub(r"\s+", " ", value).strip()[:100] + "»" for value in unknown[:3])
     message = ("Исключение " + visible + " пока не поддерживается словарём проверки."
                if len(unknown) == 1 else "Исключения " + visible + " пока не поддерживаются словарём проверки.")
-    return CheckResult(False, message + " Уточните поле «Не предлагать» в форме или исключения в профиле.")
+    return CheckResult(False, message + " Уточните поле «Исключить продукты» в форме или исключения в профиле.")
 
 
 def check_ingredients(ingredients: list[str], exclusions: list[str]) -> CheckResult:

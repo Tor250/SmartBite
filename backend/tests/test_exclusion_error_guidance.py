@@ -26,7 +26,7 @@ def test_unknown_name_and_location_are_explicit():
     result = check_exclusions(["непонятный-продукт"])
     assert not result.allowed
     assert "«непонятный-продукт»" in result.reason
-    assert "Не предлагать" in result.reason and "профил" in result.reason
+    assert "Исключить продукты" in result.reason and "профил" in result.reason
     assert not check_ingredients(["рис"], ["непонятный-продукт"]).allowed
 
 
