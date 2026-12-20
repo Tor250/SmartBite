@@ -103,7 +103,8 @@ def provider_attempt():
                     trace.http_503 += int(status == 503)
 
 
-def provider_usage(metadata, fields):
+def provider_usage(metadata, fields, *, incomplete_fields=()):
+    """Сохраняет известный расход; неполные попытки не дают полного учёта вызова."""
     trace = current_trace.get()
     if trace is None or not isinstance(metadata, dict):
         return
@@ -115,7 +116,7 @@ def provider_usage(metadata, fields):
             if type(value) is int and 0 <= value <= 2147483647:
                 previous = getattr(trace, destination)
                 setattr(trace, destination, (previous or 0) + value)
-                if destination in {"input_tokens", "output_tokens"}:
+                if destination in {"input_tokens", "output_tokens"} and source not in incomplete_fields:
                     counter = "input_token_calls" if destination == "input_tokens" else "output_token_calls"
                     setattr(trace, counter, getattr(trace, counter) + 1)
 

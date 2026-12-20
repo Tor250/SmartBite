@@ -29,7 +29,7 @@ class Opener:
         self.closed = 0
 
     def __call__(self, request, timeout):
-        assert timeout == REQUEST_TIMEOUT_SECONDS
+        assert 0 < timeout <= REQUEST_TIMEOUT_SECONDS
         assert json.loads(request.data)["generationConfig"]["maxOutputTokens"] == 2048
         self.calls.append(request)
         owner = self
@@ -83,16 +83,21 @@ FAILURES = [
 
 
 @pytest.mark.parametrize("payload,reason", FAILURES)
-def test_provider_failure_has_closed_reason_and_does_not_repeat_or_log_response(payload, reason, caplog):
+def test_provider_failure_has_closed_reason_and_bounded_attempts_without_response_log(payload, reason, caplog):
     service, opener = generator(payload)
     with caplog.at_level(logging.INFO, logger="smartbite.generator"):
         with pytest.raises(RecipeGenerationError) as caught:
             service.generate("from_products", ["рис", "томат"], [], "PRIVATE_REQUEST")
     assert _failure_details(caught.value) == {"failure_kind": "invalid_response", "provider_reason": reason}
-    assert len(opener.calls) == opener.closed == 1
+    attempts = 2 if reason == "output_truncated" else 1
+    assert len(opener.calls) == opener.closed == attempts
     assert reason in PROVIDER_RESPONSE_REASONS and reason in REASONS
     events = [json.loads(row.message) for row in caplog.records if row.name == "smartbite.generator"]
-    event, = events
+    assert len(events) == attempts
+    for retry in events[:-1]:
+        assert retry["event"] == "gemini_response_retry"
+        assert retry["provider_reason"] == "output_truncated" and retry["attempt"] == 2
+    event = events[-1]
     assert event["result"] == "failed" and event["provider_reason"] == reason
     assert "PRIVATE_" not in caplog.text and "synthetic-key" not in caplog.text
     assert "PRIVATE_" not in str(caught.value)
@@ -146,8 +151,14 @@ def test_api_keeps_one_metric_and_persists_precise_reason_without_response(
     details, = list_diagnostics(db_session, diagnostic_id=diagnostic.id)
     assert details["reason_code"] == reason and "input" not in details
     metric, = db_session.scalars(select(OperationMetric)).all()
-    assert metric.outcome == "invalid_response" and metric.calls == metric.attempts == metric.finished_attempts == 1
-    assert len(opener.calls) == opener.closed == 1
+    attempts = 2 if reason == "output_truncated" else 1
+    assert metric.outcome == "invalid_response" and metric.calls == 1
+    assert metric.attempts == metric.finished_attempts == attempts
+    has_usage = isinstance(payload, dict) and isinstance(payload.get("usageMetadata"), dict)
+    assert metric.input_tokens == (11 * attempts if has_usage else None)
+    assert metric.output_tokens == (7 * attempts if has_usage else None)
+    assert metric.input_token_calls == metric.output_token_calls == int(has_usage)
+    assert len(opener.calls) == opener.closed == attempts
     assert db_session.scalar(select(func.count()).select_from(Recipe)) == 0
     assert "PRIVATE_" not in caplog.text and "synthetic-key" not in caplog.text
     events = [json.loads(row.message) for row in caplog.records if row.name == "smartbite.operation"]
