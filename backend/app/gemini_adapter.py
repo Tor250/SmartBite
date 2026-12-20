@@ -11,11 +11,83 @@ from .recipe_schema import RECIPE_RESPONSE_SCHEMA
 from .operation_metrics import provider_call, provider_attempt, provider_usage
 from .provider_http import proxy_opener
 from .observability import generator_logger, request_id_context
+from .provider_response import ProviderResponseError
 
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 REQUEST_TIMEOUT_SECONDS = 25
 MAX_PROVIDER_RESPONSE_BYTES = 100_000
+
+_BLOCKED_FINISH_REASONS = frozenset({
+    "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII",
+    "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION",
+})
+_PROMPT_BLOCK_REASONS = frozenset({"SAFETY", "OTHER", "BLOCKLIST", "PROHIBITED_CONTENT", "IMAGE_SAFETY"})
+
+
+def _check_prompt_feedback(feedback: object) -> None:
+    if feedback is None:
+        return
+    if not isinstance(feedback, dict):
+        raise ProviderResponseError("provider_invalid_envelope")
+    reason = feedback.get("blockReason")
+    if reason in (None, "", "BLOCK_REASON_UNSPECIFIED"):
+        return
+    if not isinstance(reason, str):
+        raise ProviderResponseError("provider_invalid_envelope")
+    raise ProviderResponseError("provider_blocked" if reason in _PROMPT_BLOCK_REASONS else "provider_status_unknown")
+
+
+def _check_finish_reason(finish: object) -> None:
+    if finish in (None, "", "FINISH_REASON_UNSPECIFIED", "STOP"):
+        return
+    if not isinstance(finish, str):
+        raise ProviderResponseError("provider_invalid_envelope")
+    if finish in {"MAX_TOKENS", "CONTINUATION"}:
+        raise ProviderResponseError("output_truncated")
+    raise ProviderResponseError("provider_blocked" if finish in _BLOCKED_FINISH_REASONS else "provider_status_unknown")
+
+
+def _text_from_parts(parts: object) -> str:
+    if not isinstance(parts, list):
+        raise ProviderResponseError("provider_invalid_envelope")
+    output = []
+    for part in parts:
+        if not isinstance(part, dict):
+            raise ProviderResponseError("provider_invalid_envelope")
+        thought = part.get("thought", False)
+        if not isinstance(thought, bool):
+            raise ProviderResponseError("provider_invalid_envelope")
+        if thought:
+            # Служебный текст мыслей не является итоговым JSON рецепта.
+            continue
+        text = part.get("text")
+        if text is not None:
+            if not isinstance(text, str):
+                raise ProviderResponseError("provider_invalid_envelope")
+            output.append(text)
+    result = "".join(output)
+    if not result.strip():
+        raise ProviderResponseError("provider_empty_text")
+    return result
+
+
+def _response_text(payload: object) -> str:
+    """Различает завершённый JSON, усечение и отказ; не интерпретирует медицинские данные."""
+    if not isinstance(payload, dict):
+        raise ProviderResponseError("provider_invalid_envelope")
+    _check_prompt_feedback(payload.get("promptFeedback"))
+    candidates = payload.get("candidates")
+    if not isinstance(candidates, list) or not candidates:
+        raise ProviderResponseError("provider_no_candidate")
+    candidate = candidates[0]
+    if not isinstance(candidate, dict):
+        raise ProviderResponseError("provider_invalid_envelope")
+    _check_finish_reason(candidate.get("finishReason"))
+    content = candidate.get("content", {})
+    if not isinstance(content, dict):
+        raise ProviderResponseError("provider_invalid_envelope")
+    return _text_from_parts(content.get("parts", []))
 
 class GeminiRecipeJsonClient:
     """Вызов Gemini Generate Content без передачи типов поставщика в прикладной код."""
@@ -101,16 +173,7 @@ class GeminiRecipeJsonClient:
 
         provider_usage(payload.get("usageMetadata") if isinstance(payload, dict) else None,
                        ("promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount", "totalTokenCount"))
-        candidates = payload.get("candidates") if isinstance(payload, dict) else None
-        if not isinstance(candidates, list) or not candidates:
-            raise RuntimeError("Gemini returned no recipe candidate")
-        parts = candidates[0].get("content", {}).get("parts", [])
-        output = "".join(
-            part.get("text", "") for part in parts if isinstance(part, dict)
-        ) if isinstance(parts, list) else ""
-        if not output.strip():
-            raise RuntimeError("Gemini returned empty text")
-        return output
+        return _response_text(payload)
 
 
 def create_client() -> GeminiRecipeJsonClient:

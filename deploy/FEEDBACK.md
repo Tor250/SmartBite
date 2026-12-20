@@ -7,6 +7,8 @@
 ~~~sh
 python3 /opt/smartbite/scripts/feedback_reports.py --kind problem --json
 python3 /opt/smartbite/scripts/feedback_reports.py --id 123 --json
+python3 /opt/smartbite/scripts/generation_diagnostics.py --errors-only --json
+python3 /opt/smartbite/scripts/generation_diagnostics.py --reason output_truncated --json
 python3 /opt/smartbite/scripts/generation_diagnostics.py --request-id КОД_ОБРАЩЕНИЯ --json
 python3 /opt/smartbite/scripts/generation_diagnostics.py --id 456 --include-input --json
 ~~~
@@ -22,3 +24,10 @@ python3 /opt/smartbite/scripts/generation_diagnostics.py --id 456 --include-inpu
 Порядок разбора: получить номер/код и точный пример → прочитать минимально нужную запись → воспроизвести на синтетических данных → добавить regression → исправить → проверить и выпустить. Сбой внешней модели, отказ политики, серверная несогласованность ингредиентов и ошибки формы не считать одной причиной.
 
 Статус: исходный 20261220-feedback установлен и проверен, включая public POST, операторский read и адресную очистку синтетического обращения. Улучшение интерфейса 20261220-support-ux также установлено, journal verified: 75 адресных/274 полных frontend-проверки, сборка и семь групп HTTP/операционной приёмки. Backend и сроки хранения не менялись. Тесты и ограничения описаны в CURRENT_RELEASE. Браузер/Actions не запускает агент.
+
+
+После verified-выпуска 20261220-provider-diagnostics журнал различает причины метаданных Gemini: output_truncated (незавершённый ответ), provider_blocked, provider_no_candidate, provider_empty_text, provider_invalid_envelope и provider_status_unknown. Это закрытые технические причины, а не содержимое/объяснение модели. При MAX_TOKENS/CONTINUATION рецепт не показывается даже при внешне корректном JSON. Дополнительного обращения или увеличения времени нет; данные о старом отсутствии ввода не восстанавливаются.
+
+Фильтры диагностики: `--errors-only` скрывает success, `--outcome` выбирает точный исход, `--reason` — закрытую причину. Они сочетаются по И с номером/кодом запроса и применяются до пагинации; общий лимит хранения и срок 7 суток применяются раньше фильтров. Список по-прежнему не читает текст ввода. `--errors-only --outcome success` отклоняется до запуска Docker. Пустой результат означает отсутствие совпадений, а не недоступность сервиса.
+
+Операторские фильтры доставлены в 20261220-diagnostic-filters: --errors-only, --outcome, --reason можно сочетать с ID/кодом и пагинацией. 95 адресных, 1457 SQLite/1480 PostgreSQL, 11 групп production-приёмки. Неполные результаты за пределами хранения не восстанавливаются, ввод списка не раскрывается.

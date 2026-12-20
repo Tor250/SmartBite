@@ -1,4 +1,42 @@
-# Текущий выпуск: обращение из ошибки и читаемый ввод
+# Текущий выпуск: поиск отказов в диагностике
+
+**20261220-diagnostic-filters** установлен и проверен; журнал /opt/smartbite/deploy/diagnostic-filters-20261220-journal.json: **verified**. Исходники backend 8af371df5469e6fd8777ed76ee72a15089e0b7fe, конфигурация выпуска 09351d2ffd88373e39fc47d8cbb12c36fe386b37.
+
+- Backend: sha256:426d6e736dd2369ebbd43c0923a8aa2c7bc4b5a76ca15f81b936e02bdeb1df0c; схема e37a95f0b241 сохранена.
+- Операторские команды позволяют выбрать только неуспешные исходы, точный исход или закрытую причину. SQL применяет общий срок/лимит хранения раньше фильтров, а фильтры раньше пагинации. Противоречащие флаги отклоняются до Docker.
+- Стандартный список не читает текст ввода и не раскрывает владельца. Текст доступен только с конкретным ID и явным --include-input. READ ONLY, ограничения времени и отсутствие автоматического повтора сохранены.
+- Frontend сохраняет sha256:a71261707169ac6e8df336177970571f4caf37218ee2f05d4eedc29ef6ac1882, исходники 4fc7e127810686432f1ea7d54dae41dadd6ba6a7, BUILD_ID eR86nQ2XeLlOiG_Vs_SUi. Прежние 274 frontend tests/build повторно не запускались.
+
+Проверки на VPS: **95 адресных**, SQLite **1457 passed/24 skipped,97.12%**, PostgreSQL **1480 passed/1 skipped,97.14%**, миграции без drift, ограниченный Ruff0.11.13 E9/F63/F7/F82, source/runtime proof и изолированный HTTP. Production-приёмка: **11 групп**, включая три сочетания реальных CLI-фильтров с проверкой закрытой сводки. Свежая резервная копия восстановлена изолированно. Изменены backend и соответствующий операторский скрипт; остальные семь контейнеров и защищённая конфигурация сохранены, прежняя версия скрипта оставлена для восстановления.
+
+Один синтетический запрос к рабочему Gemini дал HTTP200 за 2.811 с; автоматических повторов не было. Это контроль одного запроса, не гарантия всех последующих генераций.
+
+~~~sh
+python3 /opt/smartbite/scripts/generation_diagnostics.py --errors-only --json
+python3 /opt/smartbite/scripts/generation_diagnostics.py --reason output_truncated --json
+python3 /opt/smartbite/scripts/generation_diagnostics.py --outcome invalid_response --limit 10 --json
+~~~
+
+Артефакты на VPS: diagnostic-filters-target-state.json, diagnostic-filters-backend-state.json, diagnostic-filters-image-proof.json, diagnostic-filters-production-acceptance.json, diagnostic-filters-release-state.json, diagnostic-filters-live-probe.json. В metadata полного runner осталось шаблонное имя precheck с v2; фактический pipeline проверял существующий target-state перед сборкой. Отдельная correction note сохранена, исходные результаты не переписывались. Браузер и Actions не запускались. Исторический точный отказ родственников не объявляется воспроизведённым.
+
+---
+
+# Предыдущий выпуск: точные причины неполного ответа Gemini
+
+**20261220-provider-diagnostics** установлен и проверен; журнал /opt/smartbite/deploy/provider-diagnostics-20261220-journal.json: **verified**. Исходники backend 62ee3760203e799610a0b7d2231660006c0f9955, конфигурация выпуска 2ae8b8e3f6cc803a6b0e71553d5bd3324742ea69.
+
+- Backend: sha256:f430716db31bcece875e7785810cb18de142e44e539d55d3004bea6f3ca25fac. Схема e37a95f0b241 сохранена.
+- Диагностика различает усечение, блокировку, отсутствие кандидата/текста, неверную оболочку и неизвестный статус. MAX_TOKENS/CONTINUATION не выдаются за завершённый рецепт; служебные thought-части не входят в итоговый JSON.
+- Закрытая причина проходит до метрик, технического события и журнала диагностики. Сырые ответы/статусы модели в журналы не добавляются. Обязательные проверки ингредиентов, запасов и исключений сохранены; дополнительных запросов и увеличения лимитов нет.
+- Frontend сохраняет sha256:a71261707169ac6e8df336177970571f4caf37218ee2f05d4eedc29ef6ac1882, исходники 4fc7e127810686432f1ea7d54dae41dadd6ba6a7, BUILD_ID eR86nQ2XeLlOiG_Vs_SUi. Его прежние 274 tests/build повторно не запускались.
+
+На VPS: **165 адресных сценариев**, полный SQLite **1433 passed/24 skipped,97.11%**, PostgreSQL **1456 passed/1 skipped,97.13%**, миграции без drift; ограниченный Ruff0.11.13 E9/F63/F7/F82, сверка исходников тестового и рабочего образов, изолированный HTTP. Production-приёмка: **10 групп**, включая классификатор в установленном backend, публичные API/исключения/статику, Grafana и оба READ ONLY формата статистики. Свежая резервная копия восстановлена в изолированной PostgreSQL. Изменён только backend; остальные семь контейнеров и защищённая конфигурация сохранены.
+
+Артефакты на VPS: provider-diagnostics-target-v2-state.json, provider-diagnostics-v2-backend-state.json, provider-diagnostics-image-proof.json, provider-diagnostics-production-acceptance.json, provider-diagnostics-release-state.json. Старые неуспешные попытки сохранены. Это проверка конкретной классификации, не доказательство устранения исторического отказа родственников или абсолютной надёжности внешней модели. Браузер и Actions не запускались.
+
+---
+
+# Предыдущий выпуск: обращение из ошибки и читаемый ввод
 
 **20261220-support-ux** установлен и проверен; журнал /opt/smartbite/deploy/support-ux-20261220-journal.json: **verified**. Исходники frontend 4fc7e127810686432f1ea7d54dae41dadd6ba6a7.
 

@@ -1,7 +1,7 @@
 # Дополнение выпуска. Используется после compose.production.yaml и compose.egress.yaml.
 services:
   backend:
-    image: smartbite-backend:20261220-exclusion-guidance
+    image: smartbite-backend:20261220-diagnostic-filters
   frontend:
     image: smartbite-frontend:20261220-support-ux
   proxy:
