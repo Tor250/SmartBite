@@ -8,6 +8,10 @@ import subprocess
 import sys
 
 ROOT = Path("/opt/smartbite")
+
+# CLI запускается без backend-зависимостей; соответствие справочникам проверяет тест.
+OUTCOME_FILTERS = ('busy', 'cancelled', 'check_unavailable', 'internal_error', 'invalid_json', 'invalid_response', 'network', 'provider_http', 'provider_response', 'refused', 'success', 'timeout', 'unknown', 'validation_rejected')
+REASON_FILTERS = ('busy', 'cancelled', 'check_unavailable', 'excluded_ingredient', 'ingredient_consistency', 'internal_error', 'invalid_input', 'invalid_json', 'invalid_quantity', 'invalid_response', 'inventory_mismatch', 'model_refusal', 'network', 'none', 'output_truncated', 'provider_blocked', 'provider_empty_text', 'provider_http', 'provider_invalid_envelope', 'provider_no_candidate', 'provider_response', 'provider_status_unknown', 'response_structure', 'review_rejected', 'source_parse_mismatch', 'timeout', 'unknown', 'unsupported_exclusion')
 WORKER = r"""
 import json
 import logging
@@ -58,6 +62,9 @@ def parse_args(argv=None):
     parser.add_argument("--id", dest="diagnostic_id", type=int)
     parser.add_argument("--include-input", action="store_true")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--errors-only", action="store_true", help="Только записи с исходом, отличным от success.")
+    parser.add_argument("--outcome", choices=OUTCOME_FILTERS, help="Точный исход операции.")
+    parser.add_argument("--reason", dest="reason_code", choices=REASON_FILTERS, help="Точная закрытая причина.")
     args = parser.parse_args(argv)
     if not 1 <= args.limit <= 100 or args.offset < 0 or args.offset > 5000:
         parser.error("Лимит 1–100, смещение 0–5000.")
@@ -67,6 +74,8 @@ def parse_args(argv=None):
         parser.error("ID диагностики должен быть положительным.")
     if args.include_input and args.diagnostic_id is None:
         parser.error("Для текста ввода требуется конкретный --id.")
+    if args.errors_only and args.outcome == "success":
+        parser.error("--errors-only нельзя совместить с --outcome success.")
     return args
 
 
@@ -82,6 +91,7 @@ def compose_command():
 def remote_source(args):
     options = {name: getattr(args, name) for name in
                ("limit", "offset", "request_id", "diagnostic_id", "include_input")}
+    options.update(errors_only=args.errors_only, outcome=args.outcome, reason_code=args.reason_code)
     worker = WORKER.replace("__OPTIONS__", repr(json.dumps(options)))
     return SUPERVISOR.replace("__WORKER__", repr(worker))
 

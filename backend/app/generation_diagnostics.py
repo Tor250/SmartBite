@@ -182,7 +182,7 @@ def _iso(value):
 
 
 def list_diagnostics(db, *, limit=20, offset=0, request_id=None, diagnostic_id=None,
-                     include_input=False, now=None):
+                     include_input=False, errors_only=False, outcome=None, reason_code=None, now=None):
     """Только SELECT; содержимое и внутренний user_id доступны оператору по конкретному id."""
     if type(limit) is not int or not 1 <= limit <= 100 or type(offset) is not int or not 0 <= offset <= MAX_ROWS:
         raise ValueError("Недопустимые границы списка диагностики.")
@@ -192,6 +192,14 @@ def list_diagnostics(db, *, limit=20, offset=0, request_id=None, diagnostic_id=N
         raise ValueError("Для содержимого запроса нужен конкретный идентификатор записи.")
     if request_id is not None and _safe(request_id, _SAFE_REQUEST_ID) is None:
         raise ValueError("Недопустимый идентификатор запроса.")
+    if type(errors_only) is not bool:
+        raise ValueError("Фильтр ошибок должен быть логическим значением.")
+    if outcome is not None and (not isinstance(outcome, str) or outcome not in OUTCOMES):
+        raise ValueError("Недопустимый исход операции.")
+    if reason_code is not None and (not isinstance(reason_code, str) or reason_code not in REASONS):
+        raise ValueError("Недопустимая причина отказа.")
+    if errors_only and outcome == "success":
+        raise ValueError("Нельзя совместить только ошибки с успешным исходом.")
     now = now or utc_now()
     retained = select(GenerationDiagnostic.id).where(
         GenerationDiagnostic.occurred_at >= now - timedelta(days=RETENTION_DAYS)).order_by(
@@ -212,6 +220,12 @@ def list_diagnostics(db, *, limit=20, offset=0, request_id=None, diagnostic_id=N
         statement = statement.where(GenerationDiagnostic.id == diagnostic_id)
     if request_id is not None:
         statement = statement.where(GenerationDiagnostic.request_id == request_id)
+    if errors_only:
+        statement = statement.where(GenerationDiagnostic.outcome != "success")
+    if outcome is not None:
+        statement = statement.where(GenerationDiagnostic.outcome == outcome)
+    if reason_code is not None:
+        statement = statement.where(GenerationDiagnostic.reason_code == reason_code)
     statement = statement.order_by(GenerationDiagnostic.occurred_at.desc(), GenerationDiagnostic.id.desc()).limit(limit).offset(offset)
     with db.no_autoflush:
         rows = db.execute(statement).mappings().all()

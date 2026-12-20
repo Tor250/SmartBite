@@ -7,6 +7,8 @@
 ~~~sh
 python3 /opt/smartbite/scripts/feedback_reports.py --kind problem --json
 python3 /opt/smartbite/scripts/feedback_reports.py --id 123 --json
+python3 /opt/smartbite/scripts/generation_diagnostics.py --errors-only --json
+python3 /opt/smartbite/scripts/generation_diagnostics.py --reason output_truncated --json
 python3 /opt/smartbite/scripts/generation_diagnostics.py --request-id КОД_ОБРАЩЕНИЯ --json
 python3 /opt/smartbite/scripts/generation_diagnostics.py --id 456 --include-input --json
 ~~~
@@ -25,3 +27,5 @@ python3 /opt/smartbite/scripts/generation_diagnostics.py --id 456 --include-inpu
 
 
 После verified-выпуска 20261220-provider-diagnostics журнал различает причины метаданных Gemini: output_truncated (незавершённый ответ), provider_blocked, provider_no_candidate, provider_empty_text, provider_invalid_envelope и provider_status_unknown. Это закрытые технические причины, а не содержимое/объяснение модели. При MAX_TOKENS/CONTINUATION рецепт не показывается даже при внешне корректном JSON. Дополнительного обращения или увеличения времени нет; данные о старом отсутствии ввода не восстанавливаются.
+
+Фильтры диагностики: `--errors-only` скрывает success, `--outcome` выбирает точный исход, `--reason` — закрытую причину. Они сочетаются по И с номером/кодом запроса и применяются до пагинации; общий лимит хранения и срок 7 суток применяются раньше фильтров. Список по-прежнему не читает текст ввода. `--errors-only --outcome success` отклоняется до запуска Docker. Пустой результат означает отсутствие совпадений, а не недоступность сервиса.
