@@ -184,6 +184,32 @@ def test_expired_deadline_does_not_start_recovery(first, clock, trace):
     assert not clock.sleeps
 
 
+@pytest.mark.parametrize("first,reason", [
+    (envelope(finish="MAX_TOKENS"), "output_truncated"),
+    (envelope("broken JSON"), "invalid_json"),
+])
+@pytest.mark.parametrize("logging_seconds", [3, 21])
+def test_retry_timeout_accounts_for_logging_before_next_http(
+    first, reason, logging_seconds, clock, trace, monkeypatch,
+):
+    def slow_log(_record):
+        clock.now += logging_seconds
+
+    monkeypatch.setattr(gemini_adapter.generator_logger, "info", slow_log)
+    opener = Opener(first, envelope(), clock=clock, elapsed=(4, 0))
+    if logging_seconds == 21:
+        with pytest.raises(RuntimeError) as caught:
+            client(opener).request_json("instruction", "{}")
+        details = _failure_details(caught.value)
+        assert details.get("provider_reason", details["failure_kind"]) == reason
+        assert len(opener.calls) == opener.closed == trace.attempts == 1
+    else:
+        assert json.loads(client(opener).request_json("instruction", "{}")) == valid_recipe_payload()
+        assert len(opener.calls) == opener.closed == trace.attempts == 2
+        assert opener.calls[1][1] == 18
+    assert trace.calls == 1
+
+
 def http_error():
     return HTTPError("https://synthetic.invalid/PRIVATE_URL", 503, "PRIVATE_ERROR", {}, BytesIO(b"PRIVATE_BODY"))
 

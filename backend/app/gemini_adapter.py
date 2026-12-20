@@ -215,15 +215,15 @@ class GeminiRecipeJsonClient:
                     if attempt != 0 or deadline - time.monotonic() <= 0:
                         raise
                     request = self._request(system_instruction + _RESPONSE_RECOVERY_INSTRUCTION, input_json)
-                    timeout = deadline - time.monotonic()
-                    if timeout <= 0:
-                        raise
                     generator_logger.info(json.dumps({
                         "event": "gemini_response_retry",
                         "request_id": request_id_context.get(),
                         "provider_reason": reason,
                         "attempt": 2,
                     }, separators=(",", ":")))
+                    timeout = deadline - time.monotonic()
+                    if timeout <= 0:
+                        raise
             raise RuntimeError("Gemini request attempts exhausted")
         except (HTTPError, URLError, TimeoutError, OSError, ValueError) as error:
             raise RuntimeError("Gemini API request failed") from error
