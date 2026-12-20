@@ -113,7 +113,9 @@ function harness(options = {}) {
     "./AccountAccess": { default: Account }, "next/link": { default: ({ children, ...props }) => React.createElement("a", props, children) },
     "next/navigation": { useRouter: () => ({ push: (href) => navigations.push(href) }),
       usePathname: () => pathname, useSearchParams: () => new URLSearchParams(query) },
-    "./api": { ApiError, api(url, init = {}, token) {
+    "./api": { ApiError,
+      generationErrorMessage: load("api.ts", {}, {process:{env:{NEXT_PUBLIC_API_URL:""}}}).generationErrorMessage,
+      api(url, init = {}, token) {
       const call = { url, init, token };
       calls.push(call);
       if (url === "/api/generation/options") return Promise.resolve([]);
@@ -125,7 +127,7 @@ function harness(options = {}) {
       return new Promise((resolve, reject) => Object.assign(call, { resolve, reject }));
     } },
   };
-  for (const name of ["RecipeLibrary", "CookingOptions", "NutritionPanel", "RecipeFeedback", "RecipeDifficulty",
+  for (const name of ["FeedbackDialog", "RecipeLibrary", "CookingOptions", "NutritionPanel", "RecipeFeedback", "RecipeDifficulty",
     "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions"]) dependencies["./" + name] = { default: Empty };
   dependencies["./RecipeDifficulty"] = { default: PersonalDifficulty };
   const Workspace = load("Workspace.tsx", dependencies, {
