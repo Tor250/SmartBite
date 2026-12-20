@@ -2,13 +2,13 @@
 
 **Выбор автора от 19.12.2026:** для сдачи подходит **GitHub Actions**, основной репозиторий — `Tor250/SmartBite`. GitLab-конфигурация остаётся резервной; перенос проекта и подключение GitLab не нужны. По решению автора от 20.12 обычные проверки GitHub запускаются автоматически на push любой ветки. Публикация образов и production-деплой остаются отдельными ручными действиями.
 
-## Что реализовано и что ещё нужно сделать
+## Действующая цепочка
 
 Каждый push ветки запускает validate-inputs, lint, backend/миграции и frontend. Отдельный pull_request-триггер не дублирует этот прогон. Дополнительная цепочка по workflow_dispatch:
 
 `допуск входов → lint + backend/миграции + frontend → сборка → синтетический стенд → публикация digest → отдельный допуск production → VPS`.
 
-Исходный GitHub workflow сохранён с именем **SmartBite checks** и расширен. `.gitlab-ci.yml` даёт ту же ручную схему для GitLab. Внешний GitLab-проект не создавался. По сообщению автора ручной GitHub Actions прошёл успешно; конкретный run ID/URL независимо не проверен. Агент Actions/GitLab CI не запускал и образы в registry не публиковал. Production установлен отдельным проверенным VPS-выпуском; актуальный статус — в CURRENT_RELEASE.md. Проверки VPS и наличие YAML отдельно от результатов удалённого pipeline.
+GitHub workflow называется **SmartBite checks**. Проверенный [CI/CD 50666905782, попытка 2](https://github.com/Tor250/SmartBite/actions/runs/50666905782) на main `76134d544ae1ceaac85d4cec876836ba3e4f0ea6` завершился SUCCESS всех шести jobs: проверка параметров, lint, backend/миграции, frontend, контейнеры с публикацией и production-деплой. Оба GHCR-пакета доступны без авторизации. Доставка дополнительно проверена на VPS; точные digest и квитанция — в [CURRENT_RELEASE.md](CURRENT_RELEASE.md). `.gitlab-ci.yml` остаётся резервной ручной конфигурацией; внешний GitLab-проект не создавался.
 
 ## Что требует учебное задание
 
@@ -107,4 +107,13 @@ Journal хранится на VPS: `/opt/smartbite/deploy/ci-runs/<ID>.json`, а
 
 Параметры inputs есть только у ручного запуска, поэтому на push флаги получают false, а подтверждение — пустую строку. container-images и deploy-production дополнительно требуют событие workflow_dispatch; автоматический CI не публикует образы и не меняет VPS. Прежние проверки ветки, DEPLOY и production environment сохранены.
 
-Реальный красный [run50646645867](https://github.com/Tor250/SmartBite/actions/runs/50646645867) на f0874554 завершился ошибкой pytest; validate-inputs, lint и web-build прошли. Исправление возвращает точное подтверждение DEPLOY. Успешный запуск после исправления фиксируется отдельно; эта запись не подтверждает registry publish или исполненный CD.
+Намеренно красный [run 50646645867](https://github.com/Tor250/SmartBite/actions/runs/50646645867) на f0874554 завершился ошибкой pytest; validate-inputs, lint и web-build прошли. После исправления точного подтверждения DEPLOY автоматический [GREEN 50650197312](https://github.com/Tor250/SmartBite/actions/runs/50650197312) прошёл четыре обычные проверки. PR #1 объединён. Публикация и CD подтверждены отдельным запуском 50666905782, попытка 2.
+
+## Ссылки для сдачи и результат
+
+- [Репозиторий](https://github.com/Tor250/SmartBite), [PR #1 — CI](https://github.com/Tor250/SmartBite/pull/1), [PR #2 — приложение](https://github.com/Tor250/SmartBite/pull/2).
+- [Успешный CI/CD](https://github.com/Tor250/SmartBite/actions/runs/50666905782), попытка 2, main `76134d544ae1ceaac85d4cec876836ba3e4f0ea6`.
+- [Backend GHCR](https://github.com/Tor250/SmartBite/pkgs/container/smartbite%2Fbackend) и [Frontend GHCR](https://github.com/Tor250/SmartBite/pkgs/container/smartbite%2Ffrontend); тег обоих — полный SHA.
+- [Приложение](https://mysmartbite.ru). Журнал `/opt/smartbite/deploy/ci-runs/50666905782-2.json` завершён, дополнительная приёмка verified.
+
+Первая попытка упала на backend docker push, причина не установлена: raw stderr был подавлен. Repository уже имел Admin в Manage Actions access. Повтор оператора успешно опубликовал тот же SHA без кодовых изменений. Независимая ветка диагностических кодов registry в main не объединена и не используется как объяснение этого успеха.
