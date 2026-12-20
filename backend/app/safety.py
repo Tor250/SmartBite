@@ -158,6 +158,17 @@ class CheckResult:
     reason: str | None = None
 
 
+def check_exclusions(exclusions: list[str]) -> CheckResult:
+    """Называет неподдерживаемые исключения и поле, где их можно исправить."""
+    unknown = list(dict.fromkeys(item for item in exclusions if item.strip() and canonical_name(item) is None))
+    if not unknown:
+        return CheckResult(True)
+    visible = ", ".join("«" + re.sub(r"\s+", " ", value).strip()[:100] + "»" for value in unknown[:3])
+    message = ("Исключение " + visible + " пока не поддерживается словарём проверки."
+               if len(unknown) == 1 else "Исключения " + visible + " пока не поддерживаются словарём проверки.")
+    return CheckResult(False, message + " Уточните поле «Не предлагать» в форме или исключения в профиле.")
+
+
 def check_ingredients(ingredients: list[str], exclusions: list[str]) -> CheckResult:
     """Разрешает показ, если все значимые названия удалось проверить.
 
@@ -167,12 +178,9 @@ def check_ingredients(ingredients: list[str], exclusions: list[str]) -> CheckRes
     if not ingredients:
         return CheckResult(False, "В рецепте нет списка ингредиентов.")
 
-    unknown_exclusions = [item for item in exclusions if normalize_ingredient_name(item) and canonical_name(item) is None]
-    if unknown_exclusions:
-        return CheckResult(
-            False,
-            "Одно из исключений пока не поддерживается словарём проверки.",
-        )
+    supported = check_exclusions(exclusions)
+    if not supported.allowed:
+        return supported
 
     normalized_exclusions = {normalize_ingredient_name(item) for item in exclusions if normalize_ingredient_name(item)}
     canonical_exclusions = {

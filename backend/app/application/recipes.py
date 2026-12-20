@@ -1,4 +1,5 @@
 from dataclasses import dataclass, replace
+import json
 from ..recipe_review import RecipeReviewer, ReviewRejected
 
 from ..generator import RecipeDraft, RecipeGenerator, RecipeIngredient, RecipeStep, RecipeGenerationError, is_valid_quantity
@@ -6,6 +7,7 @@ from ..product_source import interpreted_products
 from ..safety import (
     canonical_name,
     check_ingredients,
+    check_exclusions,
     contains_excluded_name,
     mentioned_known_ingredients,
     normalize_ingredient_name,
@@ -116,6 +118,14 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         raise RecipeRequestError("Опишите пожелания или выберите предпочтения в профиле.")
     if command.mode not in {"from_products", "preferences"}:
         raise RecipeRequestError("Выберите поддерживаемый тип запроса.")
+
+    supported = check_exclusions(command.exclusions)
+    if not supported.allowed:
+        raise RecipeRequestError(supported.reason, reason_code="unsupported_exclusion")
+    if command.exclusions:
+        description = "\n".join(filter(None, [description,
+            "Пищевые исключения: " + json.dumps(command.exclusions, ensure_ascii=False)
+            + ". Не используй эти продукты; подбери допустимую альтернативу."]))
 
     if products_text:
         generate_from_text = getattr(generator, "generate_from_text", None)

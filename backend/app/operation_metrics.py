@@ -288,7 +288,7 @@ async def measured_run(db, user, runner, function, command, generator, reviewer,
         trace.provider_http_status = details.get("provider_http_status")
         trace.reason_code = getattr(error, "reason_code", None) if isinstance(error, RecipeRequestError) else None
         trace.reason_code = trace.reason_code or {"success": "none", "refused": "model_refusal", "validation_rejected": "review_rejected"}.get(outcome, outcome)
-        trace.stage = ("input" if trace.reason_code == "invalid_input" else
+        trace.stage = ("input" if trace.reason_code in {"invalid_input", "unsupported_exclusion"} else
             "review" if trace.reason_code in {"review_rejected", "check_unavailable"} else
             "validation" if outcome == "validation_rejected" else
             "provider" if outcome in {"refused", "provider_http", "network", "invalid_json", "invalid_response", "provider_response"} else "execution")
