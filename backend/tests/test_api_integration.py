@@ -298,7 +298,7 @@ def test_mvp_api_parses_provider_json_and_correlates_generation(api_client, monk
     assert captured["input"] == {
         "products": ["рис", "томат"],
         "preferences": [],
-        "description": None,
+        "description": 'Пищевые исключения: ["молоко"]. Не используй эти продукты; подбери допустимую альтернативу.',
     }
     assert "exclusions" not in captured["input"]
     assert response.json()["steps"][0] == {"instruction": "Промойте рис.", "duration_minutes": 2}
