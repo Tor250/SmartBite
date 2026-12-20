@@ -9,6 +9,7 @@ from typing import Protocol
 
 from .observability import generator_logger, request_id_context
 from .recipe_schema import RECIPE_OUTPUT_INSTRUCTION
+from .provider_response import PROVIDER_RESPONSE_REASONS, ProviderResponseError
 
 
 logger = generator_logger
@@ -60,6 +61,13 @@ def _failure_details(error: Exception) -> dict:
         return {"failure_kind": "timeout"}
     if any(isinstance(cause, (URLError, OSError)) for cause in chain):
         return {"failure_kind": "network"}
+    for cause in chain:
+        if isinstance(cause, ProviderResponseError):
+            reason = cause.reason_code
+            return {"failure_kind": "invalid_response", "provider_reason": (
+                reason if isinstance(reason, str) and reason in PROVIDER_RESPONSE_REASONS
+                else "provider_invalid_envelope"
+            )}
     if any(isinstance(cause, json.JSONDecodeError) for cause in chain):
         return {"failure_kind": "invalid_json"}
     if any(isinstance(cause, (ValueError, TypeError, KeyError, AttributeError)) for cause in chain):

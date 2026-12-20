@@ -8,6 +8,7 @@ import re
 from sqlalchemy import delete, select
 
 from .models import GenerationDiagnostic, utc_now
+from .provider_response import PROVIDER_RESPONSE_REASONS
 
 RETENTION_DAYS = 7
 MAX_ROWS = 5000
@@ -29,7 +30,7 @@ REASONS = frozenset({
     "review_rejected", "model_refusal", "provider_http", "network", "timeout",
     "invalid_json", "invalid_response", "provider_response", "busy", "cancelled",
     "internal_error", "check_unavailable",
-})
+}) | PROVIDER_RESPONSE_REASONS
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _SAFE_VERSION = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 
