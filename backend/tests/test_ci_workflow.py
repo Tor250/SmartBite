@@ -1,5 +1,11 @@
+import ast
+from itertools import product
 from pathlib import Path
+import subprocess
+import sys
+import textwrap
 
+import pytest
 import yaml
 
 
@@ -58,3 +64,66 @@ def test_github_checks_require_manual_launch_and_explicit_container_choice():
             "container-images": 25, "deploy-production": 25}
     assert set(jobs) == set(caps)
     assert all(0 < int(job["timeout-minutes"]) <= caps[name] for name, job in jobs.items())
+
+
+def _validation_program():
+    """Извлекает только Python-блок допуска из настоящего workflow, без shell."""
+    root = Path(__file__).resolve().parents[2]
+    workflow = yaml.load(
+        (root / ".github/workflows/checks.yml").read_text(encoding="utf-8"),
+        Loader=yaml.BaseLoader,
+    )
+    lines = workflow["jobs"]["validate-inputs"]["steps"][0]["run"].strip().splitlines()
+    assert lines[0] == "python3 - <<'PY'"
+    assert lines[-1] == "PY"
+    program = textwrap.dedent("\n".join(lines[1:-1]))
+    ast.parse(program)
+    return program
+
+
+@pytest.mark.parametrize(
+    "default_branch,publish,deploy,confirmation",
+    list(product((False, True), (False, True), (False, True), ("", "deploy", "DEPLOY"))),
+)
+def test_validate_inputs_executes_admission_matrix(
+    default_branch, publish, deploy, confirmation, tmp_path,
+):
+    """Проверяет 24 сочетания допуска без Docker, SSH и наследования секретов."""
+    branch = "refs/heads/main" if default_branch else "refs/heads/ci/synthetic-feature"
+    environment = {
+        "WANT_PUBLISH": "true" if publish else "false",
+        "WANT_DEPLOY": "true" if deploy else "false",
+        "CONFIRMATION": confirmation,
+        "DEFAULT_REF": "refs/heads/main",
+        "GITHUB_REF": branch,
+    }
+    expected = (
+        (default_branch or not (publish or deploy))
+        and (not deploy or (publish and confirmation == "DEPLOY"))
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", _validation_program()],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=3,
+        check=False,
+    )
+    assert result.returncode in (0, 1)
+    assert (result.returncode == 0) is expected, (
+        "validate-inputs нарушил контракт допуска: "
+        f"default_branch={default_branch}, publish={publish}, "
+        f"deploy={deploy}, confirmation={confirmation!r}"
+    )
+    assert result.stdout == ""
+    if expected:
+        assert result.stderr == ""
+    elif not default_branch and (publish or deploy):
+        assert result.stderr.strip() == (
+            "Публикация и production допускаются только с основной ветки."
+        )
+    else:
+        assert result.stderr.strip() == (
+            "Для выпуска нужны publish_images и отдельное DEPLOY."
+        )
