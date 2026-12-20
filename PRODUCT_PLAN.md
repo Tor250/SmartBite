@@ -339,8 +339,10 @@ Frontend 20261219-nutrition-reading-help установлен и провере�
 
 Автор отказался от ручного запуска каждого CI. Выбраны автоматические проверки на push любой ветки, без повторного запуска того же push через отдельный PR-trigger; workflow_dispatch остаётся для необязательных container/publish/deploy. Публикация образов и production требуют прежних явных флагов/подтверждений/default branch/environment. Никакого автоматического production или расширения permissions обычного CI.
 
-- [ ] Соседняя SRE-сессия готовит отдельный CI-прирост: auto-trigger, false/empty для отсутствующих inputs, сохранённая матрица допусков и ручные write gates. Это ещё не опубликованная конфигурация.
-- [ ] Сохранить настоящий RED Actions, затем исправление и GREEN; не выдавать синтетический pytest за удалённый pipeline. PR#1 существует, main защищён четырьмя required checks.
+- [x] AutoCI подготовлен и опубликован в PR#1: push любой ветки, false/empty для inputs, прежние 24 допуска и ручные write gates. Root26/26 адресных проверок прошли, sourcehashes сохранены.
+- [x] Сохранены настоящий RED50646645867 (f087, pytest failure) и автоматический GREEN50650197312 (event push, e753; все четыре обязательные проверки SUCCESS, container/deploy SKIPPED). PR#1 готов к merge, main защищён; registry/CD этим не подтверждены.
 - [ ] После CI-merge синхронизировать appfeature с main без forcepush и получить автоматический CI для актуального приложения.
 
 Изменения приложения 3d7e602 опубликованы до этого решения в fix/generation-diagnostics-20261220. Дальнейшие push root временно координируются с CI-сессией, чтобы не задвоить прогоны.
+
+Проверяемые ссылки: https://github.com/Tor250/SmartBite/pull/1 ; RED https://github.com/Tor250/SmartBite/actions/runs/50646645867 ; AUTO GREEN https://github.com/Tor250/SmartBite/actions/runs/50650197312 . До mergeCI#1 appfeature не переписывается; после actualmainSHA будет обычный merge без force и автоматическая проверка актуального приложения. Production не менять на старый main77464: он отстаёт от установленного appsource8af.
