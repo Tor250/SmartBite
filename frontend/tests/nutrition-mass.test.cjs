@@ -465,7 +465,7 @@ test("Смена вида творога отправляет отдельный
     await h.settle();
     const pending = h.submit(); await h.settle();
     const call = h.calls.at(-1), body = JSON.parse(call.init.body);
-    assert.deepEqual(body.items[0], { ...curdIngredient, food_id: card.id, label: null, grams: 200 });
+    assert.deepEqual(body.items[0], { ...curdIngredient, food_id: card.id, grams: 200 });
     assert.equal(body.servings, 2);
     assert.equal(call.init.headers["X-Nutrition-Catalog"], "russian");
     const total = Object.fromEntries(Object.entries(card.per_100g).map(([key, value]) => [key, value * 2]));
