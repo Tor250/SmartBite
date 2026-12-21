@@ -111,7 +111,7 @@ def test_retail_snapshot_survives_catalog_replacement_removal_and_weight_change(
                     steps=[{"instruction": "Подайте йогурт."}])
     db_session.add(recipe)
     db_session.commit()
-    request = EstimateRequest(items=[NutritionItem(name="греческий йогурт", food_id=TEOS, grams=100.0)],
+    request = EstimateRequest(items=[NutritionItem(name="греческий йогурт", quantity="100 г", food_id=TEOS, grams=100.0)],
                               servings=2)
     saved = save_settings(db_session, recipe, request, prefer_russian=True)
     previous = saved.model_dump()
