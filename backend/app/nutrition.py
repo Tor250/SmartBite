@@ -13,7 +13,7 @@ CATALOG = json.loads((Path(__file__).parent / "data/nutrition.json").read_text()
 BY_ID = {item["id"]: item for item in CATALOG}
 RUSSIAN_CATALOG = [
     {**item, "per_100g": {key: item[key] for key in ("kcal", "protein", "fat", "carbs")}, "kind": "label"}
-    for filename in ("russian-nutrition.json", "russian-retail-nutrition.json")
+    for filename in ("russian-nutrition.json", "russian-retail-nutrition.json", "russian-manufacturer-nutrition.json")
     for item in json.loads((Path(__file__).parent / "data" / filename).read_text())["products"]
 ]
 RUSSIAN_BY_ID = {item["id"]: item for item in RUSSIAN_CATALOG}
