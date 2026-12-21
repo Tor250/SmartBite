@@ -5,7 +5,7 @@ const path = require("node:path");
 
 // Расчёт контраста по реальным токенам CSS; браузерную проверку это не заменяет.
 const css = readFileSync(path.join(__dirname, "../app/globals.css"), "utf8");
-const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
+const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
   selectors: selector.trim().split(/,(?![^()]*\))/).map((value) => value.trim()),
   values: Object.fromEntries([...body.matchAll(/([\w-]+)\s*:\s*([^;]+);?/g)].map(([, key, value]) => [key, value.trim()])),
 }));
