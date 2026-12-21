@@ -1,5 +1,7 @@
 "use client";
 
+import SkipLink from "./SkipLink";
+
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_DESIGN } from "./design-presets";
 import { api, ApiError, generationErrorMessage } from "./api";
@@ -303,7 +305,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         body: JSON.stringify(payload),
       }, token || undefined);
       rememberResult(result, requestAfterGeneration(payload, result));
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: 0, behavior: "auto" });
       setReview("");
       setLiked(null);
       setSuitable(null);
@@ -331,7 +333,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
   async function regenerateRecipe() {
     setRefinement("replace");
-    document.getElementById("recipe-refinement")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    document.getElementById("recipe-refinement")?.scrollIntoView({ behavior: "auto", block: "center" });
     document.getElementById("refinement-comment")?.focus({ preventScroll: true });
   }
 
@@ -477,7 +479,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
           }),
         });
       rememberResult(updated, recipeRequest);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: 0, behavior: "auto" });
       setInstruction("");
       setRatingSaved(false);
       setLiked(null);
@@ -674,7 +676,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }, [pathname, token, authReady]);
 
     return (
-    <main id="workspace-main" tabIndex={-1} className="page-shell" data-theme={theme} data-design={DEFAULT_DESIGN}>
+    <div className="page-shell" data-theme={theme} data-design={DEFAULT_DESIGN}>
+      <SkipLink contentId="workspace-main" />
       <header className="topbar">
         <Link className="brand" href="/" aria-label="SmartBite — главная"><span className="brand-name">SmartBite</span><span className="brand-caption">Личная книга рецептов</span></Link>
         <div className="top-actions">
@@ -690,6 +693,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         context={lastGeneration.current?.owner === token ? lastGeneration.current.context : undefined}
         initialKind={feedbackOpen} onClose={() => setFeedbackOpen(null)} />}
 
+      <main id="workspace-main" tabIndex={-1} className="main-content">
       {analyticsOpen && token && canViewAnalytics && <section className="analytics-panel" aria-label="Аналитика SmartBite">
         <div className="analytics-title"><div><p className="section-overline">СВОДКА</p><h2>Как пользуются SmartBite</h2></div><button className="text-button" onClick={() => setAnalyticsOpen(false)}>Закрыть</button></div>
         <OperationsReport token={token} />
@@ -701,9 +705,9 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       ) : <div className={`content-grid ${view === "recipe" ? "show-recipe" : "show-form"}`} id="top">
         <section className="form-panel">
           <div className="section-heading"><div><p className="section-overline">ВАШ ЗАПРОС</p><h2>С чего начнём?</h2></div></div>
-          <div className="mode-switch" role="tablist" aria-label="Способ подбора рецепта">
-            <button role="tab" aria-selected={mode === "from_products"} className={mode === "from_products" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("from_products")} type="button"><span className="tab-icon">▤</span><span><strong>Из того, что есть</strong><small>Подберём рецепт из продуктов дома</small></span></button>
-            <button role="tab" aria-selected={mode === "preferences"} className={mode === "preferences" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("preferences")} type="button"><span className="tab-icon">✳</span><span><strong>По настроению</strong><small>Идея, даже если нужно докупить</small></span></button>
+          <div className="mode-switch" role="group" aria-label="Способ подбора рецепта">
+            <button aria-pressed={mode === "from_products"} className={mode === "from_products" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("from_products")} type="button"><span className="tab-icon">▤</span><span><strong>Из того, что есть</strong><small>Подберём рецепт из продуктов дома</small></span></button>
+            <button aria-pressed={mode === "preferences"} className={mode === "preferences" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("preferences")} type="button"><span className="tab-icon">✳</span><span><strong>По настроению</strong><small>Идея, даже если нужно докупить</small></span></button>
           </div>
 
           <form onSubmit={submit}>
@@ -736,7 +740,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
           {recipe && (pathname === "/recipes/current" || !pathname.startsWith("/recipes/") || recipe.id === Number(pathname.split("/").pop())) ? <article className="recipe-result" id="recipe-result">
             <RecipePresented receipt={recipe.presentation_receipt} token={token || undefined} elementId="recipe-result" />
             {returnToLibrary && <button className="text-button" type="button" onClick={() => router.push(returnToLibrary)}>← К списку с фильтрами</button>}
-            <div className="recipe-navigation"><button className="text-button" type="button" disabled={loading || recipeAction} onClick={() => { setView("form"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>← Изменить запрос</button><button className="button button-outline" type="button" onClick={regenerateRecipe} disabled={loading || recipeAction}>{loading ? "Готовим…" : "Другой рецепт по тем же вводным"}</button></div>
+            <div className="recipe-navigation"><button className="text-button" type="button" disabled={loading || recipeAction} onClick={() => { setView("form"); window.scrollTo({ top: 0, behavior: "auto" }); }}>← Изменить запрос</button><button className="button button-outline" type="button" onClick={regenerateRecipe} disabled={loading || recipeAction}>{loading ? "Готовим…" : "Другой рецепт по тем же вводным"}</button></div>
             {error && <div className="error-box" role="alert">{error}<small>Текущий рецепт остался на экране.</small><button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
             <div className="result-topline"><span className="result-label"><i /> {recipe.generator === "ai" ? "РЕЦЕПТ ГОТОВ" : "ДЕМО-РЕЖИМ"}</span>{recipe.preparation_time_minutes && <span className="time-badge">◷ {recipe.preparation_time_minutes} мин</span>}</div>
             <h2>{recipe.title}</h2>
@@ -766,7 +770,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
               busy={loading || recipeAction} saved={ratingSaved} />
 
             <div className="refine-box" id="recipe-refinement"><div className="feedback-heading"><div><p className="section-overline">ДОРАБОТАТЬ РЕЦЕПТ</p><h3>Что изменить или уточнить?</h3></div></div>
-              <div className="refine-options"><button className={refinement === "clarify" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("clarify")} type="button">Задать вопрос</button><button className={refinement === "adjust" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("adjust")} type="button">Немного изменить</button><button className={refinement === "replace" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("replace")} type="button">Заменить рецепт</button></div>
+              <div className="refine-options" role="group" aria-label="Способ доработки рецепта"><button aria-pressed={refinement === "clarify"} className={refinement === "clarify" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("clarify")} type="button">Задать вопрос</button><button aria-pressed={refinement === "adjust"} className={refinement === "adjust" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("adjust")} type="button">Немного изменить</button><button aria-pressed={refinement === "replace"} className={refinement === "replace" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("replace")} type="button">Заменить рецепт</button></div>
               <label className="field refinement-comment"><span>{refinement === "replace" ? "Что учесть в новом рецепте?" : "Комментарий к рецепту"}<em>{refinement === "replace" ? "необязательно" : "своими словами"}</em></span><div className="refine-input"><textarea id="refinement-comment" value={instruction} maxLength={1000} onChange={(event) => setInstruction(event.target.value)} placeholder={refinement === "clarify" ? "Что объяснить подробнее?" : refinement === "replace" ? "Например: хочу суп вместо запеканки. Или оставьте поле пустым — предложим другой вариант." : recipe.mode === "from_products" ? "Например: измени способ приготовления, сохрани имеющиеся продукты; сделай соус менее острым" : "Например: замени рис на булгур; сделай соус менее острым"} rows={4} /><button className="button button-dark" onClick={refineRecipe} disabled={loading || recipeAction || !refinementInstruction(refinement, instruction)} type="button">{loading ? "Отправляем…" : refinement === "replace" ? "Предложить другой рецепт →" : "Отправить пожелание →"}</button></div></label>
             </div>
             {token && recipe.id && shareMessage && <div className="share-row"><small>{shareMessage}</small>{shareLink && <a className="share-link" href={shareLink}>{shareLink}</a>}</div>}
@@ -776,6 +780,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
       {token && view === "form" && <section className="history-section"><div className="history-heading"><div><p className="section-overline">ВАШИ ИДЕИ</p><h2>Недавние рецепты</h2></div><button className="text-button" type="button" onClick={() => router.push("/history")}>Вся история →</button></div>{historyError && <div className="error-box" role="alert">{historyError}<button type="button" className="text-button" onClick={() => setAccountRefresh((value) => value + 1)}>Повторить загрузку</button></div>}{historyLoading ? <p role="status">Загружаем историю…</p> : history.length ? <div className="history-list">{history.slice(0, 6).map((item) => <button className="history-item" disabled={loading} type="button" key={item.id} onClick={() => openHistory(item)}><span className="history-bullet">✳</span><span><strong>{item.title}</strong><small>{item.mode === "from_products" ? "Из продуктов дома" : "По пожеланиям"}</small></span><span className="history-arrow">↗</span></button>)}</div> : !historyError && <p className="history-empty">Сгенерируйте первый рецепт — он появится здесь.</p>}</section>}
 
+      </main>
       <footer className="footer"><Link className="brand footer-brand" href="/"><span className="brand-name">SmartBite</span></Link><span>Идеи для кухни, которая у вас есть.</span><span>Рецепты требуют проверки перед приготовлением.</span></footer>
 
       {notice && <div className="toast" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Закрыть уведомление">×</button></div>}
@@ -801,6 +806,6 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             <button className="button button-dark modal-submit" onClick={logout} disabled={loading || recipeAction}>Выйти</button>
           </> : <AccountAccess email={email} onEmailChange={setEmail} onAuthenticated={completeAuthentication} initialVerification={needsVerification} />}
       </AccountDialog>}
-    </main>
+    </div>
   );
 }
