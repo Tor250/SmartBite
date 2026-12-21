@@ -25,6 +25,12 @@ EXPECTED = {
     "ru:prostokvashino-curd-5-200g": (117, 15, 5, 3),
     "ru:prostokvashino-soft-curd-5-170g": (95, 8.6, 5, 4),
     "ru:prostokvashino-curd-5-290g": (121, 16, 5, 3),
+    "ru:petelinka-breast-650g": (110, 21, 2.5, 0),
+    "ru:petelinka-thigh-800g": (160, 18, 9, 0),
+    "ru:prostokvashino-sour-15-300g": (160, 2.5, 15, 3.6),
+    "ru:ekoniva-butter-82-5-180g": (748, 0.6, 82.5, 0.8),
+    "ru:brest-russian-cheese-200g": (340, 21, 28.5, 0),
+    "ru:makfa-spaghetti-450g": (342, 12, 1.3, 70.5),
 }
 RICE = "ru:uvelka-rice-round-dry"
 
@@ -127,7 +133,7 @@ def test_public_api_catalog_header_is_optional_validated_and_controls_resolution
     assert len(api_client.get("/api/nutrition/catalog").json()) == 46
     headers = {"X-Nutrition-Catalog": "russian"}
     values = api_client.get("/api/nutrition/catalog", headers=headers)
-    assert values.status_code == 200 and len(values.json()) == 57
+    assert values.status_code == 200 and len(values.json()) == 63
     assert values.json()[0]["id"] == RICE
     payload = {"items": [{"name": "рис", "grams": 100.0}], "servings": 1}
     selected = api_client.post("/api/nutrition/estimate", headers=headers, json=payload)
