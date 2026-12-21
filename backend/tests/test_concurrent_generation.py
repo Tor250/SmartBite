@@ -269,7 +269,9 @@ def test_one_provider_failure_does_not_change_the_other_users_result(environment
     assert Counter(call['role'] for call in environment.provider.calls) == Counter(A=1, B=1)
     row_a, = metrics(environment, 'A')
     row_b, = metrics(environment, 'B')
-    assert row_a['outcome'] == ('provider_http' if failure == 'http429' else 'provider_response')
+    assert row_a['outcome'] == ('provider_http' if failure == 'http429' else 'invalid_response')
+    trace_a = next(call['trace'] for call in environment.provider.calls if call['role'] == 'A')
+    assert trace_a.reason_code == ('provider_http' if failure == 'http429' else 'provider_blocked')
     assert row_a['http_429'] == int(failure == 'http429')
     assert row_a['calls'] == row_a['attempts'] == row_a['finished_attempts'] == 1
     assert row_b['outcome'] == 'success' and tuple(row_b[k] for k in TOKEN_FIELDS) == TOKENS['B'][0]
