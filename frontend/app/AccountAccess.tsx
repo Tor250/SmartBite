@@ -31,8 +31,22 @@ export default function AccountAccess({ email, onEmailChange, onAuthenticated, i
   const [notice, setNotice] = useState(initialVerification
     ? "Введите адрес и пароль для входа. Если почта ещё не подтверждена, продолжим с кодом." : "");
   const [cooldown, setCooldown] = useState(0);
+  const [focusVersion, setFocusVersion] = useState(0);
   const revision = useRef(0);
   const expectedEmail = useRef(email);
+  const emailField = useRef<HTMLInputElement | null>(null);
+  const codeField = useRef<HTMLInputElement | null>(null);
+  const focusedMode = useRef<Mode | null>(null);
+  const focusedVersion = useRef(-1);
+
+  useEffect(() => {
+    if (loading) return;
+    if (focusedMode.current === mode && focusedVersion.current === focusVersion) return;
+    focusedMode.current = mode;
+    focusedVersion.current = focusVersion;
+    const codeStep = mode === "verify" || mode === "reset" || mode === "code-login";
+    (codeStep ? codeField.current : emailField.current)?.focus();
+  }, [mode, loading, focusVersion]);
 
   useEffect(() => () => { revision.current += 1; }, []);
   useEffect(() => {
@@ -76,6 +90,7 @@ export default function AccountAccess({ email, onEmailChange, onAuthenticated, i
         method: "POST", body: JSON.stringify({ email: challenge.email }),
       });
       if (revision.current !== current) return;
+      setFocusVersion((value) => value + 1);
       setCode(""); setNotice(result.message); setCooldown(60);
     } catch (caught) {
       if (revision.current !== current) return;
@@ -94,7 +109,9 @@ export default function AccountAccess({ email, onEmailChange, onAuthenticated, i
       switchMode("login"); setNotice("Начните вход заново. Данные подтверждения не сохраняются после закрытия.");
       return;
     }
-    if (codeStep && !/^[0-9]{6}$/.test(code)) { setError("Введите шестизначный код из письма."); return; }
+    if (codeStep && !/^[0-9]{6}$/.test(code)) {
+      setError("Введите шестизначный код из письма."); codeField.current?.focus(); return;
+    }
     const current = ++revision.current;
     const address = challenge?.email ?? email.trim();
     const enteredPassword = password;
@@ -153,20 +170,20 @@ export default function AccountAccess({ email, onEmailChange, onAuthenticated, i
   return <>
     <p className="section-overline">ВАШИ РЕЦЕПТЫ</p>
     <h2 id="account-title">{titles[mode]}</h2>
-    <p className="modal-copy">{codeStep
+    <p className="modal-copy" id="account-step-note">{codeStep
       ? "Введите шестизначный код из письма. Он действует 10 минут. Если письма нет, проверьте папку со спамом."
       : "Сохраняйте рецепты и возвращайтесь к ним в своей книге."}</p>
     <div className="auth-switch">
       <button type="button" className={mode === "login" ? "active" : ""} onClick={() => switchMode("login")} disabled={loading}>Войти</button>
       <button type="button" className={mode === "register" ? "active" : ""} onClick={() => switchMode("register")} disabled={loading}>Регистрация</button>
     </div>
-    <form onSubmit={submit}>
+    <form onSubmit={submit} aria-busy={loading}>
       {codeStep
-        ? <p className="auth-message">Адрес для кода: <strong>{challenge?.email}</strong></p>
-        : <label className="field"><span>Электронная почта</span><input type="email" autoComplete="email" value={email} onChange={(event) => changeEmail(event.target.value)} disabled={loading} required /></label>}
-      {codeStep && <label className="field"><span>Код из письма</span><input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} value={code} onChange={(event) => setCode(event.target.value)} disabled={loading} required /></label>}
-      {(mode === "login" || mode === "register" || mode === "reset") && <label className="field"><span>{mode === "reset" ? "Новый пароль" : "Пароль"}</span><input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={mode === "login" ? 1 : 10} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} disabled={loading} required /></label>}
-      {(mode === "register" || mode === "reset") && <p className="password-hint">От 10 до 128 символов: буквы с цифрами или символами. Можно фразу из четырёх слов длиной от 20 символов. Без простых повторов.</p>}
+        ? <p className="auth-message" id="account-code-address">Адрес для кода: <strong>{challenge?.email}</strong></p>
+        : <label className="field"><span>Электронная почта</span><input ref={emailField} autoFocus type="email" autoComplete="email" value={email} onChange={(event) => changeEmail(event.target.value)} disabled={loading} required /></label>}
+      {codeStep && <label className="field"><span>Код из письма</span><input ref={codeField} autoFocus inputMode="numeric" autoComplete="one-time-code" aria-describedby="account-step-note account-code-address" pattern="[0-9]{6}" minLength={6} maxLength={6} value={code} onChange={(event) => setCode(event.target.value)} disabled={loading} required /></label>}
+      {(mode === "login" || mode === "register" || mode === "reset") && <label className="field"><span>{mode === "reset" ? "Новый пароль" : "Пароль"}</span><input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} aria-describedby={mode === "register" || mode === "reset" ? "account-password-hint" : undefined} minLength={mode === "login" ? 1 : 10} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} disabled={loading} required /></label>}
+      {(mode === "register" || mode === "reset") && <p id="account-password-hint" className="password-hint">От 10 до 128 символов: буквы с цифрами или символами. Можно фразу из четырёх слов длиной от 20 символов. Без простых повторов.</p>}
       {error && <p className="auth-message auth-message-error" role="alert">{error}</p>}
       {notice && <p className="auth-message" role="status">{notice}</p>}
       <button className="button button-primary modal-submit" type="submit" disabled={loading || (requestStep && cooldown > 0)}>{loading ? "Подождите…" : requestStep && cooldown > 0 ? `Повторная попытка через ${cooldown} с` : mode === "verify" ? "Подтвердить и войти" : mode === "forgot" || mode === "code-request" ? "Получить код" : mode === "reset" ? "Сохранить новый пароль" : mode === "register" ? "Зарегистрироваться" : "Войти"}</button>
