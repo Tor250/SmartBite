@@ -24,34 +24,6 @@ const navigation = {
   useRouter: () => ({ push() {}, replace() {}, refresh() {} }),
 };
 
-// В аннотацию попадают только закрытый класс, публичный путь/строка и имя синтетического сценария.
-function scenario(name, body) {
-  test(name, async () => {
-    try { await body(); }
-    catch (error) {
-      try {
-        const kinds = new Set(["AssertionError", "TypeError", "ReferenceError", "RangeError", "SyntaxError", "Error"]);
-        const kind = kinds.has(error?.name) ? error.name : "Error";
-        const stack = typeof error?.stack === "string" ? error.stack : "";
-        const own = stack.match(/skip-navigation\.test\.cjs:(\d+):\d+/);
-        let file = "frontend/tests/skip-navigation.test.cjs", line = own?.[1] || "1";
-        const frame = stack.split("\n").find((value) => value.includes(app + path.sep));
-        const location = frame?.split(app + path.sep)[1]?.match(/^(.+?\.(?:tsx|ts)):(\d+):\d+/);
-        if (location && location[1].length <= 180 && /^[A-Za-z0-9_.()/\[\]-]+$/.test(location[1])) {
-          file = "frontend/app/" + location[1]; line = location[2];
-        }
-        const symbols = ["TextEncoder", "TextDecoder", "Headers", "Request", "Response", "crypto", "window", "document", "navigator", "performance", "setInterval", "clearInterval"];
-        const missing = symbols.find((value) => error?.message === value + " is not defined");
-        const escape = (value) => value.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
-        console.error(`::error file=${file},line=${line},title=SSR ${kind}::${escape(name)}${missing ? " [missing=" + missing + "]" : ""}`);
-      } catch {
-        console.error("::error file=frontend/tests/skip-navigation.test.cjs::SSR_DIAGNOSTIC_UNAVAILABLE");
-      }
-      throw error;
-    }
-  });
-}
-
 // SSR проверяет настоящее дерево страниц; API и браузерные эффекты не запускаются.
 function load(filename) {
   if (cache.has(filename)) return cache.get(filename).exports;
@@ -115,11 +87,11 @@ function checkLandmark(html, contentId) {
 }
 
 for (const pathname of ["/", "/favorites", "/history", "/profile", "/help", "/recipes/current", "/recipes/42"]) {
-  scenario(pathname + ": первая ссылка ведёт за шапку в единственный main", () => {
+  test(pathname + ": первая ссылка ведёт за шапку в единственный main", () => {
     checkLandmark(render("Workspace.tsx", pathname), "workspace-main");
   });
 }
-scenario("MVP: переход к форме доступен до обхода шапки", () => {
+test("MVP: переход к форме доступен до обхода шапки", () => {
   checkLandmark(render("mvp/page.tsx", "/mvp"), "mvp-main");
 });
 
@@ -132,13 +104,13 @@ for (const [label, result] of [
     missing_products: [], warning: "Синтетическая проверка.",
   } }],
 ]) {
-  scenario("Общая ссылка, " + label + ": цель перехода существует при любом состоянии", () => {
+  test("Общая ссылка, " + label + ": цель перехода существует при любом состоянии", () => {
     checkLandmark(render("shared/[token]/page.tsx", "/shared/synthetic-token", { sharedResult: result }), "shared-main");
   });
 }
 
 for (const mode of ["from_products", "preferences"]) {
-  scenario(mode + ": режимы остаются нативными кнопками с одним выбранным состоянием", () => {
+  test(mode + ": режимы остаются нативными кнопками с одним выбранным состоянием", () => {
     const html = render("Workspace.tsx", "/", { mode });
     const group = html.match(/<div\b(?=[^>]*role="group")(?=[^>]*aria-label="Способ подбора рецепта")[^>]*>([\s\S]*?)<\/div>/)?.[1];
     assert.ok(group);
