@@ -396,3 +396,87 @@ test("Прежний off-снимок читается и пересчитыва
   assert.equal(h.nodes().find((node) => node.type === "select").props.value, off.id);
   assert.ok(h.calls.every((call) => !call.url.includes("/nutrition/product/"))); h.unmount();
 });
+
+
+test("Карточка магазина требует выбора, сохраняет конкретную упаковку и показывает источник без запроса к магазину", async () => {
+  const h = harness(); await h.settle();
+  const source = "https://5ka.ru/product/yogurt-teos-grecheskiy-2-250g--3697856/";
+  const teos = product({ id: "ru:teos-greek-yogurt-2-250g", name: "Teos — йогурт «Греческий» 2%, 250 г",
+    per_100g: { kcal: 66.8, protein: 8, fat: 2, carbs: 4.2 },
+    source: "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026", source_url: source });
+  h.calls.find((call) => call.url === "/api/nutrition/catalog").resolve([teos]);
+  h.calls.find((call) => call.url !== "/api/nutrition/catalog").resolve(saved(100, {
+    items: [{ ...ingredient, grams: 100, food_id: null }],
+    result: calculated(100, { complete: false, per_serving: null, items: [{ food_id: null,
+      grams: 100, product: null, nutrients: null, candidate_ids: [teos.id], match_status: "needs_choice" }] }),
+  }));
+  await h.settle();
+  const select = h.nodes().find((node) => node.type === "select");
+  assert.equal(select.props.value, "");
+  assert.match(h.html(), /Teos/);
+  select.props.onChange({ target: { value: teos.id } }); await h.settle();
+  await h.writeMass("250 г");
+  const pending = h.submit(); await h.settle();
+  const call = h.calls.at(-1), body = JSON.parse(call.init.body);
+  assert.equal(body.items[0].food_id, teos.id);
+  assert.equal(body.items[0].grams, 250);
+  const nutrients = { kcal: 167, protein: 20, fat: 5, carbs: 10.5 };
+  call.resolve(saved(250, { items: [{ ...ingredient, grams: 250, food_id: teos.id }],
+    result: calculated(250, { total: nutrients, items: [{ food_id: teos.id, grams: 250,
+      product: teos, nutrients }] }) }));
+  await pending; await h.settle();
+  assert.equal(h.nodes().find((node) => node.type === "select").props.value, teos.id);
+  assert.ok(h.nodes().some((node) => node.type === "a" && node.props.href === source));
+  assert.match(h.html(), /Пятёрочки/);
+  assert.match(h.html(), /21\.12\.2026/);
+  assert.ok(h.calls.every((request) => request.url.startsWith("/api/")));
+  h.unmount();
+});
+
+
+test("Смена вида творога отправляет отдельный товар и восстанавливает его источник после сохранения", async () => {
+  const curdIngredient = { name: "творог", quantity: "200 г" };
+  const cards = [
+    product({ id: "ru:prostokvashino-curd-5-200g", name: "Простоквашино — творог 5%, 200 г",
+      per_100g: { kcal: 117, protein: 15, fat: 5, carbs: 3 },
+      source: "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      source_url: "https://5ka.ru/product/tvorog-prostokvashino-5-bzmzh-200g--4121613/" }),
+    product({ id: "ru:prostokvashino-soft-curd-5-170g", name: "Простоквашино — творог Нежный мягкий 5%, 170 г",
+      per_100g: { kcal: 95, protein: 8.6, fat: 5, carbs: 4 },
+      source: "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      source_url: "https://5ka.ru/product/tvorog-prostokvashino-nezhnyy-myagkiy-5-bzmzh-170g--4274201/" }),
+    product({ id: "ru:prostokvashino-curd-5-290g", name: "Простоквашино — творог рассыпчатый 5%, 290 г",
+      per_100g: { kcal: 121, protein: 16, fat: 5, carbs: 3 },
+      source: "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      source_url: "https://5ka.ru/product/tvorog-prostokvashino-rassypchatyy-5-bzmzh-290g--4425629/" }),
+  ];
+  const h = harness({ recipe: { ...recipe, ingredients: [curdIngredient] } }); await h.settle();
+  h.calls.find((call) => call.url === "/api/nutrition/catalog").resolve(cards);
+  h.calls.find((call) => call.url !== "/api/nutrition/catalog").resolve(saved(200, {
+    items: [{ ...curdIngredient, grams: 200, food_id: null }], servings: 2,
+    result: calculated(200, { complete: false, per_serving: null, items: [{ food_id: null,
+      grams: 200, product: null, nutrients: null, candidate_ids: cards.map((card) => card.id),
+      match_status: "needs_choice" }] }),
+  }));
+  await h.settle();
+  assert.equal(h.nodes().find((node) => node.type === "select").props.value, "");
+  for (const card of [...cards, cards[0]]) {
+    h.nodes().find((node) => node.type === "select").props.onChange({ target: { value: card.id } });
+    await h.settle();
+    const pending = h.submit(); await h.settle();
+    const call = h.calls.at(-1), body = JSON.parse(call.init.body);
+    assert.deepEqual(body.items[0], { ...curdIngredient, food_id: card.id, grams: 200 });
+    assert.equal(body.servings, 2);
+    assert.equal(call.init.headers["X-Nutrition-Catalog"], "russian");
+    const total = Object.fromEntries(Object.entries(card.per_100g).map(([key, value]) => [key, value * 2]));
+    call.resolve(saved(200, { items: [{ ...curdIngredient, grams: 200, food_id: card.id }], servings: 2,
+      result: calculated(200, { total, per_serving: card.per_100g, items: [{ food_id: card.id,
+        grams: 200, product: card, nutrients: total }] }) }));
+    await pending; await h.settle();
+    assert.equal(h.nodes().find((node) => node.type === "select").props.value, card.id);
+    assert.ok(h.html().includes(card.source_url));
+    assert.match(h.html(), /Уточнения сохранены|Карточка товара/);
+  }
+  assert.ok(h.calls.every((call) => call.url.startsWith("/api/")));
+  h.unmount();
+});

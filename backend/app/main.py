@@ -337,7 +337,7 @@ class RecipePage(BaseModel):
     pages: int
 
 
-BookReason = Literal["liked", "high_taste", "preference_match", "similar_to_liked", "not_recent", "saved"]
+BookReason = Literal["liked", "high_taste", "preference_match", "similar_to_liked", "variety", "not_recent", "saved"]
 
 
 class BookRecommendationItem(BaseModel):

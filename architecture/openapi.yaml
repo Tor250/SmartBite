@@ -1420,6 +1420,7 @@ components:
             - high_taste
             - preference_match
             - similar_to_liked
+            - variety
             - not_recent
             - saved
           type: array

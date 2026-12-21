@@ -111,6 +111,7 @@ function harness(options = {}) {
     react: hooks, "./DifficultyRange": { default: Difficulty }, "./recipe-library": library, "./design-presets": { DEFAULT_DESIGN: "synthetic" },
     "./library-filters": load("library-filters.ts"), "./recipe-context": load("recipe-context.ts"),
     "./product-input": { PRODUCT_INPUT_HINT: "Укажите продукты через запятую." }, "./ProfilePage": { default: Profile, EMPTY_PROFILE: PROFILE },
+    "./AccountDialog": { default: ({ children }) => children },
     "./AccountAccess": { default: Account }, "next/link": { default: ({ children, ...props }) => React.createElement("a", props, children) },
     "next/navigation": { useRouter: () => ({ push: (href) => navigations.push(href) }),
       usePathname: () => pathname, useSearchParams: () => new URLSearchParams(query) },

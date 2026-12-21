@@ -17,6 +17,12 @@ from .provider_response import ProviderResponseError
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 REQUEST_TIMEOUT_SECONDS = 25
 MAX_PROVIDER_RESPONSE_BYTES = 100_000
+_USAGE_FIELDS = ("promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount", "totalTokenCount")
+_RESPONSE_RECOVERY_INSTRUCTION = (
+    "\n\nПредыдущая попытка не вернула завершённый JSON. Составь ответ заново целиком "
+    "по той же схеме, кратко и без Markdown. Не продолжай предыдущий текст. "
+    "Сохрани все исходные ограничения и необходимые ингредиенты и действия."
+)
 
 _BLOCKED_FINISH_REASONS = frozenset({
     "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII",
@@ -89,6 +95,23 @@ def _response_text(payload: object) -> str:
         raise ProviderResponseError("provider_invalid_envelope")
     return _text_from_parts(content.get("parts", []))
 
+
+def _record_response_usage(responses: list) -> None:
+    """Суммирует известный расход попыток, не выдавая частичный расход за полный."""
+    if not responses:
+        return
+    totals = {}
+    incomplete = set()
+    for metadata in responses:
+        for field in _USAGE_FIELDS:
+            value = metadata.get(field) if isinstance(metadata, dict) else None
+            if type(value) is int and 0 <= value <= 2147483647:
+                totals[field] = totals.get(field, 0) + value
+            else:
+                incomplete.add(field)
+    provider_usage(totals, _USAGE_FIELDS, incomplete_fields=incomplete)
+
+
 class GeminiRecipeJsonClient:
     """Вызов Gemini Generate Content без передачи типов поставщика в прикладной код."""
     provider_name = "gemini"
@@ -102,43 +125,13 @@ class GeminiRecipeJsonClient:
     def for_schema(self, schema: dict):
         return GeminiRecipeJsonClient(self._api_key, self._model, self._opener, schema)
 
-    def _read_response(self, request: Request) -> bytes:
-        """Один повтор только при HTTP 503, в пределах общего времени запроса."""
-        deadline = time.monotonic() + REQUEST_TIMEOUT_SECONDS
-        timeout = REQUEST_TIMEOUT_SECONDS
-        for attempt in range(2):
-            try:
-                with provider_attempt():
-                    with self._opener(request, timeout=timeout) as response:
-                        return response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
-            except HTTPError as error:
-                error.close()
-                if attempt != 0 or error.code != 503:
-                    raise
-                delay = random.uniform(1.0, 1.5)
-                retry_after = error.headers.get("Retry-After", "") if error.headers else ""
-                if retry_after:
-                    # Не повторяем раньше указанного поставщиком срока. Дата требует ручного повтора.
-                    if not retry_after.isascii() or not retry_after.isdigit():
-                        raise
-                    delay = max(delay, int(retry_after))
-                if deadline - time.monotonic() <= delay:
-                    raise
-                generator_logger.info(json.dumps({
-                    "event": "gemini_request_retry",
-                    "request_id": request_id_context.get(),
-                    "provider_http_status": 503,
-                    "attempt": 2,
-                    "delay_ms": round(delay * 1000),
-                }, separators=(",", ":")))
-                time.sleep(delay)
-                timeout = deadline - time.monotonic()
-                if timeout <= 0:
-                    raise
-        raise RuntimeError("Gemini request attempts exhausted")
+    def _read_response(self, request: Request, timeout: float) -> bytes:
+        """Одна HTTP-попытка; общий бюджет и повторы принадлежат request_json."""
+        with provider_attempt():
+            with self._opener(request, timeout=timeout) as response:
+                return response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
 
-    def request_json(self, system_instruction: str, input_json: str) -> str:
-        provider_call()
+    def _request(self, system_instruction: str, input_json: str) -> Request:
         endpoint = (
             "https://generativelanguage.googleapis.com/v1beta/models/"
             f"{quote(self._model, safe='-_.')}:generateContent"
@@ -157,23 +150,85 @@ class GeminiRecipeJsonClient:
                 "maxOutputTokens": 2048,
             },
         }
-        request = Request(
+        return Request(
             endpoint,
             data=json.dumps(request_body, ensure_ascii=False).encode("utf-8"),
             headers={"Content-Type": "application/json", "x-goog-api-key": self._api_key},
             method="POST",
         )
-        try:
-            raw_response = self._read_response(request)
-            if len(raw_response) > MAX_PROVIDER_RESPONSE_BYTES:
-                raise ValueError("Gemini response is too large")
-            payload = json.loads(raw_response)
-        except (HTTPError, URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as error:
-            raise RuntimeError("Gemini API request failed") from error
 
-        provider_usage(payload.get("usageMetadata") if isinstance(payload, dict) else None,
-                       ("promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount", "totalTokenCount"))
-        return _response_text(payload)
+    def request_json(self, system_instruction: str, input_json: str) -> str:
+        """Не более двух HTTP-попыток на 503 или повреждённый JSON за общий deadline."""
+        provider_call()
+        request = self._request(system_instruction, input_json)
+        deadline = time.monotonic() + REQUEST_TIMEOUT_SECONDS
+        timeout = REQUEST_TIMEOUT_SECONDS
+        usage = []
+        try:
+            for attempt in range(2):
+                try:
+                    raw_response = self._read_response(request, timeout)
+                except HTTPError as error:
+                    error.close()
+                    if attempt != 0 or error.code != 503:
+                        raise
+                    delay = random.uniform(1.0, 1.5)
+                    retry_after = error.headers.get("Retry-After", "") if error.headers else ""
+                    if retry_after:
+                        # Не повторяем раньше указанного срока. Дата требует ручного повтора.
+                        if not retry_after.isascii() or not retry_after.isdigit():
+                            raise
+                        delay = max(delay, int(retry_after))
+                    if deadline - time.monotonic() <= delay:
+                        raise
+                    generator_logger.info(json.dumps({
+                        "event": "gemini_request_retry",
+                        "request_id": request_id_context.get(),
+                        "provider_http_status": 503,
+                        "attempt": 2,
+                        "delay_ms": round(delay * 1000),
+                    }, separators=(",", ":")))
+                    time.sleep(delay)
+                    timeout = deadline - time.monotonic()
+                    if timeout <= 0:
+                        raise
+                    continue
+
+                # Успешный HTTP без корректной метаинформации не означает нулевой расход.
+                usage.append(None)
+                if len(raw_response) > MAX_PROVIDER_RESPONSE_BYTES:
+                    raise ValueError("Gemini response is too large")
+                payload = json.loads(raw_response)
+                if isinstance(payload, dict):
+                    usage[-1] = payload.get("usageMetadata")
+                try:
+                    text = _response_text(payload)
+                    json.loads(text)
+                    return text
+                except (ProviderResponseError, json.JSONDecodeError) as error:
+                    if isinstance(error, ProviderResponseError):
+                        if error.reason_code != "output_truncated":
+                            raise
+                        reason = error.reason_code
+                    else:
+                        reason = "invalid_json"
+                    if attempt != 0 or deadline - time.monotonic() <= 0:
+                        raise
+                    request = self._request(system_instruction + _RESPONSE_RECOVERY_INSTRUCTION, input_json)
+                    generator_logger.info(json.dumps({
+                        "event": "gemini_response_retry",
+                        "request_id": request_id_context.get(),
+                        "provider_reason": reason,
+                        "attempt": 2,
+                    }, separators=(",", ":")))
+                    timeout = deadline - time.monotonic()
+                    if timeout <= 0:
+                        raise
+            raise RuntimeError("Gemini request attempts exhausted")
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError) as error:
+            raise RuntimeError("Gemini API request failed") from error
+        finally:
+            _record_response_usage(usage)
 
 
 def create_client() -> GeminiRecipeJsonClient:

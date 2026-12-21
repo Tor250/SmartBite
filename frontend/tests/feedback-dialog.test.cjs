@@ -48,10 +48,11 @@ const CONTEXT = {
 
 // Синтетический цикл hooks проверяет обработчики, не управляет браузером.
 function harness(options = {}) {
-  const calls = [], slots = [], pending = new Map(), dialogEvents = [];
+  const calls = [], slots = [], pending = new Map(), dialogEvents = [], focusEvents = [];
   let props = { onClose: () => { closed++; }, ...options };
   let closed = 0, restored = 0, successFocus = 0, writes = 0, cursor = 0, dirty = false, tree;
-  const before = { isConnected: true, focus() { restored++; } };
+  const before = { isConnected: true, focus() { restored++; focusEvents.push("opener"); } };
+  const fallback = { isConnected: true, focus() { focusEvents.push("main"); } };
   const changed = (a, b) => !a || !b || a.length !== b.length || a.some((value, i) => !Object.is(value, b[i]));
   const hooks = { ...React,
     useState(initial) {
@@ -88,7 +89,9 @@ function harness(options = {}) {
       calls.push({ url, init, token, resolve, reject });
       return promise;
     } },
-  }, { document: { activeElement: before } }).default;
+  }, { document: { activeElement: before, getElementById(id) {
+    assert.equal(id, "workspace-main"); return options.noFallback ? null : fallback;
+  } } }).default;
 
   function render() {
     cursor = 0; dirty = false; tree = Component(props);
@@ -116,7 +119,7 @@ function harness(options = {}) {
     assert.fail("Цикл render/effect не завершился");
   }
   const h = {
-    calls, dialog, dialogEvents, render, settle,
+    calls, dialog, dialogEvents, focusEvents, opener: before, fallback, render, settle,
     get closed() { return closed; }, get restored() { return restored; },
     get writes() { return writes; }, get successFocus() { return successFocus; },
     nodes: () => walk(tree), html: () => renderToStaticMarkup(tree),
@@ -181,6 +184,39 @@ test("Native dialog открывается; отмена и Escape не отпр
     else { h.dialog.close(); await h.settle(); }
     assert.equal(h.calls.length, 0); assert.equal(h.closed, 1); assert.equal(h.restored, 1);
     h.unmount(); assert.equal(h.restored, 1);
+  }
+});
+
+test("При исчезнувшей кнопке фокус возвращается в основную область ровно один раз", async () => {
+  for (const action of ["cancel", "button", "native", "unmount", "session"]) {
+    const h = await ready({ context: CONTEXT, token: "synthetic-owner-a" });
+    await h.changeComment("Не получилось отправить рецепт"); await h.submit();
+    h.opener.isConnected = false;
+    if (action === "cancel") await h.cancel();
+    else if (action === "button") await h.click("Отмена");
+    else if (action === "native") { h.dialog.close(); await h.settle(); }
+    else if (action === "session") await h.update({ token: "synthetic-owner-b" });
+    else h.unmount();
+    assert.deepEqual(h.focusEvents, ["main"]);
+    assert.equal(h.restored, 0);
+    assert.equal(h.closed, action === "unmount" ? 0 : 1);
+    assert.equal(h.calls[0].init.signal.aborted, true);
+    const before = h.writes;
+    await h.resolve(0, { id: 45, status: "received" });
+    assert.equal(h.writes, before);
+    h.unmount();
+    assert.deepEqual(h.focusEvents, ["main"]);
+  }
+});
+
+test("При удалённой странице не фокусируются отсутствующие элементы и закрытие безопасно", async () => {
+  for (const noFallback of [false, true]) {
+    const h = await ready({ noFallback });
+    h.opener.isConnected = false; h.fallback.isConnected = false;
+    await h.cancel(); h.unmount();
+    assert.deepEqual(h.focusEvents, []);
+    assert.equal(h.closed, 1);
+    assert.equal(h.calls.length, 0);
   }
 });
 

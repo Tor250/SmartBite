@@ -33,6 +33,7 @@ export default function FeedbackDialog({ onClose, token, context, initialKind = 
   const dialog = useRef<HTMLDialogElement | null>(null);
   const successClose = useRef<HTMLButtonElement | null>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
+  const restorePending = useRef(false);
   const alive = useRef(false);
   const closed = useRef(false);
   const accepted = useRef(false);
@@ -45,9 +46,12 @@ export default function FeedbackDialog({ onClose, token, context, initialKind = 
   const sameSession = token === initialToken.current;
 
   function restoreFocus() {
+    if (!restorePending.current) return;
+    restorePending.current = false;
     const target = previousFocus.current;
     previousFocus.current = null;
-    if (target?.isConnected && typeof target.focus === "function") target.focus();
+    const destination = target?.isConnected ? target : document.getElementById("workspace-main");
+    if (destination?.isConnected && typeof destination.focus === "function") destination.focus();
   }
 
   function closeDialog() {
@@ -65,6 +69,7 @@ export default function FeedbackDialog({ onClose, token, context, initialKind = 
     alive.current = true;
     closed.current = false;
     previousFocus.current = document.activeElement as HTMLElement | null;
+    restorePending.current = true;
     const element = dialog.current;
     if (element && !element.open) element.showModal();
     return () => {

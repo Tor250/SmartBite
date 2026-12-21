@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_DESIGN } from "./design-presets";
 import { api, ApiError, generationErrorMessage } from "./api";
 import AccountAccess from "./AccountAccess";
+import AccountDialog from "./AccountDialog";
 import FeedbackDialog, { type FeedbackContext } from "./FeedbackDialog";
 import RecipeLibrary from "./RecipeLibrary";
 import CookingOptions from "./CookingOptions";
@@ -673,7 +674,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }, [pathname, token, authReady]);
 
     return (
-    <main className="page-shell" data-theme={theme} data-design={DEFAULT_DESIGN}>
+    <main id="workspace-main" tabIndex={-1} className="page-shell" data-theme={theme} data-design={DEFAULT_DESIGN}>
       <header className="topbar">
         <Link className="brand" href="/" aria-label="SmartBite — главная"><span className="brand-name">SmartBite</span><span className="brand-caption">Личная книга рецептов</span></Link>
         <div className="top-actions">
@@ -778,18 +779,16 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       <footer className="footer"><Link className="brand footer-brand" href="/"><span className="brand-name">SmartBite</span></Link><span>Идеи для кухни, которая у вас есть.</span><span>Рецепты требуют проверки перед приготовлением.</span></footer>
 
       {notice && <div className="toast" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Закрыть уведомление">×</button></div>}
-      {error && accountOpen && <div className="toast toast-error" role="alert">{error}<button onClick={() => setError("")} aria-label="Закрыть уведомление">×</button></div>}
       {children}
-      {accountOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAccountOpen(false); }}>
-        <section className="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title">
-          <button className="modal-close" onClick={() => setAccountOpen(false)} aria-label="Закрыть">×</button>
+      {accountOpen && <AccountDialog onClose={() => setAccountOpen(false)}>
+          {error && <div className="error-box" role="alert">{error}<button type="button" className="text-button" onClick={() => setError("")} aria-label="Закрыть уведомление">×</button></div>}
           {token ? <>
             <p className="section-overline">ПРОФИЛЬ ПИТАНИЯ</p>
             <h2 id="account-title">{profileSetup ? "Что учитывать в ваших рецептах?" : "Ваши предпочтения"}</h2>
             <p className="modal-email">{email}</p>
             <p className="modal-copy">Эти данные сохраняются в аккаунте и учитываются при каждом подборе. Их можно изменить в любой момент.</p>
             <label className="field"><span>Продукты, которые не предлагать <em>необязательно</em></span>
-              <textarea rows={3} value={profileExclusions} onChange={(event) => setProfileExclusions(event.target.value)} placeholder="Например: молоко, арахис" />
+              <textarea autoFocus rows={3} value={profileExclusions} onChange={(event) => setProfileExclusions(event.target.value)} placeholder="Например: молоко, арахис" />
               <small>Через запятую или с новой строки. Это постоянные исключения; разовые указываются в запросе.</small>
             </label>
             <label className="field"><span>Предпочтения в еде <em>необязательно</em></span>
@@ -801,8 +800,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             {profileSetup && <button className="text-button modal-skip" type="button" onClick={skipProfileSetup}>Пропустить, заполню позже</button>}
             <button className="button button-dark modal-submit" onClick={logout} disabled={loading || recipeAction}>Выйти</button>
           </> : <AccountAccess email={email} onEmailChange={setEmail} onAuthenticated={completeAuthentication} initialVerification={needsVerification} />}
-        </section>
-      </div>}
+      </AccountDialog>}
     </main>
   );
 }

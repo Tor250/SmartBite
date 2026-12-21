@@ -32,6 +32,7 @@ function text(value) {
 // Синтетический цикл hooks проверяет настоящие обработчики компонента без DOM и браузера.
 function harness(implementation, props = {}) {
   const hooks = [], pending = [], timers = new Map(), calls = [], authenticated = [];
+  const focusLog = [], focusNodes = new Map();
   let cursor = 0, dirty = false, tree, address = props.email ?? email, timerID = 0;
   const fakeReact = {
     ...React,
@@ -83,7 +84,7 @@ function harness(implementation, props = {}) {
     },
   });
   const result = {
-    calls, authenticated,
+    calls, authenticated, focusLog,
     render() {
       let count = 0;
       do {
@@ -93,6 +94,16 @@ function harness(implementation, props = {}) {
           onEmailChange(value) { address = value; dirty = true; },
           async onAuthenticated(value) { authenticated.push(value); },
         });
+        for (const hook of hooks) if (hook?.value && typeof hook.value === "object" && "current" in hook.value
+          && hook.value.current?.syntheticFocusTarget) hook.value.current = null;
+        for (const node of walk(tree)) {
+          if (node.type !== "input" || !node.props.ref) continue;
+          const key = node.props.autoComplete;
+          if (!focusNodes.has(key)) focusNodes.set(key, { syntheticFocusTarget: true, disabled: false,
+            focus() { if (!this.disabled) focusLog.push(key); } });
+          const target = focusNodes.get(key); target.disabled = !!node.props.disabled;
+          node.props.ref.current = target;
+        }
         for (const effect of pending.splice(0)) effect();
         assert.ok(++count < 12, "Цикл render/effect должен завершаться");
       } while (dirty);
@@ -313,4 +324,58 @@ test("Успешная регистрация связывает код с но�
   await register(h); assertCodeOnly(h);
   h.write("code", "123456"); await h.submit();
   assert.deepEqual(h.calls[1].body, { email, code: "123456", password });
+});
+
+
+test("Смена шага переводит фокус к адресу или коду; ввод текста и отсчёт не перехватывают фокус", async () => {
+  const h = harness(async (url) => url === "/api/auth/register" ? { email, message: "Код отправлен" } : { message: "Повторно" });
+  assert.deepEqual(h.focusLog, ["email"]);
+  await register(h);
+  assert.equal(h.focusLog.at(-1), "one-time-code");
+  assert.equal(h.input("code").props.autoFocus, true);
+  assert.equal(h.input("code").props["aria-describedby"], "account-step-note account-code-address");
+  assert.match(h.html(), /id="account-step-note"/);
+  assert.match(h.html(), /id="account-code-address"/);
+  const count = h.focusLog.length;
+  h.write("code", "123456"); h.expireCooldown();
+  assert.equal(h.focusLog.length, count);
+  await h.click("Отправить код ещё раз");
+  assert.equal(h.focusLog.length, count + 1);
+  assert.equal(h.focusLog.at(-1), "one-time-code");
+  await h.click("Назад"); assert.equal(h.focusLog.at(-1), "email");
+  assert.equal(h.input("email").props.autoFocus, true);
+  h.unmount();
+});
+
+test("Неверный формат кода возвращает фокус в код без дополнительного API-запроса", async () => {
+  const h = harness(async () => ({ email, message: "Код отправлен" }));
+  await register(h); h.write("code", "123");
+  const requests = h.calls.length, count = h.focusLog.length;
+  await h.submit();
+  assert.equal(h.calls.length, requests); assert.equal(h.focusLog.length, count + 1);
+  assert.equal(h.focusLog.at(-1), "one-time-code");
+  assert.match(h.html(), /role="alert"/); h.unmount();
+});
+
+test("Ожидание запроса помечено aria-busy и фокус нового шага ставится после включения поля", async () => {
+  let finish;
+  const h = harness(() => new Promise((resolve) => { finish = resolve; }));
+  await h.click("Войти по коду из письма");
+  const count = h.focusLog.length, pending = h.submit(); h.render();
+  assert.equal(h.nodes().find((node) => node.type === "form").props["aria-busy"], true);
+  assert.equal(h.input("email").props.disabled, true);
+  assert.equal(h.focusLog.length, count);
+  finish({ message: "Код отправлен" }); await pending;
+  assert.equal(h.nodes().find((node) => node.type === "form").props["aria-busy"], false);
+  assert.equal(h.input("code").props.disabled, false);
+  assert.equal(h.focusLog.at(-1), "one-time-code"); h.unmount();
+});
+
+test("Обычная ошибка входа не переносит фокус повторно при завершении ожидания", async () => {
+  const h = harness(async () => { throw new ApiError("Недоступно", 503); });
+  h.write("password", password);
+  const count = h.focusLog.length;
+  await h.submit();
+  assert.equal(h.focusLog.length, count);
+  assert.match(h.html(), /role="alert"/); h.unmount();
 });

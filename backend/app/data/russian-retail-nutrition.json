@@ -1,0 +1,307 @@
+{
+  "version": 1,
+  "verification_method": "reviewed_public_product_card",
+  "products": [
+    {
+      "id": "ru:teos-greek-yogurt-2-250g",
+      "name": "Teos — йогурт «Греческий» 2%, 250 г",
+      "aliases": [
+        "Teos греческий йогурт 2% 250 г",
+        "Теос греческий йогурт 2% 250 г",
+        "греческий йогурт Teos 2% 250 г"
+      ],
+      "search_terms": [
+        "йогурт",
+        "греческий йогурт",
+        "греческий йогурт 2%",
+        "Teos",
+        "Теос",
+        "греческий йогурт Teos",
+        "греческий йогурт Теос",
+        "йогурт Teos",
+        "йогурт Теос"
+      ],
+      "reference_ids": [],
+      "kcal": 66.8,
+      "protein": 8,
+      "fat": 2,
+      "carbs": 4.2,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_url": "https://5ka.ru/product/yogurt-teos-grecheskiy-2-250g--3697856/",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "package_grams": 250,
+      "nutrient_basis": "100g",
+      "facts_sha256": "984005d30affc50e6e3c3daf407e051d1b01e712e46676d2a339bbff59746161"
+    },
+    {
+      "id": "ru:prostokvashino-curd-5-200g",
+      "name": "Простоквашино — творог 5%, 200 г",
+      "aliases": [
+        "Простоквашино творог 5% 200 г",
+        "творог Простоквашино 5% 200 г"
+      ],
+      "search_terms": [
+        "творог",
+        "творог 5%",
+        "Простоквашино",
+        "творог Простоквашино"
+      ],
+      "reference_ids": [],
+      "kcal": 117,
+      "protein": 15,
+      "fat": 5,
+      "carbs": 3,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_url": "https://5ka.ru/product/tvorog-prostokvashino-5-bzmzh-200g--4121613/",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "package_grams": 200,
+      "nutrient_basis": "100g",
+      "facts_sha256": "b50936e0a540ccb4425db0e4f4d9d77473b1d3d2f0a7f6a6793ef7c67b166ce5"
+    },
+    {
+      "id": "ru:prostokvashino-soft-curd-5-170g",
+      "name": "Простоквашино — творог «Нежный» мягкий 5%, 170 г",
+      "aliases": [
+        "Простоквашино творог Нежный мягкий 5% 170 г",
+        "мягкий творог Простоквашино Нежный 5% 170 г"
+      ],
+      "search_terms": [
+        "творог",
+        "творог 5%",
+        "Простоквашино",
+        "творог Простоквашино",
+        "мягкий творог",
+        "творог мягкий",
+        "Нежный"
+      ],
+      "reference_ids": [],
+      "kcal": 95,
+      "protein": 8.6,
+      "fat": 5,
+      "carbs": 4,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_url": "https://5ka.ru/product/tvorog-prostokvashino-nezhnyy-myagkiy-5-bzmzh-170g--4274201/",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "package_grams": 170,
+      "nutrient_basis": "100g",
+      "facts_sha256": "47c1dac8be2a40afbb1f0bdf268ffd741d439322b0050c687ab6eb528bf454f1"
+    },
+    {
+      "id": "ru:prostokvashino-curd-5-290g",
+      "name": "Простоквашино — творог рассыпчатый 5%, 290 г",
+      "aliases": [
+        "Простоквашино творог рассыпчатый 5% 290 г",
+        "рассыпчатый творог Простоквашино 5% 290 г"
+      ],
+      "search_terms": [
+        "творог",
+        "творог 5%",
+        "Простоквашино",
+        "творог Простоквашино",
+        "рассыпчатый творог",
+        "творог рассыпчатый"
+      ],
+      "reference_ids": [],
+      "kcal": 121,
+      "protein": 16,
+      "fat": 5,
+      "carbs": 3,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_url": "https://5ka.ru/product/tvorog-prostokvashino-rassypchatyy-5-bzmzh-290g--4425629/",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "package_grams": 290,
+      "nutrient_basis": "100g",
+      "facts_sha256": "c6afc80216e7483de0bee278d2cf93f2c8bace3dfcb53a20adef7c45393398da"
+    },
+    {
+      "id": "ru:petelinka-breast-650g",
+      "name": "Петелинка — филе куриной грудки охлаждённое, 650 г",
+      "aliases": [
+        "Петелинка филе куриное 650 г",
+        "филе куриной грудки Петелинка 650 г"
+      ],
+      "search_terms": [
+        "курица",
+        "курицы",
+        "куриная грудка",
+        "куриной грудки",
+        "куриное филе",
+        "филе куриной грудки",
+        "грудка куриная",
+        "Петелинка",
+        "грудка Петелинка"
+      ],
+      "reference_ids": [
+        "usda:171077"
+      ],
+      "kcal": 110,
+      "protein": 21,
+      "fat": 2.5,
+      "carbs": 0,
+      "source_url": "https://5ka.ru/product/file-petelinka-kurinoe-okhlazhdennoe-650g--3120318/",
+      "package_grams": 650,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "nutrient_basis": "100g",
+      "facts_sha256": "b747b060b73695ecf317916daa56577825139ab3e9ff20818a7aaf09c1bd5fc9"
+    },
+    {
+      "id": "ru:petelinka-thigh-800g",
+      "name": "Петелинка — филе куриного бедра без кожи охлаждённое, 800 г",
+      "aliases": [
+        "Петелинка филе бедра без кожи 800 г",
+        "филе куриного бедра Петелинка без кожи 800 г"
+      ],
+      "search_terms": [
+        "курица",
+        "курицы",
+        "куриное бедро",
+        "куриного бедра",
+        "филе куриного бедра",
+        "куриное бедро без кожи",
+        "Петелинка",
+        "бедро Петелинка"
+      ],
+      "reference_ids": [
+        "usda:173627"
+      ],
+      "kcal": 160,
+      "protein": 18,
+      "fat": 9,
+      "carbs": 0,
+      "source_url": "https://5ka.ru/product/file-bedra-petelinka-kurinoe-bez-kozhi-okhlazhdenn--4435955/",
+      "package_grams": 800,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "nutrient_basis": "100g",
+      "facts_sha256": "a9bd6ae3b297d64a2f4681508890a2e104fd18ee516d6edb930f1f843f257723"
+    },
+    {
+      "id": "ru:prostokvashino-sour-15-300g",
+      "name": "Простоквашино — сметана 15%, 300 г",
+      "aliases": [
+        "Простоквашино сметана 15% 300 г",
+        "сметана Простоквашино 15% 300 г"
+      ],
+      "search_terms": [
+        "сметана",
+        "сметаны",
+        "сметана 15%",
+        "сметаны 15%",
+        "сметана Простоквашино"
+      ],
+      "reference_ids": [],
+      "kcal": 160,
+      "protein": 2.5,
+      "fat": 15,
+      "carbs": 3.6,
+      "source_url": "https://5ka.ru/product/smetana-prostokvashino-15-bzmzh-300g--4121592/",
+      "package_grams": 300,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "nutrient_basis": "100g",
+      "facts_sha256": "df5129390560fb903c4d667d84e3c928d4473305bf0e0d13f31a607aca6edb90"
+    },
+    {
+      "id": "ru:ekoniva-butter-82-5-180g",
+      "name": "ЭкоНива — масло сливочное «Традиционное» 82,5%, 180 г",
+      "aliases": [
+        "ЭкоНива масло сливочное Традиционное 82,5% 180 г",
+        "ЭкоНива масло сливочное Традиционное 82.5% 180 г"
+      ],
+      "search_terms": [
+        "масло",
+        "масла",
+        "сливочное масло",
+        "сливочного масла",
+        "несолёное сливочное масло",
+        "ЭкоНива",
+        "масло ЭкоНива"
+      ],
+      "reference_ids": [
+        "usda:173430"
+      ],
+      "kcal": 748,
+      "protein": 0.6,
+      "fat": 82.5,
+      "carbs": 0.8,
+      "source_url": "https://5ka.ru/product/maslo-slivochnoe-ekoniva-traditsionnoe-82-5-bzmzh--4135603/",
+      "package_grams": 180,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "nutrient_basis": "100g",
+      "facts_sha256": "74a2fc5e8d5e5ba54ec3da1e5337a863efcb1d417bfa7018a4b1e8a20b25b957"
+    },
+    {
+      "id": "ru:brest-russian-cheese-200g",
+      "name": "Брест-Литовск — сыр «Российский» 50%, 200 г",
+      "aliases": [
+        "Брест-Литовск сыр Российский 50% 200 г",
+        "сыр Брест-Литовск Российский 50% 200 г"
+      ],
+      "search_terms": [
+        "сыр",
+        "сыра",
+        "сыр российский",
+        "российский сыр",
+        "Брест-Литовск",
+        "сыр Брест-Литовск"
+      ],
+      "reference_ids": [],
+      "kcal": 340,
+      "protein": 21,
+      "fat": 28.5,
+      "carbs": 0,
+      "source_url": "https://5ka.ru/product/syr-brest-litovsk-rossiyskiy-50-200g--4088836/",
+      "package_grams": 200,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "nutrient_basis": "100g",
+      "facts_sha256": "f24d313c7045d30e57b058daf1520b705dc3c490ca5b2160a27195fcade00d41"
+    },
+    {
+      "id": "ru:makfa-spaghetti-450g",
+      "name": "Makfa — спагетти сухие, 450 г",
+      "aliases": [
+        "Makfa спагетти 450 г",
+        "Макфа спагетти 450 г",
+        "Makfa спагетти сухие 450 г"
+      ],
+      "search_terms": [
+        "макароны",
+        "макарон",
+        "сухие макароны",
+        "сухих макарон",
+        "паста",
+        "спагетти",
+        "спагетти сухие",
+        "сухие спагетти",
+        "Makfa",
+        "Макфа"
+      ],
+      "reference_ids": [
+        "usda:169736"
+      ],
+      "kcal": 342,
+      "protein": 12,
+      "fat": 1.3,
+      "carbs": 70.5,
+      "source_url": "https://5ka.ru/product/makarony-makfa-spagetti-450g--46831/",
+      "package_grams": 450,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "nutrient_basis": "100g",
+      "facts_sha256": "a748e417fd4d9e41a326c01a77150eb19a796dbfca40f73ecb32f0f55a910e9e"
+    }
+  ]
+}
