@@ -164,3 +164,20 @@ test("Завершённый запрос применяет результат,
   await suggestions.receiveBookSuggestions(() => { assert.fail("Отменённый запрос запущен"); }, controller.signal,
     () => assert.fail("Отменённый результат применён"), () => assert.fail("Отменённая ошибка применена"));
 });
+
+
+test("Разнообразие имеет закрытую понятную подпись без повторов и сырого кода", () => {
+  assert.deepEqual(Array.from(suggestions.bookReasonLabels(["saved", "variety", "variety", "constructor"])),
+    ["Из вашей книги", "Другой состав для разнообразия"]);
+  const html = render(ready(response({ items: [{ recipe: item(1), reasons: ["liked", "variety"] }] })));
+  assert.match(html, /Вы отметили, что понравилось/);
+  assert.match(html, /Другой состав для разнообразия/);
+  assert.doesNotMatch(html, /\bvariety\b|constructor/);
+});
+
+test("При отсутствии причины интерфейс не выдумывает разнообразие для обычной книги", () => {
+  const html = render(ready(response({ personalization_enabled: false,
+    items: [{ recipe: item(1), reasons: ["saved"] }] })));
+  assert.match(html, /Персонализация отключена/);
+  assert.doesNotMatch(html, /Другой состав для разнообразия/);
+});

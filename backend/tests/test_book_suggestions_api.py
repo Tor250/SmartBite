@@ -392,3 +392,95 @@ def test_cleared_like_and_deleted_source_stop_influencing_the_next_request(
     db_session.delete(source)
     db_session.commit()
     assert reasons_for_target() == ["saved"]
+
+
+def test_equal_ranked_book_cards_include_a_different_composition_without_new_generation(
+    api_client, own_book, db_session,
+):
+    headers, user = own_book
+    assert api_client.put("/api/profile", headers=headers, json={
+        "use_preferences": True, "learn_from_feedback": False, "save_history": False,
+    }).status_code == 200
+    tomato = add_recipe(db_session, user, "Томат", ("томат",), days=4)
+    oldest = add_recipe(db_session, user, "Рис первый", days=3)
+    middle = add_recipe(db_session, user, "Рис второй", days=2)
+    newest = add_recipe(db_session, user, "Рис третий", days=1)
+    result = get_suggestions(api_client, headers)
+    assert [row["recipe"]["id"] for row in result["items"]] == [newest.id, tomato.id, middle.id]
+    assert result["items"][1]["reasons"] == ["saved", "variety"]
+    assert result["items"][0]["reasons"] == result["items"][2]["reasons"] == ["saved"]
+    assert result["considered"] == 4
+    assert oldest.id not in [row["recipe"]["id"] for row in result["items"]]
+    assert "score" not in str(result["items"][1]["reasons"])
+
+
+def test_disabled_personalization_restores_date_order_even_with_a_varied_book(
+    api_client, own_book, db_session,
+):
+    headers, user = own_book
+    tomato = add_recipe(db_session, user, "Томат", ("томат",), days=4)
+    rice = [add_recipe(db_session, user, f"Рис {number}", days=4-number) for number in (1, 2, 3)]
+    assert api_client.put("/api/profile", headers=headers, json={
+        "use_preferences": False, "learn_from_feedback": False,
+    }).status_code == 200
+    result = get_suggestions(api_client, headers)
+    assert result["personalization_enabled"] is False
+    assert [row["recipe"]["id"] for row in result["items"]] == [item.id for item in reversed(rice)]
+    assert tomato.id not in [row["recipe"]["id"] for row in result["items"]]
+    assert all(row["reasons"] == ["saved"] for row in result["items"])
+
+
+def test_diverse_alternative_cannot_bypass_current_exclusions(api_client, own_book, db_session):
+    headers, user = own_book
+    user.profile.learn_from_feedback = False
+    user.profile.save_history = False
+    user.profile.exclusions = ["томат"]
+    db_session.commit()
+    tomato = add_recipe(db_session, user, "Томат", ("томат",), days=4)
+    rice = [add_recipe(db_session, user, f"Рис {number}", days=4-number) for number in (1, 2, 3)]
+    result = get_suggestions(api_client, headers)
+    assert {row["recipe"]["id"] for row in result["items"]} == {item.id for item in rice}
+    assert tomato.id not in [row["recipe"]["id"] for row in result["items"]]
+    assert all("variety" not in row["reasons"] for row in result["items"])
+
+
+def test_foreign_diverse_alternative_is_never_considered(api_client, own_book, db_session):
+    headers, user = own_book
+    user.profile.learn_from_feedback = False
+    user.profile.save_history = False
+    db_session.commit()
+    rice = [add_recipe(db_session, user, f"Рис {number}", days=4-number) for number in (1, 2, 3)]
+    register(api_client, email="variety-other@example.test")
+    other = db_session.scalar(select(User).where(User.email == "variety-other@example.test"))
+    foreign = add_recipe(db_session, other, "Чужой томат", ("томат",), liked=True)
+    result = get_suggestions(api_client, headers)
+    assert {row["recipe"]["id"] for row in result["items"]} == {item.id for item in rice}
+    assert foreign.id not in [row["recipe"]["id"] for row in result["items"]]
+    assert result["considered"] == 3
+    assert all("variety" not in row["reasons"] for row in result["items"])
+
+
+def test_deleting_a_varied_card_recomputes_without_stale_explanation(api_client, own_book, db_session):
+    headers, user = own_book
+    user.profile.learn_from_feedback = False
+    user.profile.save_history = False
+    db_session.commit()
+    tomato = add_recipe(db_session, user, "Томат", ("томат",), days=4)
+    rice = [add_recipe(db_session, user, f"Рис {number}", days=4-number) for number in (1, 2, 3)]
+    first = get_suggestions(api_client, headers)
+    assert first["items"][1]["recipe"]["id"] == tomato.id
+    assert "variety" in first["items"][1]["reasons"]
+    db_session.delete(tomato)
+    db_session.commit()
+    second = get_suggestions(api_client, headers)
+    assert [row["recipe"]["id"] for row in second["items"]] == [item.id for item in reversed(rice)]
+    assert all("variety" not in row["reasons"] for row in second["items"])
+
+
+def test_variety_reason_extends_the_closed_public_schema_without_exposing_scores():
+    schemas = main.app.openapi()["components"]["schemas"]
+    fields = schemas["BookRecommendationItem"]["properties"]
+    assert set(fields) == {"recipe", "reasons"}
+    assert fields["reasons"]["items"]["enum"] == [
+        "liked", "high_taste", "preference_match", "similar_to_liked", "variety", "not_recent", "saved",
+    ]
