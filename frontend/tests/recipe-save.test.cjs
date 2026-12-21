@@ -549,7 +549,7 @@ const refinementChoices = [
 for (const [label, scope] of refinementChoices) {
   test(label + ": выбранное состояние и настоящий запрос согласованы после переключения", async () => {
     const h = await ready();
-    assert.deepEqual(h.refinementModes().map((node) => node.props["aria-pressed"]), [true, false, false]);
+    assert.deepEqual(h.refinementModes().map((node) => node.props["aria-pressed"]), [false, true, false]);
     const instruction = "Поясните шаг и оставьте соус отдельно";
     h.refinement().props.onChange({ target: { value: instruction } }); await h.settle();
     await h.click(scope === "replace" ? "Немного изменить" : "Заменить рецепт");
