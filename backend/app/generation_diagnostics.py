@@ -1,17 +1,18 @@
 """Закрытые диагностические снимки запроса, отдельно от общих численных метрик."""
 from collections.abc import Mapping
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from math import isfinite
 import re
 
-from sqlalchemy import delete, select
+from sqlalchemy import case, delete, func, select
 
 from .models import GenerationDiagnostic, utc_now
 from .provider_response import PROVIDER_RESPONSE_REASONS
 
 RETENTION_DAYS = 7
 MAX_ROWS = 5000
+SUMMARY_MAX_GROUPS = 100
 MAX_INPUT_BYTES = 16384
 TEXT_FIELDS = {"products_text": 4000, "description": 1000, "request_context": 1000, "instruction": 1000}
 LIST_FIELDS = {"products": (40, 100), "preferences": (30, 100),
@@ -242,3 +243,69 @@ def list_diagnostics(db, *, limit=20, offset=0, request_id=None, diagnostic_id=N
                 item["input_unavailable"] = True
         result.append(item)
     return result
+
+
+def summarize_diagnostics(db, *, errors_only=False, outcome=None, reason_code=None, since=None, now=None):
+    """Сводка сохранённых операций без ввода и идентификаторов, только SELECT.
+
+    Глобальные TTL и лимит применяются раньше периода и фильтров. Срез [since, now)
+    может начинаться не раньше TTL. Для согласованных SQL-итогов caller использует
+    одну транзакцию REPEATABLE READ; функция не меняет режим и не коммитит её.
+    """
+    if type(errors_only) is not bool:
+        raise ValueError("Фильтр ошибок должен быть логическим значением.")
+    if outcome is not None and (not isinstance(outcome, str) or outcome not in OUTCOMES):
+        raise ValueError("Недопустимый исход операции.")
+    if reason_code is not None and (not isinstance(reason_code, str) or reason_code not in REASONS):
+        raise ValueError("Недопустимая причина отказа.")
+    if errors_only and outcome == "success":
+        raise ValueError("Нельзя совместить только ошибки с успешным исходом.")
+    now = utc_now() if now is None else now
+    if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("Время среза должно содержать часовой пояс.")
+    now = now.astimezone(timezone.utc)
+    cutoff = now - timedelta(days=RETENTION_DAYS)
+    if since is None:
+        since = cutoff
+    if not isinstance(since, datetime) or since.tzinfo is None or since.utcoffset() is None:
+        raise ValueError("Начало периода должно содержать часовой пояс.")
+    since = since.astimezone(timezone.utc)
+    if since >= now:
+        raise ValueError("Начало периода должно предшествовать срезу.")
+    since = max(since, cutoff)
+
+    model = GenerationDiagnostic
+    retained = select(model.id).where(model.occurred_at >= cutoff).order_by(
+        model.occurred_at.desc(), model.id.desc()).limit(MAX_ROWS).correlate(None)
+    filters = [model.id.in_(retained), model.occurred_at >= since, model.occurred_at < now]
+    if errors_only:
+        filters.append(model.outcome != "success")
+    if outcome is not None:
+        filters.append(model.outcome == outcome)
+    if reason_code is not None:
+        filters.append(model.reason_code == reason_code)
+
+    # Закрываем категории в SQL до группировки, включая старые повреждённые значения.
+    categories = (("operation", OPERATIONS), ("mode", MODES), ("provider", PROVIDERS),
+                  ("outcome", OUTCOMES), ("stage", STAGES), ("reason_code", REASONS))
+    dimensions = [case((getattr(model, name).in_(sorted(allowed)), getattr(model, name)),
+                       else_="unknown").label(name) for name, allowed in categories]
+    dimensions.append(case((model.provider_http_status.between(100, 599), model.provider_http_status),
+                           else_=None).label("provider_http_status"))
+    count = func.count().label("count")
+    statement = select(*dimensions, count).where(*filters).group_by(*dimensions).order_by(
+        count.desc(), *(column.asc().nulls_first() for column in dimensions)).limit(SUMMARY_MAX_GROUPS)
+    with db.no_autoflush:
+        retained_records = db.scalar(select(func.count()).select_from(retained.subquery()))
+        matched_records = db.scalar(select(func.count()).select_from(model).where(*filters))
+        groups = [dict(row) for row in db.execute(statement).mappings().all()]
+    shown_records = sum(row["count"] for row in groups)
+    other_records = matched_records - shown_records
+    return {
+        "since_utc": _iso(since), "until_utc_exclusive": _iso(now),
+        "retention_days": RETENTION_DAYS, "row_cap": MAX_ROWS, "max_groups": SUMMARY_MAX_GROUPS,
+        "retained_records": retained_records, "matched_records": matched_records,
+        "shown_records": shown_records, "other_records": other_records,
+        "groups_complete": other_records == 0, "groups": groups,
+        "filters": {"errors_only": errors_only, "outcome": outcome, "reason_code": reason_code},
+    }
