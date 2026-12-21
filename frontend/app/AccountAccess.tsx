@@ -31,21 +31,22 @@ export default function AccountAccess({ email, onEmailChange, onAuthenticated, i
   const [notice, setNotice] = useState(initialVerification
     ? "Введите адрес и пароль для входа. Если почта ещё не подтверждена, продолжим с кодом." : "");
   const [cooldown, setCooldown] = useState(0);
+  const [focusVersion, setFocusVersion] = useState(0);
   const revision = useRef(0);
   const expectedEmail = useRef(email);
   const emailField = useRef<HTMLInputElement | null>(null);
   const codeField = useRef<HTMLInputElement | null>(null);
   const focusedMode = useRef<Mode | null>(null);
-  const focusCodeAfterResend = useRef(false);
+  const focusedVersion = useRef(-1);
 
   useEffect(() => {
     if (loading) return;
-    if (focusedMode.current === mode && !focusCodeAfterResend.current) return;
+    if (focusedMode.current === mode && focusedVersion.current === focusVersion) return;
     focusedMode.current = mode;
-    focusCodeAfterResend.current = false;
+    focusedVersion.current = focusVersion;
     const codeStep = mode === "verify" || mode === "reset" || mode === "code-login";
     (codeStep ? codeField.current : emailField.current)?.focus();
-  }, [mode, loading]);
+  }, [mode, loading, focusVersion]);
 
   useEffect(() => () => { revision.current += 1; }, []);
   useEffect(() => {
@@ -89,7 +90,7 @@ export default function AccountAccess({ email, onEmailChange, onAuthenticated, i
         method: "POST", body: JSON.stringify({ email: challenge.email }),
       });
       if (revision.current !== current) return;
-      focusCodeAfterResend.current = true;
+      setFocusVersion((value) => value + 1);
       setCode(""); setNotice(result.message); setCooldown(60);
     } catch (caught) {
       if (revision.current !== current) return;
