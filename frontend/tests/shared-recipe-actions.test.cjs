@@ -99,6 +99,7 @@ function harness(options = {}) {
     removeEventListener(name, callback) { if (listeners.get(name) === callback) listeners.delete(name); },
   };
   const dependencies = {
+    "../../SkipLink": load("SkipLink.tsx"),
     react: hooks,
     "next/navigation": { useParams: () => ({ token: share }), useRouter: () => ({ push: (href) => navigations.push(href) }) },
     "./AccountAccess": { default: AccountStub },
