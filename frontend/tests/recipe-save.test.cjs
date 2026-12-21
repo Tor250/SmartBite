@@ -574,3 +574,62 @@ for (const [label, scope] of refinementChoices) {
     h.unmount();
   });
 }
+
+function personalIdeaAction(h) {
+  const node = walk(h.render()).find((node) => typeof node.props.onIdea === "function");
+  assert.ok(node, "Библиотека должна получить действие новой идеи");
+  return node.props.onIdea;
+}
+
+test("Новая идея из библиотеки сохраняет все условия и ждёт явной генерации", async () => {
+  const h = await ready(); await h.navigate("/favorites");
+  const before = h.calls.length, focuses = h.focuses.length;
+  personalIdeaAction(h)(); await h.settle();
+  assert.equal(h.navigations.at(-1), "/"); assert.equal(h.calls.length, before);
+  assert.equal(h.focuses.length, focuses);
+  await h.navigate("/");
+  assert.equal(h.wishes().props.value, "На двоих\nнеострое\nСоус отдельно");
+  assert.deepEqual(h.focuses.slice(focuses), [{ id: "recipe-wishes", preventScroll: true }]);
+  assert.equal(h.range().props.minimum, 1); assert.equal(h.range().props.maximum, 4);
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const call = h.calls.findLast((call) => call.url === "/api/recipes/generate"); assert.ok(call);
+  const body = JSON.parse(call.init.body);
+  assert.equal(body.mode, "preferences"); assert.equal(body.description, "На двоих\nнеострое\nСоус отдельно");
+  assert.equal(body.products_text, "рис"); assert.deepEqual(body.exclusions, ["молоко"]);
+  assert.deepEqual(body.equipment, ["кастрюля"]); assert.equal(body.difficulty_min, 1); assert.equal(body.difficulty_max, 4);
+  assert.equal(body.provider, "gemini"); assert.equal(body.ai_review_enabled, true); assert.equal(call.token, OWNER.token);
+  await h.resolve(call, { ...recipe, mode: "preferences" }); h.unmount();
+});
+
+test("Пустые пожелания получают редактируемую идею; после отказа форма остаётся доступной", async () => {
+  const h = await ready(); await h.navigate("/"); await h.mood();
+  h.wishes().props.onChange({ target: { value: "" } }); await h.settle();
+  await h.navigate("/favorites"); personalIdeaAction(h)(); await h.settle(); await h.navigate("/");
+  assert.match(h.wishes().props.value, /Предложи новый рецепт с учётом моих включённых вкусов и оценок/);
+  const edited = "Творог  и греческий йогурт\n\nНа двоих ";
+  h.wishes().props.onChange({ target: { value: edited } }); h.range().props.onChange(2, 4); await h.settle();
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const call = h.calls.findLast((call) => call.url === "/api/recipes/generate"); assert.ok(call);
+  await h.reject(call, new ApiError("Временная ошибка", 503));
+  assert.equal(h.wishes().props.value, edited);
+  h.range().props.onChange(1, 3); await h.settle();
+  assert.equal(h.range().props.minimum, 1); assert.equal(h.range().props.maximum, 3);
+  h.unmount();
+});
+
+test("Повторный переход к новой идее не дописывает пожелания заново", async () => {
+  const h = await ready(); await h.navigate("/favorites"); personalIdeaAction(h)(); await h.settle();
+  await h.navigate("/"); const value = h.wishes().props.value;
+  await h.navigate("/favorites"); personalIdeaAction(h)(); await h.settle(); await h.navigate("/");
+  assert.equal(h.wishes().props.value, value);
+  assert.equal(h.calls.filter((call) => call.url === "/api/recipes/generate").length, 0); h.unmount();
+});
+
+test("Старое действие библиотеки не переносит пожелания после смены сессии", async () => {
+  const h = await ready(); await h.navigate("/favorites"); const action = personalIdeaAction(h);
+  const writes = h.writes, navigations = h.navigations.length;
+  h.storage.set("smartbite-token", OTHER.token); h.storage.set("smartbite-email", OTHER.email);
+  action(); await h.settle();
+  assert.equal(h.writes, writes); assert.equal(h.navigations.length, navigations);
+  h.unmount();
+});

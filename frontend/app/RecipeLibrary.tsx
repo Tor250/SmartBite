@@ -15,8 +15,9 @@ type LibrarySnapshot = {
   status: "loading" | "ready" | "error"; data: RecipePage | null; error: string;
 };
 
-export default function RecipeLibrary({ token, kind, onOpen, onNew }: {
+export default function RecipeLibrary({ token, kind, onOpen, onNew, onIdea }: {
   token: string; kind: "saved" | "history"; onOpen: (item: HistoryItem, returnTo?: string) => void; onNew: () => void;
+  onIdea?: () => void;
 }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -80,7 +81,7 @@ export default function RecipeLibrary({ token, kind, onOpen, onNew }: {
   }
   return <section className="library-panel" aria-labelledby="library-title">
     <div className="library-heading"><div><p className="section-overline">ВАШИ РЕЦЕПТЫ</p><h1 id="library-title">{kind === "saved" ? "Избранное" : "История генераций"}</h1><p>{loading ? "Загружаем…" : data ? `${data.total} рецептов` : "Личная коллекция"}</p></div><button className="button button-primary" type="button" onClick={onNew}>Новый рецепт ↗</button></div>
-    {kind === "saved" && !filtered && page === 1 && <BookSuggestions token={token} returnTo={libraryUrl(path, q, page, selected)} onOpen={onOpen} />}
+    {kind === "saved" && !filtered && page === 1 && <BookSuggestions token={token} returnTo={libraryUrl(path, q, page, selected)} onOpen={onOpen} onIdea={onIdea} />}
     <form className="library-filter-form" onSubmit={apply}>
       <label className="field library-search"><span>Найти рецепт</span><input type="search" value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} placeholder="Название или ингредиент" /></label>
       <div className="library-filter-grid">

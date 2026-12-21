@@ -24,7 +24,7 @@ import ProfilePage, { EMPTY_PROFILE, ProfileData, ProviderName, ProviderOption }
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { HistoryItem, Recipe, RecipeRequest, requestFromRecipe, updateHistory, retainPresentation, requestAfterGeneration, recipeOwner, prepareRecipeImport, pendingRecipeImport } from "./recipe-library";
-import { DIFFICULTY, readRecipeContext, refinementInstruction, combineRecipeWishes } from "./recipe-context";
+import { DIFFICULTY, readRecipeContext, refinementInstruction, combineRecipeWishes, personalRecipeIdeaWishes } from "./recipe-context";
 
 type Mode = Recipe["mode"];
 type Refinement = "clarify" | "adjust" | "replace";
@@ -269,6 +269,25 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     if (!token) return;
     try { await api<unknown>("/api/admin/operations?period=today", {}, token); setCanViewAnalytics(true); }
     catch { setCanViewAnalytics(false); }
+  }
+
+  const pendingIdeaFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (pendingIdeaFocus.current !== token) { pendingIdeaFocus.current = null; return; }
+    if (view !== "form") return;
+    pendingIdeaFocus.current = null;
+    document.getElementById("recipe-wishes")?.focus({ preventScroll: true });
+  }, [view, token]);
+
+  function startPersonalIdea() {
+    if (!token || loading) return;
+    try { if (window.sessionStorage.getItem("smartbite-token") !== token) return; }
+    catch { return; }
+    setDescription(personalRecipeIdeaWishes(description, preferences, context));
+    setPreferences(""); setContext(""); setMode("preferences");
+    setError(""); setNotice("Проверьте пожелания: при подборе применятся текущие настройки профиля. Продукты, исключения и сложность сохранены.");
+    pendingIdeaFocus.current = token;
+    setView("form");
   }
 
   function requestPayload(): RecipeRequest {
@@ -701,7 +720,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
       {view === "recipe" && error && <div className="error-box" role="alert">{error}<button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
       {view === "help" ? <HelpPage /> : view === "profile" || view === "library" || (view === "recipe" && pathname !== "/recipes/current") && !token ? (
-        !authReady || historyLoading ? <p role="status">Загружаем личные данные…</p> : !token ? <section className="library-empty"><h1>Войдите в аккаунт</h1><p>Профиль, история и избранное доступны после входа.</p><button className="button button-primary" onClick={() => setAccountOpen(true)}>Войти</button></section> : view === "profile" ? <ProfilePage profile={profileData} providers={providers} healthContextAvailable={healthContextAvailable} onSave={saveFullProfile} onDelete={deleteFullAccount} onLogout={logout} loading={loading || profileData.email !== email} /> : <RecipeLibrary token={token} kind={pathname === "/favorites" ? "saved" : "history"} onOpen={openHistory} onNew={() => setView("form")} />
+        !authReady || historyLoading ? <p role="status">Загружаем личные данные…</p> : !token ? <section className="library-empty"><h1>Войдите в аккаунт</h1><p>Профиль, история и избранное доступны после входа.</p><button className="button button-primary" onClick={() => setAccountOpen(true)}>Войти</button></section> : view === "profile" ? <ProfilePage profile={profileData} providers={providers} healthContextAvailable={healthContextAvailable} onSave={saveFullProfile} onDelete={deleteFullAccount} onLogout={logout} loading={loading || profileData.email !== email} /> : <RecipeLibrary token={token} kind={pathname === "/favorites" ? "saved" : "history"} onOpen={openHistory} onNew={() => setView("form")} onIdea={startPersonalIdea} />
       ) : <div className={`content-grid ${view === "recipe" ? "show-recipe" : "show-form"}`} id="top">
         <section className="form-panel">
           <div className="section-heading"><div><p className="section-overline">ВАШ ЗАПРОС</p><h2>С чего начнём?</h2></div></div>
@@ -712,7 +731,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
           <form onSubmit={submit}>
             {mode === "from_products" ? <label className="field"><span>Из каких продуктов готовим?</span><textarea value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Картофель, яйца, зелень…" rows={3} maxLength={4000} required /><small>{PRODUCT_INPUT_HINT}</small></label> : <>
-              <label className="field"><span>Пожелания к рецепту</span><textarea value={preferences || context ? combineRecipeWishes(description, preferences, context) : description} maxLength={1000} rows={4} onChange={(event) => { setDescription(event.target.value); setPreferences(""); setContext(""); }} placeholder="Например: сытный азиатский ужин на двоих, неострый, соус отдельно. Продукты могу докупить." /><small>Здесь можно описать блюдо, вкус, стиль кухни, число порций и другие пожелания.</small></label>
+              <label className="field"><span>Пожелания к рецепту</span><textarea id="recipe-wishes" value={preferences || context ? combineRecipeWishes(description, preferences, context) : description} maxLength={1000} rows={4} onChange={(event) => { setDescription(event.target.value); setPreferences(""); setContext(""); }} placeholder="Например: сытный азиатский ужин на двоих, неострый, соус отдельно. Продукты могу докупить." /><small>Здесь можно описать блюдо, вкус, стиль кухни, число порций и другие пожелания.</small></label>
               <label className="field"><span>Что уже есть <em>необязательно</em></span><textarea value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Можно оставить пустым" rows={2} maxLength={4000} /><small>{PRODUCT_INPUT_HINT}</small></label>
             </>}
 

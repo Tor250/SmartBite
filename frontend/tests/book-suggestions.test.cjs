@@ -181,3 +181,43 @@ test("При отсутствии причины интерфейс не выд�
   assert.match(html, /Персонализация отключена/);
   assert.doesNotMatch(html, /Другой состав для разнообразия/);
 });
+
+test("Новая идея открывает форму только по нажатию и не запускает API сама", () => {
+  let opened = 0;
+  const tree = components.BookSuggestionsView(props(ready(), { onIdea: () => { opened++; } }));
+  function walk(value) {
+    if (Array.isArray(value)) return value.flatMap(walk);
+    return React.isValidElement(value) ? [value, ...walk(value.props.children)] : [];
+  }
+  const button = walk(tree).find((node) => node.type === "button" && node.props.children === "Придумать новый рецепт");
+  assert.ok(button); assert.equal(button.props.type, "button"); assert.equal(opened, 0);
+  button.props.onClick(); assert.equal(opened, 1);
+  const html = render(ready(), { onIdea: () => {} });
+  assert.match(html, /Сначала проверьте пожелания/);
+  assert.match(html, /При подборе учтём включённые вкусы и оценки/);
+});
+
+test("Новая идея доступна без истории, а отключение персонализации объясняется честно", () => {
+  const html = render(ready(response({ items: [], considered: 0, personalization_enabled: false })), { onIdea: () => {} });
+  assert.match(html, /Придумать новый рецепт/);
+  assert.match(html, /Персонализация отключена — можно описать пожелания самостоятельно/);
+  assert.doesNotMatch(html, /При подборе учтём включённые вкусы и оценки|Подобрать новый рецепт<\/a>/);
+});
+
+test("Ошибка, загрузка и устаревший владелец не показывают действие из старого подбора", () => {
+  for (const state of [
+    { token: "owner", revision: 0, status: "loading" },
+    { token: "owner", revision: 0, status: "error", message: "Ошибка" },
+    suggestions.visibleBookSuggestions(ready(), "other", 1),
+  ]) assert.doesNotMatch(render(state, { onIdea: () => {} }), /Придумать новый рецепт/);
+});
+
+test("Подготовка пожелания сохраняет набранный текст и не дублирует шаблон", () => {
+  const context = loadSource("recipe-context.ts");
+  for (const value of ["Творог  и йогурт\n\nБез нагрева\n", "  На двоих  ", "д".repeat(1001)]) {
+    assert.equal(context.personalRecipeIdeaWishes(value, "", ""), value);
+  }
+  assert.equal(context.personalRecipeIdeaWishes("", "", ""), context.PERSONAL_RECIPE_IDEA);
+  assert.equal(context.personalRecipeIdeaWishes(context.PERSONAL_RECIPE_IDEA, "", ""), context.PERSONAL_RECIPE_IDEA);
+  assert.equal(context.personalRecipeIdeaWishes("На двоих", "неострое", "Соус отдельно"), "На двоих\nнеострое\nСоус отдельно");
+});

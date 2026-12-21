@@ -51,6 +51,7 @@ from .operation_metrics import measured_run, forget_metrics, metrics_lifespan, P
 from .product_activity import add_activity, acknowledge_presentation, activity_summary, RATING_FIELDS, lock_activity_owner
 from .operation_report import OperationReport, operation_report
 from .personalization import personal_context
+from .recipe_ideas import FEEDBACK_LIMIT, RECENT_LIMIT, RecipeFeedback, feedback_preferences
 from .recipe_review import JsonRecipeReviewer
 from .providers import ProviderUnavailable, options as provider_options, select_provider
 
@@ -436,28 +437,35 @@ async def optional_feedback_user(credentials: HTTPAuthorizationCredentials | Non
 app.include_router(create_feedback_router(optional_feedback_user))
 
 
-def _feedback_preferences(db: Session, user_id: int) -> list[str]:
+def _feedback_preferences(db: Session, user_id: int, *, include_recent: bool = False) -> list[str]:
     recent = db.execute(
-        select(RecipeRating.liked, RecipeRating.suitable, Recipe.title, RecipeRating.taste_score, RecipeRating.clarity_score)
+        select(Recipe.id.label("recipe_id"), RecipeRating.liked, RecipeRating.suitable,
+               Recipe.title, RecipeRating.taste_score, RecipeRating.clarity_score)
         .join(Recipe, Recipe.id == RecipeRating.recipe_id)
-        .where(RecipeRating.user_id == user_id)
-        .order_by(RecipeRating.created_at.desc())
-        .limit(10)
+        .where(RecipeRating.user_id == user_id, Recipe.user_id == user_id)
+        .order_by(RecipeRating.created_at.desc(), RecipeRating.id.desc())
+        .limit(FEEDBACK_LIMIT)
     ).all()
-    liked = [title for liked_value, _suitable, title, taste, _clarity in recent if liked_value is True or (taste or 0) >= 4][:3]
-    disliked = [title for liked_value, _suitable, title, taste, _clarity in recent if liked_value is False or (taste is not None and taste <= 2)][:3]
-    unsuitable = [title for _liked, suitable, title, _taste, _clarity in recent if suitable is False][:3]
-    unclear = [title for _liked, _suitable, title, _taste, clarity in recent if clarity is not None and clarity <= 2][:3]
-    context = []
-    if liked:
-        context.append("Ранее пользователю понравились рецепты: " + ", ".join(liked) + ".")
-    if disliked:
-        context.append("Ранее пользователю не понравились рецепты: " + ", ".join(disliked) + ".")
-    if unsuitable:
-        context.append("Пользователь отметил как неподходящие рецепты: " + ", ".join(unsuitable) + ".")
-    if unclear:
-        context.append("Ранее были непонятны инструкции в рецептах: " + ", ".join(unclear) + ". Объясняй приготовление подробнее.")
-    return context
+    ingredients = {}
+    if recent:
+        rows = db.execute(select(RecipeIngredientRow.recipe_id, RecipeIngredientRow.name)
+            .join(Recipe, Recipe.id == RecipeIngredientRow.recipe_id)
+            .where(Recipe.user_id == user_id, RecipeIngredientRow.recipe_id.in_([row.recipe_id for row in recent]))
+            .order_by(RecipeIngredientRow.recipe_id, RecipeIngredientRow.position).limit(FEEDBACK_LIMIT * 30)).all()
+        for recipe_id, name in rows:
+            ingredients.setdefault(recipe_id, []).append(name)
+    titles = []
+    if include_recent:
+        now = utc_now()
+        titles = list(db.scalars(select(Recipe.title).where(
+            Recipe.user_id == user_id, Recipe.created_at >= now - timedelta(days=7), Recipe.created_at <= now)
+            .order_by(Recipe.created_at.desc(), Recipe.id.desc()).limit(RECENT_LIMIT)).all())
+    return feedback_preferences([
+        RecipeFeedback(title=row.title, ingredients=tuple(ingredients.get(row.recipe_id, ())),
+                       liked=row.liked, suitable=row.suitable, taste_score=row.taste_score,
+                       clarity_score=row.clarity_score)
+        for row in recent
+    ], recent_titles=titles)
 
 
 @app.get("/api/health")
@@ -690,7 +698,7 @@ async def generate_recipe(
     products = [item.strip() for item in request.products if item.strip()]
     description = request.description.strip() if request.description else None
     profile = user.profile
-    personal = personal_context(profile, _feedback_preferences(db, user.id) if profile and profile.learn_from_feedback else [], allow_health_context=_health_context_allowed())
+    personal = personal_context(profile, _feedback_preferences(db, user.id, include_recent=bool(profile.save_history)) if profile and profile.learn_from_feedback else [], allow_health_context=_health_context_allowed())
     preferences, exclusions = personal.preferences, personal.exclusions
     receipt = PresentationReceipt()
     try:
