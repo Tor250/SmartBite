@@ -35,6 +35,8 @@ EXPECTED = {
     "ru:uvelka-rye-flour-2000g": (270, 9, 1.5, 51),
     "ru:uvelka-pearl-barley-800g": (310, 10, 1, 61),
     "ru:uvelka-semolina-700g": (320, 10, 1, 67),
+    "ru:bonduelle-corn-340g": (80, 2.6, 1, 15.2),
+    "ru:bonduelle-tender-peas-200g": (35, 3.52, 0.19, 4.64),
 }
 RICE = "ru:uvelka-rice-round-dry"
 
@@ -58,11 +60,16 @@ def test_russian_sources_values_and_reference_catalog_are_preserved():
             assert re.fullmatch(r"[a-f0-9]{64}", product["facts_sha256"])
             assert "21.12.2026" in product["source"]
         elif product.get("source_kind") == "manufacturer_product_card":
-            assert source.hostname == "uvelka.ru"
             assert re.fullmatch(r"[a-f0-9]{64}", product["page_sha256"])
             assert re.fullmatch(r"[a-f0-9]{64}", product["facts_sha256"])
-            assert product["verified_at"] == "2026-12-21"
-            assert "21.12.2026" in product["source"]
+            if product["id"] in {"ru:bonduelle-corn-340g", "ru:bonduelle-tender-peas-200g"}:
+                assert source.hostname == "bonduelle.ru"
+                assert product["verified_at"] == "2026-12-22"
+                assert "22.12.2026" in product["source"]
+            else:
+                assert source.hostname == "uvelka.ru"
+                assert product["verified_at"] == "2026-12-21"
+                assert "21.12.2026" in product["source"]
         else:
             assert source.hostname in {"www.uvelka.ru", "prostokvashino.ru"}
             assert re.fullmatch(r"[a-f0-9]{64}", product["page_sha256"])
@@ -143,7 +150,7 @@ def test_public_api_catalog_header_is_optional_validated_and_controls_resolution
     assert len(api_client.get("/api/nutrition/catalog").json()) == 46
     headers = {"X-Nutrition-Catalog": "russian"}
     values = api_client.get("/api/nutrition/catalog", headers=headers)
-    assert values.status_code == 200 and len(values.json()) == 67
+    assert values.status_code == 200 and len(values.json()) == 69
     assert values.json()[0]["id"] == RICE
     payload = {"items": [{"name": "рис", "grams": 100.0}], "servings": 1}
     selected = api_client.post("/api/nutrition/estimate", headers=headers, json=payload)
