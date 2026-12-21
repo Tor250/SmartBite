@@ -21,6 +21,7 @@ EXPECTED = {
     "ru:prostokvashino-greek-yogurt-2": (63, 8.7, 2, 2.5),
     "ru:prostokvashino-kefir-2-5": (51, 3, 2.5, 4),
     "ru:prostokvashino-milk-pasteurized-2-5": (53, 3, 2.5, 4.7),
+    "ru:teos-greek-yogurt-2-250g": (66.8, 8, 2, 4.2),
 }
 RICE = "ru:uvelka-rice-round-dry"
 
@@ -31,7 +32,7 @@ def no_network():
     return OpenFoodFactsCatalog(opener=failed)
 
 
-def test_seven_russian_sources_values_and_reference_catalog_are_preserved():
+def test_russian_sources_values_and_reference_catalog_are_preserved():
     assert len(nutrition.CATALOG) == 46
     assert {item["id"] for item in nutrition.RUSSIAN_CATALOG} == set(EXPECTED)
     for product in nutrition.RUSSIAN_CATALOG:
@@ -39,14 +40,20 @@ def test_seven_russian_sources_values_and_reference_catalog_are_preserved():
         assert tuple(product["per_100g"][key] for key in nutrition.KEYS) == EXPECTED[product["id"]]
         source = urlsplit(product["source_url"])
         assert source.scheme == "https"
-        assert source.hostname in {"www.uvelka.ru", "prostokvashino.ru"}
-        assert re.fullmatch(r"[a-f0-9]{64}", product["page_sha256"])
-        assert "19.12.2026" in product["source"]
+        if product["id"] == "ru:teos-greek-yogurt-2-250g":
+            assert source.hostname == "5ka.ru"
+            assert re.fullmatch(r"[a-f0-9]{64}", product["facts_sha256"])
+            assert "21.12.2026" in product["source"]
+        else:
+            assert source.hostname in {"www.uvelka.ru", "prostokvashino.ru"}
+            assert re.fullmatch(r"[a-f0-9]{64}", product["page_sha256"])
+            assert "19.12.2026" in product["source"]
     old = deepcopy(nutrition.CATALOG)
     values = nutrition.search_catalog("", include_russian=True)
-    assert [item["id"] for item in values[:7]] == list(EXPECTED)
-    assert [item["id"] for item in values[7:]] == [item["id"] for item in old]
-    assert all("запасной" in item["source"] for item in values[7:])
+    count = len(EXPECTED)
+    assert [item["id"] for item in values[:count]] == list(EXPECTED)
+    assert [item["id"] for item in values[count:]] == [item["id"] for item in old]
+    assert all("запасной" in item["source"] for item in values[count:])
     assert nutrition.CATALOG == old
 
 
@@ -71,7 +78,8 @@ def test_branded_aliases_match_exactly_and_greek_has_no_plain_yogurt_equivalent(
         assert result["product"]["id"] == item["id"]
         assert result["match_status"] == "matched"
     greek = nutrition.resolve_product("греческий йогурт", prefer_russian=True)
-    assert greek["candidate_ids"] == ["ru:prostokvashino-greek-yogurt-2"]
+    assert greek["candidate_ids"] == ["ru:prostokvashino-greek-yogurt-2",
+                                      "ru:teos-greek-yogurt-2-250g"]
     generic = {item["id"] for item in nutrition.search_catalog("йогурт", include_russian=True)}
     assert {"ru:prostokvashino-greek-yogurt-2", "usda:171284"} <= generic
     assert nutrition.resolve_product("рис")["product"]["id"] == "usda:168877"
@@ -116,7 +124,7 @@ def test_public_api_catalog_header_is_optional_validated_and_controls_resolution
     assert len(api_client.get("/api/nutrition/catalog").json()) == 46
     headers = {"X-Nutrition-Catalog": "russian"}
     values = api_client.get("/api/nutrition/catalog", headers=headers)
-    assert values.status_code == 200 and len(values.json()) == 53
+    assert values.status_code == 200 and len(values.json()) == 54
     assert values.json()[0]["id"] == RICE
     payload = {"items": [{"name": "рис", "grams": 100.0}], "servings": 1}
     selected = api_client.post("/api/nutrition/estimate", headers=headers, json=payload)

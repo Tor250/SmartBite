@@ -396,3 +396,39 @@ test("Прежний off-снимок читается и пересчитыва
   assert.equal(h.nodes().find((node) => node.type === "select").props.value, off.id);
   assert.ok(h.calls.every((call) => !call.url.includes("/nutrition/product/"))); h.unmount();
 });
+
+
+test("Карточка магазина требует выбора, сохраняет конкретную упаковку и показывает источник без запроса к магазину", async () => {
+  const h = harness(); await h.settle();
+  const source = "https://5ka.ru/product/yogurt-teos-grecheskiy-2-250g--3697856/";
+  const teos = product({ id: "ru:teos-greek-yogurt-2-250g", name: "Teos — йогурт «Греческий» 2%, 250 г",
+    per_100g: { kcal: 66.8, protein: 8, fat: 2, carbs: 4.2 },
+    source: "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026", source_url: source });
+  h.calls.find((call) => call.url === "/api/nutrition/catalog").resolve([teos]);
+  h.calls.find((call) => call.url !== "/api/nutrition/catalog").resolve(saved(100, {
+    items: [{ ...ingredient, grams: 100, food_id: null }],
+    result: calculated(100, { complete: false, per_serving: null, items: [{ food_id: null,
+      grams: 100, product: null, nutrients: null, candidate_ids: [teos.id], match_status: "needs_choice" }] }),
+  }));
+  await h.settle();
+  const select = h.nodes().find((node) => node.type === "select");
+  assert.equal(select.props.value, "");
+  assert.match(h.html(), /Teos/);
+  select.props.onChange({ target: { value: teos.id } }); await h.settle();
+  await h.writeMass("250 г");
+  const pending = h.submit(); await h.settle();
+  const call = h.calls.at(-1), body = JSON.parse(call.init.body);
+  assert.equal(body.items[0].food_id, teos.id);
+  assert.equal(body.items[0].grams, 250);
+  const nutrients = { kcal: 167, protein: 20, fat: 5, carbs: 10.5 };
+  call.resolve(saved(250, { items: [{ ...ingredient, grams: 250, food_id: teos.id }],
+    result: calculated(250, { total: nutrients, items: [{ food_id: teos.id, grams: 250,
+      product: teos, nutrients }] }) }));
+  await pending; await h.settle();
+  assert.equal(h.nodes().find((node) => node.type === "select").props.value, teos.id);
+  assert.ok(h.nodes().some((node) => node.type === "a" && node.props.href === source));
+  assert.match(h.html(), /Пятёрочки/);
+  assert.match(h.html(), /21\.12\.2026/);
+  assert.ok(h.calls.every((request) => request.url.startsWith("/api/")));
+  h.unmount();
+});

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "verification_method": "reviewed_public_product_card",
+  "products": [
+    {
+      "id": "ru:teos-greek-yogurt-2-250g",
+      "name": "Teos — йогурт «Греческий» 2%, 250 г",
+      "aliases": [
+        "Teos греческий йогурт 2% 250 г",
+        "Теос греческий йогурт 2% 250 г",
+        "греческий йогурт Teos 2% 250 г"
+      ],
+      "search_terms": [
+        "йогурт",
+        "греческий йогурт",
+        "греческий йогурт 2%",
+        "Teos",
+        "Теос",
+        "греческий йогурт Teos",
+        "греческий йогурт Теос",
+        "йогурт Teos",
+        "йогурт Теос"
+      ],
+      "reference_ids": [],
+      "kcal": 66.8,
+      "protein": 8,
+      "fat": 2,
+      "carbs": 4.2,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_url": "https://5ka.ru/product/yogurt-teos-grecheskiy-2-250g--3697856/",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "package_grams": 250,
+      "nutrient_basis": "100g",
+      "facts_sha256": "984005d30affc50e6e3c3daf407e051d1b01e712e46676d2a339bbff59746161"
+    }
+  ]
+}
