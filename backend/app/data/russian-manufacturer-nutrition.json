@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "verification_method": "reviewed_manufacturer_product_card",
+  "products": [
+    {
+      "id": "ru:uvelka-wheat-flour-1000g",
+      "name": "Увелка — мука пшеничная хлебопекарная высшего сорта, сухая, 1000 г",
+      "aliases": [
+        "Увелка мука пшеничная хлебопекарная высшего сорта 1 кг",
+        "Увелка мука пшеничная хлебопекарная высшего сорта 1000 г",
+        "мука пшеничная высшего сорта Увелка 1 кг"
+      ],
+      "search_terms": [
+        "мука",
+        "муки",
+        "пшеничная мука",
+        "пшеничной муки",
+        "мука пшеничная",
+        "мука высшего сорта"
+      ],
+      "reference_ids": [],
+      "kcal": 330,
+      "protein": 10,
+      "fat": 1,
+      "carbs": 71,
+      "source": "Карточка производителя «Увелка»; на 100 г сухого продукта; сверено 21.12.2026",
+      "source_url": "https://uvelka.ru/products/muka/muka-pshenichnaya-khlebopekarnaya-vysshego-sorta-1-kg/",
+      "source_kind": "manufacturer_product_card",
+      "verified_at": "2026-12-21",
+      "package_grams": 1000,
+      "nutrient_basis": "100g",
+      "page_sha256": "f657c8d8ac6319faea87dda1132b0d6d8eb14754d0e32bf8070b032dddc12e0d",
+      "facts_sha256": "389f4c1e28150f317701714334651a1eb90b03a2dcc0a7a0e044c3e8432c6da8"
+    },
+    {
+      "id": "ru:uvelka-rye-flour-2000g",
+      "name": "Увелка — мука ржаная хлебопекарная обдирная, сухая, 2000 г",
+      "aliases": [
+        "Увелка мука ржаная хлебопекарная обдирная 2 кг",
+        "Увелка мука ржаная хлебопекарная обдирная 2000 г",
+        "мука ржаная обдирная Увелка 2 кг"
+      ],
+      "search_terms": [
+        "мука",
+        "муки",
+        "ржаная мука",
+        "ржаной муки",
+        "мука ржаная",
+        "обдирная мука"
+      ],
+      "reference_ids": [],
+      "kcal": 270,
+      "protein": 9,
+      "fat": 1.5,
+      "carbs": 51,
+      "source": "Карточка производителя «Увелка»; на 100 г сухого продукта; сверено 21.12.2026",
+      "source_url": "https://uvelka.ru/products/muka/muka-rzhanaya-khlebopekarnaya-obdirnaya-2-kg/",
+      "source_kind": "manufacturer_product_card",
+      "verified_at": "2026-12-21",
+      "package_grams": 2000,
+      "nutrient_basis": "100g",
+      "page_sha256": "efb286426a01510636e22e61a10c7718c10a09350fb61ef47036fc86670b4ca8",
+      "facts_sha256": "6c3389981acf5d6c2bb497b094e52c8efbfdd491cfb0158755f20469f00ae809"
+    },
+    {
+      "id": "ru:uvelka-pearl-barley-800g",
+      "name": "Увелка — крупа перловая сухая, 800 г",
+      "aliases": [
+        "Увелка крупа перловая 800 г",
+        "перловая крупа Увелка 800 г",
+        "Увелка перловка 800 г"
+      ],
+      "search_terms": [
+        "перловая крупа",
+        "перловой крупы",
+        "крупа перловая",
+        "перловка",
+        "перловки"
+      ],
+      "reference_ids": [],
+      "kcal": 310,
+      "protein": 10,
+      "fat": 1,
+      "carbs": 61,
+      "source": "Карточка производителя «Увелка»; на 100 г сухого продукта; сверено 21.12.2026",
+      "source_url": "https://uvelka.ru/products/krupy-v-myagkoy-upakovke/krupa-perlovaya/",
+      "source_kind": "manufacturer_product_card",
+      "verified_at": "2026-12-21",
+      "package_grams": 800,
+      "nutrient_basis": "100g",
+      "page_sha256": "f543b7329c8b9a46a9929640d3179de75d4866ef1d6dc6c3123d8f091fc91919",
+      "facts_sha256": "dcac0ab784c76be010459c264c0978f38a36f2edd06dd0effff5e3b8ae26485a"
+    },
+    {
+      "id": "ru:uvelka-semolina-700g",
+      "name": "Увелка — крупа манная сухая, 700 г",
+      "aliases": [
+        "Увелка крупа манная 700 г",
+        "манная крупа Увелка 700 г",
+        "Увелка манка 700 г"
+      ],
+      "search_terms": [
+        "манная крупа",
+        "манной крупы",
+        "крупа манная",
+        "манка",
+        "манки"
+      ],
+      "reference_ids": [],
+      "kcal": 320,
+      "protein": 10,
+      "fat": 1,
+      "carbs": 67,
+      "source": "Карточка производителя «Увелка»; на 100 г сухого продукта; сверено 21.12.2026",
+      "source_url": "https://uvelka.ru/products/krupy-v-myagkoy-upakovke/krupa-mannaya/",
+      "source_kind": "manufacturer_product_card",
+      "verified_at": "2026-12-21",
+      "package_grams": 700,
+      "nutrient_basis": "100g",
+      "page_sha256": "20bc63a90c5848abba2f4760c7c92fad4f8775ee1bf623cd422613719345e9f3",
+      "facts_sha256": "9a9bc51bcb14891eabec93bd439c0157974cf0a922a5760aa1a14e2a5d1a21d6"
+    }
+  ]
+}

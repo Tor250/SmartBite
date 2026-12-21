@@ -31,6 +31,10 @@ EXPECTED = {
     "ru:ekoniva-butter-82-5-180g": (748, 0.6, 82.5, 0.8),
     "ru:brest-russian-cheese-200g": (340, 21, 28.5, 0),
     "ru:makfa-spaghetti-450g": (342, 12, 1.3, 70.5),
+    "ru:uvelka-wheat-flour-1000g": (330, 10, 1, 71),
+    "ru:uvelka-rye-flour-2000g": (270, 9, 1.5, 51),
+    "ru:uvelka-pearl-barley-800g": (310, 10, 1, 61),
+    "ru:uvelka-semolina-700g": (320, 10, 1, 67),
 }
 RICE = "ru:uvelka-rice-round-dry"
 
@@ -52,6 +56,12 @@ def test_russian_sources_values_and_reference_catalog_are_preserved():
         if product.get("source_kind") == "retailer_product_card":
             assert source.hostname == "5ka.ru"
             assert re.fullmatch(r"[a-f0-9]{64}", product["facts_sha256"])
+            assert "21.12.2026" in product["source"]
+        elif product.get("source_kind") == "manufacturer_product_card":
+            assert source.hostname == "uvelka.ru"
+            assert re.fullmatch(r"[a-f0-9]{64}", product["page_sha256"])
+            assert re.fullmatch(r"[a-f0-9]{64}", product["facts_sha256"])
+            assert product["verified_at"] == "2026-12-21"
             assert "21.12.2026" in product["source"]
         else:
             assert source.hostname in {"www.uvelka.ru", "prostokvashino.ru"}
@@ -133,7 +143,7 @@ def test_public_api_catalog_header_is_optional_validated_and_controls_resolution
     assert len(api_client.get("/api/nutrition/catalog").json()) == 46
     headers = {"X-Nutrition-Catalog": "russian"}
     values = api_client.get("/api/nutrition/catalog", headers=headers)
-    assert values.status_code == 200 and len(values.json()) == 63
+    assert values.status_code == 200 and len(values.json()) == 67
     assert values.json()[0]["id"] == RICE
     payload = {"items": [{"name": "рис", "grams": 100.0}], "servings": 1}
     selected = api_client.post("/api/nutrition/estimate", headers=headers, json=payload)
