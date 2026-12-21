@@ -193,8 +193,15 @@ function harness(options = {}) {
       assert.ok(field); return field;
     },
     async mood() {
-      const tab = walk(tree).find((node) => node.type === "button" && node.props.role === "tab" && text(node).includes("По настроению"));
-      assert.ok(tab); tab.props.onClick(); await settle();
+      const group = walk(tree).find((node) => node.type === "div" && node.props.role === "group"
+        && node.props["aria-label"] === "Способ подбора рецепта");
+      assert.ok(group);
+      const button = walk(group).find((node) => node.type === "button" && text(node).includes("По настроению"));
+      assert.ok(button); assert.equal(button.props.type, "button");
+      assert.equal(typeof button.props["aria-pressed"], "boolean");
+      button.props.onClick(); await settle();
+      const selected = walk(tree).find((node) => node.type === "button" && text(node).includes("По настроению"));
+      assert.ok(selected); assert.equal(selected.props["aria-pressed"], true);
     },
     async generateAgain() {
       await h.navigate("/");
