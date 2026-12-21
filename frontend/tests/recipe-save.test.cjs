@@ -78,7 +78,7 @@ function harness(options = {}) {
     if (owner) { storage.set("smartbite-token", owner.token); storage.set("smartbite-email", owner.email); }
     storage.set(CACHE, JSON.stringify({ recipe: options.recipe || recipe, source, owner: owner?.email || "anonymous" }));
   }
-  const slots = [], pending = new Map(), calls = [], navigations = [], fail = {};
+  const slots = [], pending = new Map(), calls = [], navigations = [], scrolls = [], elementScrolls = [], focuses = [], fail = {};
   let pathname = "/recipes/current", query = "", cursor = 0, tree, dirty = false, writes = 0, timer = 0;
   const changed = (a, b) => !a || a.length !== b.length || a.some((value, i) => !Object.is(value, b[i]));
   const hooks = { ...React,
@@ -104,7 +104,8 @@ function harness(options = {}) {
     [ "smartbite-profile-setup:" + OTHER.email, "done" ]]);
   const window = {
     sessionStorage: makeStorage(storage, fail), localStorage: makeStorage(local, {}),
-    setTimeout() { return ++timer; }, clearTimeout() {}, scrollTo() {}, confirm: () => true,
+    setTimeout() { return ++timer; }, clearTimeout() {},
+    scrollTo(value) { scrolls.push({ top: value.top, behavior: value.behavior }); }, confirm: () => true,
     location: { origin: "https://synthetic.example.test" },
   };
   const dependencies = {
@@ -136,7 +137,10 @@ function harness(options = {}) {
   dependencies["./FeedbackDialog"] = { default: Feedback };
   const Workspace = load("Workspace.tsx", dependencies, {
     window, crypto: { randomUUID: nextKey }, navigator: { clipboard: { writeText: async () => {} } },
-    document: { body: { dataset: {} }, getElementById: () => ({ focus() {}, scrollIntoView() {} }) },
+    document: { body: { dataset: {} }, getElementById: (id) => ({
+      focus(value) { focuses.push({ id, preventScroll: value?.preventScroll }); },
+      scrollIntoView(value) { elementScrolls.push({ id, behavior: value.behavior, block: value.block }); },
+    }) },
   }).default;
   function render() { dirty = false; cursor = 0; tree = Workspace({ children: null }); return tree; }
   async function settle() {
@@ -155,7 +159,7 @@ function harness(options = {}) {
     assert.fail("Цикл render/effect не завершился");
   }
   const h = {
-    storage, calls, navigations, fail, render, settle,
+    storage, calls, navigations, scrolls, elementScrolls, focuses, fail, render, settle,
     get writes() { return writes; },
     html: () => renderToStaticMarkup(tree),
     button(label) {
@@ -170,6 +174,12 @@ function harness(options = {}) {
     account() { return walk(tree).find((node) => node.type === Account); },
     feedback() { return walk(tree).find((node) => node.type === Feedback); },
     refinement() { return walk(tree).find((node) => node.type === "textarea" && node.props.id === "refinement-comment"); },
+    refinementModes() {
+      const group = walk(tree).find((node) => node.type === "div" && node.props.role === "group"
+        && node.props["aria-label"] === "Способ доработки рецепта");
+      assert.ok(group, "Режимы доработки должны быть именованной группой");
+      return walk(group).filter((node) => node.type === "button");
+    },
     editProducts(value) { const field = walk(tree).find((node) => node.type === "textarea" && node.props.required); assert.ok(field); field.props.onChange({ target: { value } }); },
     async refineAgain() {
       const field = walk(tree).find((node) => node.type === "textarea" && node.props.id === "refinement-comment"); assert.ok(field);
@@ -503,3 +513,64 @@ test("Выход закрывает обращение и не передаёт 
   assert.equal(h.feedback().props.context, undefined); assert.equal(h.feedback().props.token, undefined);
   h.unmount();
 });
+
+
+// Прокрутка с auto использует CSS: html smooth обычно и auto при reduced motion.
+for (const flow of ["изменить запрос", "сгенерировать", "уточнить"]) {
+  test(flow + ": обработчик передаёт поведение прокрутки действующей CSS-настройке", async () => {
+    const h = await ready();
+    if (flow === "изменить запрос") await h.click("← Изменить запрос");
+    if (flow === "сгенерировать") await h.generateAgain();
+    if (flow === "уточнить") await h.refineAgain();
+    assert.deepEqual(h.scrolls, [{ top: 0, behavior: "auto" }]);
+    h.unmount();
+  });
+}
+
+test("Другой вариант переводит к доработке, сохраняет CSS-прокрутку и фокус без нового запроса", async () => {
+  const h = await ready();
+  const callsBefore = h.calls.length;
+  await h.click("Другой рецепт по тем же вводным");
+  assert.equal(h.calls.length, callsBefore);
+  assert.deepEqual(h.scrolls, []);
+  assert.deepEqual(h.elementScrolls, [{ id: "recipe-refinement", behavior: "auto", block: "center" }]);
+  assert.deepEqual(h.focuses, [{ id: "refinement-comment", preventScroll: true }]);
+  const modes = h.refinementModes();
+  assert.deepEqual(modes.map((node) => node.props["aria-pressed"]), [false, false, true]);
+  assert.equal(h.refinement().props.value, "");
+  h.unmount();
+});
+
+const refinementChoices = [
+  ["Задать вопрос", "clarify"],
+  ["Немного изменить", "adjust"],
+  ["Заменить рецепт", "replace"],
+];
+for (const [label, scope] of refinementChoices) {
+  test(label + ": выбранное состояние и настоящий запрос согласованы после переключения", async () => {
+    const h = await ready();
+    assert.deepEqual(h.refinementModes().map((node) => node.props["aria-pressed"]), [true, false, false]);
+    const instruction = "Поясните шаг и оставьте соус отдельно";
+    h.refinement().props.onChange({ target: { value: instruction } }); await h.settle();
+    await h.click(scope === "replace" ? "Немного изменить" : "Заменить рецепт");
+    await h.click(label);
+    const modes = h.refinementModes();
+    assert.equal(modes.length, 3);
+    for (const [index, node] of modes.entries()) {
+      assert.equal(node.props.type, "button");
+      assert.equal(node.props["aria-pressed"], refinementChoices[index][1] === scope);
+    }
+    assert.equal(h.refinement().props.value, instruction);
+    await h.click(scope === "replace" ? "Предложить другой рецепт →" : "Отправить пожелание →");
+    const call = h.calls.findLast((call) => call.url === "/api/recipes/refine-transient");
+    assert.ok(call);
+    const body = JSON.parse(call.init.body);
+    assert.equal(body.scope, scope);
+    assert.equal(body.instruction, instruction);
+    assert.deepEqual(body.source.products, source.products);
+    assert.deepEqual(body.source.exclusions, source.exclusions);
+    await h.resolve(call, { ...recipe });
+    assert.deepEqual(h.scrolls, [{ top: 0, behavior: "auto" }]);
+    h.unmount();
+  });
+}
