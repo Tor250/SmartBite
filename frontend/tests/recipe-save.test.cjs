@@ -122,7 +122,7 @@ function harness(options = {}) {
       api(url, init = {}, token) {
       const call = { url, init, token };
       calls.push(call);
-      if (url === "/api/generation/options") return Promise.resolve([]);
+      if (url === "/api/generation/options") return Promise.resolve(options.providers || []);
       if (url === "/api/generation/capabilities") return Promise.resolve({ health_context_available: false });
       if (url === "/api/profile") return Promise.resolve({ ...PROFILE, email: storage.get("smartbite-email") });
       if (url.startsWith("/api/recipes/page")) return Promise.resolve({ items: [] });
@@ -582,7 +582,22 @@ function personalIdeaAction(h) {
 }
 
 test("Новая идея из библиотеки сохраняет все условия и ждёт явной генерации", async () => {
-  const h = await ready(); await h.navigate("/favorites");
+  const h = await ready({ providers: [
+    { id: "default", name: "По настройкам сервера", available: true },
+    { id: "gemini", name: "Gemini", available: true },
+  ] });
+  await h.navigate("/");
+  const providerField = walk(h.render()).find((node) => node.type === "select" && node.props.id === "request-provider");
+  assert.ok(providerField);
+  assert.ok(walk(providerField).some((node) => node.type === "option" && node.props.value === "gemini" && !node.props.disabled));
+  providerField.props.onChange({ target: { value: "gemini" } });
+  const reviewLabel = walk(h.render()).find((node) => node.type === "label" && node.props.className === "profile-toggle request-review");
+  const reviewField = walk(reviewLabel).find((node) => node.type === "input" && node.props.type === "checkbox");
+  assert.ok(reviewField); reviewField.props.onChange({ target: { checked: true } });
+  await h.settle();
+  assert.equal(walk(h.render()).find((node) => node.props.id === "request-provider").props.value, "gemini");
+  assert.equal(walk(h.render()).find((node) => node.type === "input" && node.props.type === "checkbox").props.checked, true);
+  await h.navigate("/favorites");
   const before = h.calls.length, focuses = h.focuses.length;
   personalIdeaAction(h)(); await h.settle();
   assert.equal(h.navigations.at(-1), "/"); assert.equal(h.calls.length, before);
