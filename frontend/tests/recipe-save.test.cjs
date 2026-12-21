@@ -108,6 +108,7 @@ function harness(options = {}) {
     location: { origin: "https://synthetic.example.test" },
   };
   const dependencies = {
+    "./SkipLink": load("SkipLink.tsx"),
     react: hooks, "./DifficultyRange": { default: Difficulty }, "./recipe-library": library, "./design-presets": { DEFAULT_DESIGN: "synthetic" },
     "./library-filters": load("library-filters.ts"), "./recipe-context": load("recipe-context.ts"),
     "./product-input": { PRODUCT_INPUT_HINT: "Укажите продукты через запятую." }, "./ProfilePage": { default: Profile, EMPTY_PROFILE: PROFILE },
@@ -192,8 +193,15 @@ function harness(options = {}) {
       assert.ok(field); return field;
     },
     async mood() {
-      const tab = walk(tree).find((node) => node.type === "button" && node.props.role === "tab" && text(node).includes("По настроению"));
-      assert.ok(tab); tab.props.onClick(); await settle();
+      const group = walk(tree).find((node) => node.type === "div" && node.props.role === "group"
+        && node.props["aria-label"] === "Способ подбора рецепта");
+      assert.ok(group);
+      const button = walk(group).find((node) => node.type === "button" && text(node).includes("По настроению"));
+      assert.ok(button); assert.equal(button.props.type, "button");
+      assert.equal(typeof button.props["aria-pressed"], "boolean");
+      button.props.onClick(); await settle();
+      const selected = walk(tree).find((node) => node.type === "button" && text(node).includes("По настроению"));
+      assert.ok(selected); assert.equal(selected.props["aria-pressed"], true);
     },
     async generateAgain() {
       await h.navigate("/");

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:unit": "node --test tests/*.test.cjs"
+    "test:unit": "node --test --test-reporter=tap --test-reporter-destination=stdout --test-reporter=./tests/ci-errors-reporter.cjs --test-reporter-destination=stderr tests/*.test.cjs"
   },
   "dependencies": {
     "next": "^15.5.29",
