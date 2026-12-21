@@ -1,5 +1,7 @@
 "use client";
 
+import SkipLink from "../SkipLink";
+
 import { FormEvent, useState } from "react";
 import { api, generationErrorMessage } from "../api";
 import RecipePresented from "../RecipePresented";
@@ -51,7 +53,8 @@ export default function MvpPage() {
   }
 
   return (
-    <main className="mvp-page" data-design="editorial">
+    <div className="mvp-page" data-design="editorial">
+      <SkipLink contentId="mvp-main" />
       <header className="mvp-header">
         <a className="mvp-brand" href="/mvp" aria-label="SmartBite — MVP">
           <span className="brand-name">SmartBite</span>
@@ -59,6 +62,7 @@ export default function MvpPage() {
         <span className="mvp-edition">Демонстрационная версия</span>
       </header>
 
+      <main id="mvp-main" tabIndex={-1} className="main-content">
       <section className="mvp-intro">
         <p className="mvp-eyebrow">SMARTBITE · ПОДБОР РЕЦЕПТА</p>
         <h1>Что можно приготовить?</h1>
@@ -127,7 +131,8 @@ export default function MvpPage() {
           )}
         </section>
       </div>
+      </main>
       <footer className="mvp-footer">SmartBite · Подбор рецепта из имеющихся продуктов</footer>
-    </main>
+    </div>
   );
 }

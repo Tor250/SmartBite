@@ -726,3 +726,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 
 .feedback-attachment { display: block; margin-top: 20px; }
 .feedback-attachment h3 { font-size: 18px; margin-bottom: 12px; }
+
+/* Ссылка доступна первым Tab; основная область не включает повторяющуюся шапку. */
+.skip-link { position: fixed; top: 12px; left: 12px; z-index: 200; max-width: calc(100vw - 24px); transform: translateY(calc(-100% - 24px)); padding: 12px 18px; border: 2px solid var(--olive); background: var(--surface); color: var(--ink); font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+.skip-link:focus { transform: none; }
+.main-content { min-width: 0; scroll-margin-top: 20px; }
+.main-content:focus-visible { outline: 3px solid var(--olive); outline-offset: 6px; }

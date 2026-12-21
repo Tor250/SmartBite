@@ -1,5 +1,7 @@
 "use client";
 
+import SkipLink from "../../SkipLink";
+
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { DEFAULT_DESIGN } from "../../design-presets";
@@ -55,8 +57,10 @@ export default function SharedRecipePage() {
     return () => { active = false; controller.abort(); };
   }, [params.token, attempt]);
 
-  return <main className="shared-page" data-theme={theme} data-design={DEFAULT_DESIGN}>
+  return <div className="shared-page" data-theme={theme} data-design={DEFAULT_DESIGN}>
+    <SkipLink contentId="shared-main" />
     <header className="shared-header"><a className="brand" href="/"><span className="brand-name">SmartBite</span></a><span>ИДЕЯ ДЛЯ ВАШЕГО СТОЛА</span><button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={theme === "day" ? "Включить ночную расцветку" : "Включить дневную расцветку"} title={theme === "day" ? "Ночная расцветка" : "Дневная расцветка"}>{theme === "day" ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></svg>}</button></header>
+    <main id="shared-main" tabIndex={-1} className="main-content">
     {recipe ? <article className="shared-recipe">
       <p className="section-overline">РЕЦЕПТ, КОТОРЫМ ПОДЕЛИЛИСЬ</p>
       <h1>{recipe.title}</h1>
@@ -68,6 +72,7 @@ export default function SharedRecipePage() {
       <SharedRecipeActions key={params.token} shareToken={params.token} />
       <a className="button button-dark shared-cta" href="/">Собрать свой рецепт <span>↗</span></a>
     </article> : <section className="shared-empty"><span className="empty-center">✳</span><p className="section-overline">SMARTBITE</p><h1>{error ? "Рецепт недоступен" : "Открываем рецепт…"}</h1><p role={error ? "alert" : "status"}>{error || "Загружаем то, чем с вами поделились."}</p>{error && <p><button className="button button-outline" type="button" onClick={() => setAttempt((value) => value + 1)}>Попробовать ещё раз</button></p>}<a href="/">На главную</a></section>}
+    </main>
     <footer className="shared-footer">SmartBite — идеи для кухни, которая у вас есть.</footer>
-  </main>;
+  </div>;
 }

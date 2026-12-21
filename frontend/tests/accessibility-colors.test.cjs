@@ -32,6 +32,11 @@ function contrast(foreground, background, tokens) {
 }
 const surfaces = ["--paper", "--surface", "--surface-panel", "--surface-deep", "--surface-soft", "--selected-bg"];
 for (const [theme, tokens] of Object.entries({ day, night })) {
+  test(theme + ": ссылка перехода к содержимому читается на своей поверхности", () => {
+    const link = rule(".skip-link");
+    assert.ok(contrast(link.color, link.background, tokens) >= 4.5);
+    assert.ok(contrast(tokens["--olive"], link.background, tokens) >= 3);
+  });
   test(theme + ": основной текст и подсказки читаются на поверхностях", () => {
     for (const ink of ["--ink", "--muted", "--ink-muted"]) for (const surface of surfaces) {
       assert.ok(contrast(tokens[ink], tokens[surface], tokens) >= 4.5, ink + "/" + surface);
