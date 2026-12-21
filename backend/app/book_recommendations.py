@@ -147,6 +147,35 @@ def _composition_overlap(ingredients: frozenset[str], selected: list[frozenset[s
     return max((len(ingredients & other) / len(ingredients | other) for other in selected), default=0.0)
 
 
+_RankedRecipe = tuple[int, datetime, int, BookCandidate, tuple[str, ...], frozenset[str]]
+
+
+def _select_equal_ranked(
+    entries: list[_RankedRecipe], *, diversify: bool, limit: int,
+) -> list[BookSuggestion]:
+    """Уточняем только равные баллы; неизвестный состав не получает бонуса."""
+    remaining = list(entries)
+    selected = []
+    selected_ingredients = []
+    while remaining and len(selected) < limit:
+        index = 0
+        if diversify and selected_ingredients:
+            score = remaining[0][0]
+            peers = [i for i, entry in enumerate(remaining) if entry[0] == score]
+            index = max(peers, key=lambda i: (
+                -_composition_overlap(remaining[i][5], selected_ingredients), remaining[i][1], remaining[i][2],
+            ))
+        entry = remaining.pop(index)
+        reasons = entry[4]
+        if index:
+            # Порядок изменился именно ради состава, а не из-за истории или оценки.
+            reasons += ("variety",)
+        selected.append(BookSuggestion(entry[2], reasons))
+        if diversify and entry[5]:
+            selected_ingredients.append(entry[5])
+    return selected
+
+
 def rank_saved_recipes(
     candidates: Iterable[BookCandidate],
     *,
@@ -211,22 +240,4 @@ def rank_saved_recipes(
         seen_ids.add(candidate.recipe_id)
         seen_recipes.add(signature)
         unique.append(entry)
-    selected = []
-    selected_ingredients = []
-    while unique and len(selected) < limit:
-        index = 0
-        if diversify and selected_ingredients:
-            score = unique[0][0]
-            peers = [i for i, entry in enumerate(unique) if entry[0] == score]
-            index = max(peers, key=lambda i: (
-                -_composition_overlap(unique[i][5], selected_ingredients), unique[i][1], unique[i][2],
-            ))
-        entry = unique.pop(index)
-        reasons = entry[4]
-        if index:
-            # Порядок изменился именно ради состава, а не из-за истории или оценки.
-            reasons += ("variety",)
-        selected.append(BookSuggestion(entry[2], reasons))
-        if diversify and entry[5]:
-            selected_ingredients.append(entry[5])
-    return selected
+    return _select_equal_ranked(unique, diversify=diversify, limit=limit)
