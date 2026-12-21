@@ -33,6 +33,89 @@
       "package_grams": 250,
       "nutrient_basis": "100g",
       "facts_sha256": "984005d30affc50e6e3c3daf407e051d1b01e712e46676d2a339bbff59746161"
+    },
+    {
+      "id": "ru:prostokvashino-curd-5-200g",
+      "name": "Простоквашино — творог 5%, 200 г",
+      "aliases": [
+        "Простоквашино творог 5% 200 г",
+        "творог Простоквашино 5% 200 г"
+      ],
+      "search_terms": [
+        "творог",
+        "творог 5%",
+        "Простоквашино",
+        "творог Простоквашино"
+      ],
+      "reference_ids": [],
+      "kcal": 117,
+      "protein": 15,
+      "fat": 5,
+      "carbs": 3,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_url": "https://5ka.ru/product/tvorog-prostokvashino-5-bzmzh-200g--4121613/",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "package_grams": 200,
+      "nutrient_basis": "100g",
+      "facts_sha256": "b50936e0a540ccb4425db0e4f4d9d77473b1d3d2f0a7f6a6793ef7c67b166ce5"
+    },
+    {
+      "id": "ru:prostokvashino-soft-curd-5-170g",
+      "name": "Простоквашино — творог «Нежный» мягкий 5%, 170 г",
+      "aliases": [
+        "Простоквашино творог Нежный мягкий 5% 170 г",
+        "мягкий творог Простоквашино Нежный 5% 170 г"
+      ],
+      "search_terms": [
+        "творог",
+        "творог 5%",
+        "Простоквашино",
+        "творог Простоквашино",
+        "мягкий творог",
+        "творог мягкий",
+        "Нежный"
+      ],
+      "reference_ids": [],
+      "kcal": 95,
+      "protein": 8.6,
+      "fat": 5,
+      "carbs": 4,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_url": "https://5ka.ru/product/tvorog-prostokvashino-nezhnyy-myagkiy-5-bzmzh-170g--4274201/",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "package_grams": 170,
+      "nutrient_basis": "100g",
+      "facts_sha256": "47c1dac8be2a40afbb1f0bdf268ffd741d439322b0050c687ab6eb528bf454f1"
+    },
+    {
+      "id": "ru:prostokvashino-curd-5-290g",
+      "name": "Простоквашино — творог рассыпчатый 5%, 290 г",
+      "aliases": [
+        "Простоквашино творог рассыпчатый 5% 290 г",
+        "рассыпчатый творог Простоквашино 5% 290 г"
+      ],
+      "search_terms": [
+        "творог",
+        "творог 5%",
+        "Простоквашино",
+        "творог Простоквашино",
+        "рассыпчатый творог",
+        "творог рассыпчатый"
+      ],
+      "reference_ids": [],
+      "kcal": 121,
+      "protein": 16,
+      "fat": 5,
+      "carbs": 3,
+      "source": "Карточка товара «Пятёрочки»; на 100 г; сверено 21.12.2026",
+      "source_url": "https://5ka.ru/product/tvorog-prostokvashino-rassypchatyy-5-bzmzh-290g--4425629/",
+      "source_kind": "retailer_product_card",
+      "verified_at": "2026-12-21",
+      "package_grams": 290,
+      "nutrient_basis": "100g",
+      "facts_sha256": "c6afc80216e7483de0bee278d2cf93f2c8bace3dfcb53a20adef7c45393398da"
     }
   ]
 }

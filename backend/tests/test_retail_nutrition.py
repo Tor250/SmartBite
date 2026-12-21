@@ -29,8 +29,8 @@ def test_reviewed_card_identity_units_facts_and_integrity():
     data = json.loads(path.read_text())
     assert data["version"] == 1
     assert data["verification_method"] == "reviewed_public_product_card"
-    assert len(data["products"]) == 1
-    card = data["products"][0]
+    assert len(data["products"]) == 4
+    card = next(item for item in data["products"] if item["id"] == TEOS)
     assert card["id"] == TEOS and len(TEOS) <= 40
     assert card["source_kind"] == "retailer_product_card"
     assert card["name"] == "Teos — йогурт «Греческий» 2%, 250 г"

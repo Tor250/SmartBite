@@ -22,6 +22,9 @@ EXPECTED = {
     "ru:prostokvashino-kefir-2-5": (51, 3, 2.5, 4),
     "ru:prostokvashino-milk-pasteurized-2-5": (53, 3, 2.5, 4.7),
     "ru:teos-greek-yogurt-2-250g": (66.8, 8, 2, 4.2),
+    "ru:prostokvashino-curd-5-200g": (117, 15, 5, 3),
+    "ru:prostokvashino-soft-curd-5-170g": (95, 8.6, 5, 4),
+    "ru:prostokvashino-curd-5-290g": (121, 16, 5, 3),
 }
 RICE = "ru:uvelka-rice-round-dry"
 
@@ -40,7 +43,7 @@ def test_russian_sources_values_and_reference_catalog_are_preserved():
         assert tuple(product["per_100g"][key] for key in nutrition.KEYS) == EXPECTED[product["id"]]
         source = urlsplit(product["source_url"])
         assert source.scheme == "https"
-        if product["id"] == "ru:teos-greek-yogurt-2-250g":
+        if product.get("source_kind") == "retailer_product_card":
             assert source.hostname == "5ka.ru"
             assert re.fullmatch(r"[a-f0-9]{64}", product["facts_sha256"])
             assert "21.12.2026" in product["source"]
@@ -124,7 +127,7 @@ def test_public_api_catalog_header_is_optional_validated_and_controls_resolution
     assert len(api_client.get("/api/nutrition/catalog").json()) == 46
     headers = {"X-Nutrition-Catalog": "russian"}
     values = api_client.get("/api/nutrition/catalog", headers=headers)
-    assert values.status_code == 200 and len(values.json()) == 54
+    assert values.status_code == 200 and len(values.json()) == 57
     assert values.json()[0]["id"] == RICE
     payload = {"items": [{"name": "рис", "grams": 100.0}], "servings": 1}
     selected = api_client.post("/api/nutrition/estimate", headers=headers, json=payload)
