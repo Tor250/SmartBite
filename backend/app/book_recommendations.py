@@ -4,7 +4,9 @@
 Здесь только ранжирование: лайк +4, вкус 4–5 +3, буквальный вкус +2,
 пересечение состава с другим понравившимся +1, недавнее название −2.
 Повтор слова, ингредиента или источника не увеличивает соответствующий бонус.
-Без сигналов порядок — дата создания и ID по убыванию. Наивные даты — UTC,
+Первый рецепт и разные баллы сохраняют прежний приоритет. При равных
+баллах включённый подбор предпочитает различающийся известный состав.
+При отключённой персонализации порядок — дата и ID. Наивные даты — UTC,
 как в хранилище; осведомлённые даты приводятся к UTC.
 """
 
@@ -138,6 +140,42 @@ def _signals(
     return score, tuple(reasons) or ("saved",)
 
 
+def _composition_overlap(ingredients: frozenset[str], selected: list[frozenset[str]]) -> float:
+    """Неизвестный состав не считается доказательством разнообразия."""
+    if not ingredients:
+        return 1.0
+    return max((len(ingredients & other) / len(ingredients | other) for other in selected), default=0.0)
+
+
+_RankedRecipe = tuple[int, datetime, int, BookCandidate, tuple[str, ...], frozenset[str]]
+
+
+def _select_equal_ranked(
+    entries: list[_RankedRecipe], *, diversify: bool, limit: int,
+) -> list[BookSuggestion]:
+    """Уточняем только равные баллы; неизвестный состав не получает бонуса."""
+    remaining = list(entries)
+    selected = []
+    selected_ingredients = []
+    while remaining and len(selected) < limit:
+        index = 0
+        if diversify and selected_ingredients:
+            score = remaining[0][0]
+            peers = [i for i, entry in enumerate(remaining) if entry[0] == score]
+            index = max(peers, key=lambda i: (
+                -_composition_overlap(remaining[i][5], selected_ingredients), remaining[i][1], remaining[i][2],
+            ))
+        entry = remaining.pop(index)
+        reasons = entry[4]
+        if index:
+            # Порядок изменился именно ради состава, а не из-за истории или оценки.
+            reasons += ("variety",)
+        selected.append(BookSuggestion(entry[2], reasons))
+        if diversify and entry[5]:
+            selected_ingredients.append(entry[5])
+    return selected
+
+
 def rank_saved_recipes(
     candidates: Iterable[BookCandidate],
     *,
@@ -157,6 +195,9 @@ def rank_saved_recipes(
     соль, вода, масла и неизвестные названия не служат таким объяснением.
     Дубликат — одинаковые нормализованные название и набор ингредиентов;
     из него остаётся лучший по сигналам, дате и ID вариант.
+    Среди равных баллов следующие карточки выбираются по наименьшему
+    максимальному пересечению известных составов с уже выбранными.
+    Это дополнительный критерий, не меняющий веса и обязательные проверки.
     """
     if limit <= 0:
         return []
@@ -175,28 +216,28 @@ def rank_saved_recipes(
                 ingredients = _meaningful_ingredients(source)
                 if ingredients:
                     positive_sources.append((source.recipe_id, _recipe_signature(source), ingredients))
+    diversify = use_preferences or learn_from_feedback
     ranked = []
     for candidate in eligible:
         signature = _recipe_signature(candidate)
-        ingredients = _meaningful_ingredients(candidate) if positive_sources else frozenset()
+        ingredients = _meaningful_ingredients(candidate) if positive_sources or diversify else frozenset()
         similar = any(
             source_id != candidate.recipe_id and source_signature != signature
             and bool(ingredients & source_ingredients)
             for source_id, source_signature, source_ingredients in positive_sources
         )
         score, reasons = _signals(candidate, phrases, recent, learn_from_feedback, similar)
-        ranked.append((score, _utc_created_at(candidate), candidate.recipe_id, candidate, reasons))
+        ranked.append((score, _utc_created_at(candidate), candidate.recipe_id, candidate, reasons, ingredients))
     ranked.sort(key=lambda item: item[:3], reverse=True)
-    selected = []
+    unique = []
     seen_ids = set()
     seen_recipes = set()
-    for _, _, _, candidate, reasons in ranked:
+    for entry in ranked:
+        candidate = entry[3]
         signature = _recipe_signature(candidate)
         if candidate.recipe_id in seen_ids or signature in seen_recipes:
             continue
         seen_ids.add(candidate.recipe_id)
         seen_recipes.add(signature)
-        selected.append(BookSuggestion(candidate.recipe_id, reasons))
-        if len(selected) == limit:
-            break
-    return selected
+        unique.append(entry)
+    return _select_equal_ranked(unique, diversify=diversify, limit=limit)
