@@ -4,6 +4,7 @@ from ..recipe_review import RecipeReviewer, ReviewRejected
 
 from ..generator import RecipeDraft, RecipeGenerator, RecipeIngredient, RecipeStep, RecipeGenerationError, is_valid_quantity
 from ..product_source import interpreted_products
+from ..cooking_water import only_cooking_water
 from ..safety import (
     canonical_name,
     check_ingredients,
@@ -201,8 +202,10 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
     for generic, specific in {"мука": {"пшеница"}, "хлеб": {"ржаной хлеб"}, "рыба": {"лосось"}}.items():
         if listed_ingredients & specific:
             unlisted_mentions.discard(generic)
-    if command.mode == "from_products":
-        # Вода для варки или промывания — способ приготовления, а не продукт из запасов.
+    if "вода" in unlisted_mentions and only_cooking_water(
+        draft.title, [step.instruction for step in steps],
+    ):
+        # Назначение воды проверяется одинаково в обоих режимах.
         unlisted_mentions.discard("вода")
     if unlisted_mentions:
         raise RecipeRequestError(

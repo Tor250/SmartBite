@@ -675,6 +675,9 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     return () => { active = false; };
   }, [pathname, token, authReady]);
 
+  const recipeMatchesRoute = !!recipe && (pathname === "/recipes/current"
+    || !pathname.startsWith("/recipes/") || recipe.id === Number(pathname.split("/").pop()));
+
     return (
     <div className="page-shell" data-theme={theme} data-design={DEFAULT_DESIGN}>
       <SkipLink contentId="workspace-main" />
@@ -699,7 +702,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         <OperationsReport token={token} />
       </section>}
 
-      {view === "recipe" && error && <div className="error-box" role="alert">{error}<button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
+      {view === "recipe" && error && !accountOpen && !recipeMatchesRoute && <div className="error-box" role="alert">{error}<button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
       {view === "help" ? <HelpPage /> : view === "profile" || view === "library" || (view === "recipe" && pathname !== "/recipes/current") && !token ? (
         !authReady || historyLoading ? <p role="status">Загружаем личные данные…</p> : !token ? <section className="library-empty"><h1>Войдите в аккаунт</h1><p>Профиль, история и избранное доступны после входа.</p><button className="button button-primary" onClick={() => setAccountOpen(true)}>Войти</button></section> : view === "profile" ? <ProfilePage profile={profileData} providers={providers} healthContextAvailable={healthContextAvailable} onSave={saveFullProfile} onDelete={deleteFullAccount} onLogout={logout} loading={loading || profileData.email !== email} /> : <RecipeLibrary token={token} kind={pathname === "/favorites" ? "saved" : "history"} onOpen={openHistory} onNew={() => setView("form")} />
       ) : <div className={`content-grid ${view === "recipe" ? "show-recipe" : "show-form"}`} id="top">
@@ -729,7 +732,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             <div className="field"><label htmlFor="request-provider">Генератор</label><select id="request-provider" value={provider} onChange={(event) => setProvider(event.target.value as ProviderName)}>{providers.map((value) => <option key={value.id} value={value.id} disabled={!value.available}>{value.name}{value.available ? "" : " — не подключён"}</option>)}</select></div>
             <label className="profile-toggle request-review"><input type="checkbox" checked={aiReview} onChange={(event) => setAiReview(event.target.checked)} /><span><strong>Дополнительная ИИ-проверка</strong><small>Проверить рецепт отдельным запросом модели перед показом. Это займёт больше времени.</small></span></label>
             <div className="safety-note"><span aria-hidden="true">i</span><p>Проверка учитывает только названия из ограниченного словаря. Она не выявляет скрытые компоненты и следы перекрёстного загрязнения и не является медицинской гарантией.</p></div>
-            {error && <div className="error-box" role="alert">{error}<small>Ваш запрос остался в форме.</small><button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
+            {view === "form" && error && !accountOpen && <div className="error-box" role="alert">{error}<small>Ваш запрос остался в форме.</small><button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
             <button className="button button-primary submit-button" type="submit" disabled={loading}>{loading ? <><span className="spinner" /> Готовим идею…</> : <>Подобрать рецепт <span aria-hidden="true">↗</span></>}</button>
             <p className="account-hint">Ввод и результат проверки сохраняются в закрытом журнале диагностики до 7 дней. Не указывайте пароли и коды доступа.</p>
             <p className="account-hint">{token ? profileData.save_history ? `История сохранится в аккаунте ${email}` : "История отключена: результат можно сохранить вручную." : <>Можно попробовать без входа. <button type="button" onClick={() => setAccountOpen(true)}>Войдите</button>, чтобы сохранять историю и отзывы.</>}</p>
@@ -737,11 +740,11 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         </section>
 
         <section className="result-panel" aria-live="polite">
-          {recipe && (pathname === "/recipes/current" || !pathname.startsWith("/recipes/") || recipe.id === Number(pathname.split("/").pop())) ? <article className="recipe-result" id="recipe-result">
+          {recipe && recipeMatchesRoute ? <article className="recipe-result" id="recipe-result">
             <RecipePresented receipt={recipe.presentation_receipt} token={token || undefined} elementId="recipe-result" />
             {returnToLibrary && <button className="text-button" type="button" onClick={() => router.push(returnToLibrary)}>← К списку с фильтрами</button>}
             <div className="recipe-navigation"><button className="text-button" type="button" disabled={loading || recipeAction} onClick={() => { setView("form"); window.scrollTo({ top: 0, behavior: "auto" }); }}>← Изменить запрос</button><button className="button button-outline" type="button" onClick={regenerateRecipe} disabled={loading || recipeAction}>{loading ? "Готовим…" : "Другой рецепт по тем же вводным"}</button></div>
-            {error && <div className="error-box" role="alert">{error}<small>Текущий рецепт остался на экране.</small><button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
+            {view === "recipe" && error && !accountOpen && <div className="error-box" role="alert">{error}<small>Текущий рецепт остался на экране.</small><button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
             <div className="result-topline"><span className="result-label"><i /> {recipe.generator === "ai" ? "РЕЦЕПТ ГОТОВ" : "ДЕМО-РЕЖИМ"}</span>{recipe.preparation_time_minutes && <span className="time-badge">◷ {recipe.preparation_time_minutes} мин</span>}</div>
             <h2>{recipe.title}</h2>
             {!!recipe.input_products?.length && <p className="recipe-input-summary"><strong>Распознаны продукты:</strong> {recipe.input_products.join(", ")}</p>}
