@@ -107,3 +107,29 @@ def library_conditions(*, difficulty_min=None, difficulty_max=None, difficulty_s
         )))
     conditions.extend(taste_conditions(taste=taste, user_id=rating_user_id))
     return conditions
+
+
+def library_order(sort="newest"):
+    """Выбирает закрытый порядок до пагинации; отсутствующие оценки всегда в конце."""
+    choices = {"newest", "oldest", "time_asc", "difficulty_asc", "kcal_asc", "protein_desc"}
+    if not isinstance(sort, str) or sort not in choices:
+        raise ValueError("Выберите порядок рецептов из списка.")
+    recent = (Recipe.created_at.desc(), Recipe.id.desc())
+    if sort == "newest":
+        return recent
+    if sort == "oldest":
+        return Recipe.created_at.asc(), Recipe.id.asc()
+    if sort == "time_asc":
+        value = Recipe.preparation_time_minutes.asc()
+    elif sort == "difficulty_asc":
+        value = func.coalesce(Recipe.personal_difficulty, Recipe.estimated_difficulty).asc()
+    else:
+        # Коррелированный подзапрос не размножает рецепты и не меняет total.
+        column = (RecipeNutritionSettings.kcal_per_serving if sort == "kcal_asc"
+                  else RecipeNutritionSettings.protein_per_serving)
+        saved = select(column).where(
+            RecipeNutritionSettings.recipe_id == Recipe.id,
+            RecipeNutritionSettings.kcal_per_serving.is_not(None),
+        ).correlate(Recipe).scalar_subquery()
+        value = saved.asc() if sort == "kcal_asc" else saved.desc()
+    return value.nulls_last(), *recent

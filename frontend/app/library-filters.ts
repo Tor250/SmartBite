@@ -1,7 +1,7 @@
 export const FILTER_KEYS = [
   "difficulty_min", "difficulty_max", "difficulty_state",
   "kcal_min", "kcal_max", "kcal_state", "time_min", "time_max",
-  "mode", "created_from", "created_to", "timezone", "taste",
+  "mode", "created_from", "created_to", "timezone", "taste", "sort",
   "protein_min", "protein_max", "fat_min", "fat_max", "carbs_min", "carbs_max",
 ] as const;
 export type LibraryFilters = Record<typeof FILTER_KEYS[number], string>;
@@ -28,6 +28,7 @@ export function libraryParams(query: string, page: number, filters: LibraryFilte
   if (page > 1) values.set("page", String(page));
   for (const key of FILTER_KEYS) {
     if (key === "timezone" && !filters.created_from && !filters.created_to) continue;
+    if (key === "sort" && (!filters.sort || filters.sort === "newest")) continue;
     const value = filters[key].trim();
     if (value && value !== "any") values.set(key, value);
   }
@@ -40,7 +41,14 @@ export function libraryUrl(path: "/favorites" | "/history", query: string, page:
   return path + (values.size ? `?${values}` : "");
 }
 
+export function hasLibraryFilters(filters: LibraryFilters): boolean {
+  const values = libraryParams("", 1, filters);
+  values.delete("sort");
+  return values.size > 0;
+}
+
 export function validateLibraryFilters(filters: LibraryFilters): string {
+  if (!["", "newest", "oldest", "time_asc", "difficulty_asc", "kcal_asc", "protein_desc"].includes(filters.sort || "")) return "Выберите порядок рецептов из списка.";
   if (!["", "any", "high", "medium", "low", "unrated"].includes(filters.taste)) return "Выберите оценку вкуса из списка.";
   if (!["", "any", "from_products", "preferences"].includes(filters.mode)) return "Выберите режим из списка.";
   for (const value of [filters.created_from.trim(), filters.created_to.trim()]) {

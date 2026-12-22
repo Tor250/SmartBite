@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "./api";
 import { HistoryItem, effectiveDifficulty } from "./recipe-library";
 import { DIFFICULTY } from "./recipe-context";
-import { DEFAULT_LIBRARY_TIMEZONE, LibraryFilters, readLibraryFilters, libraryParams, libraryUrl, libraryTimezone, validateLibraryFilters } from "./library-filters";
+import { DEFAULT_LIBRARY_TIMEZONE, LibraryFilters, readLibraryFilters, libraryParams, libraryUrl, libraryTimezone, hasLibraryFilters, validateLibraryFilters } from "./library-filters";
 
 type RecipePage = { items: HistoryItem[]; total: number; pages: number; page: number; page_size: number };
 type LibrarySnapshot = {
@@ -40,7 +40,7 @@ export default function RecipeLibrary({ token, kind, onOpen, onNew, onIdea }: {
   const loading = !current || current.status === "loading";
   const error = current?.status === "error" ? current.error : "";
   const data = current?.status === "ready" ? current.data : null;
-  const filtered = Boolean(q || libraryParams("", 1, selected).size);
+  const filtered = Boolean(q || hasLibraryFilters(selected));
   const draftFilters = libraryParams("", 1, filters).toString();
   const selectedFilters = libraryParams("", 1, selected).toString();
   useEffect(() => { setBrowserTimezone(libraryTimezone()); }, []);
@@ -85,6 +85,7 @@ export default function RecipeLibrary({ token, kind, onOpen, onNew, onIdea }: {
     <form className="library-filter-form" onSubmit={apply}>
       <label className="field library-search"><span>Найти рецепт</span><input type="search" value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} placeholder="Название или ингредиент" /></label>
       <div className="library-filter-grid">
+        <fieldset><legend>Порядок рецептов</legend><label className="field"><span>Сортировка</span><select value={filters.sort || "newest"} onChange={(e) => change("sort", e.target.value)}><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="time_asc">Быстрее готовить</option><option value="difficulty_asc">Проще готовить</option><option value="kcal_asc">Меньше калорий на порцию</option><option value="protein_desc">Больше белка на порцию</option></select></label><small>Без оценки или полного расчёта — в конце. Личная сложность имеет приоритет.</small></fieldset>
         <fieldset><legend>Вкус блюда</legend><label className="field"><span>Моя оценка вкуса</span><select value={filters.taste || "any"} onChange={(e) => change("taste", e.target.value)}><option value="any">Все рецепты</option><option value="high">4–5 — высокая оценка</option><option value="medium">3 — средняя оценка</option><option value="low">1–2 — низкая оценка</option><option value="unrated">Вкус ещё не оценён</option></select></label><small>Ваша оценка после приготовления. Она не зависит от сложности блюда.</small></fieldset>
         <fieldset><legend>Режим подбора</legend><label className="field"><span>Как подбирали рецепт</span><select value={filters.mode || "any"} onChange={(e) => change("mode", e.target.value)}><option value="any">Любой режим</option><option value="from_products">Из того, что есть</option><option value="preferences">По настроению</option></select></label></fieldset>
         <fieldset><legend>Дата создания</legend><div className="filter-range"><label className="field"><span>С даты</span><input aria-label="Дата создания с" type="date" value={filters.created_from} max={filters.created_to || undefined} onChange={(e) => change("created_from", e.target.value)} /></label><label className="field"><span>По дату</span><input aria-label="Дата создания по" type="date" value={filters.created_to} min={filters.created_from || undefined} onChange={(e) => change("created_to", e.target.value)} /></label></div><small>Обе даты включены. Можно указать только одну. Часовой пояс: {filters.timezone || browserTimezone || DEFAULT_LIBRARY_TIMEZONE}.</small></fieldset>

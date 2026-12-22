@@ -116,3 +116,21 @@ test("Фильтр собственной оценки вкуса сохраня
     assert.match(filters.validateLibraryFilters(read("taste=" + taste)), /оценку вкуса/);
   }
 });
+
+
+test("Порядок сохраняется в URL, страницах и возврате, но не становится фильтром", () => {
+  for (const sort of ["oldest", "time_asc", "difficulty_asc", "kcal_asc", "protein_desc"]) {
+    const values = read("sort=" + sort);
+    assert.equal(filters.validateLibraryFilters(values), "");
+    assert.equal(filters.hasLibraryFilters(values), false);
+    const url = filters.libraryUrl("/favorites", "рис", 3, values);
+    assert.equal(new URL(url, "https://smartbite.invalid").searchParams.get("sort"), sort);
+    assert.equal(filters.libraryReturn(url), url);
+    assert.equal(filters.hasLibraryFilters(read("sort=" + sort + "&taste=high")), true);
+  }
+  assert.equal(filters.libraryUrl("/history", "", 1, read("sort=newest")), "/history");
+  assert.equal(filters.libraryUrl("/history", "", 1, read()), "/history");
+  for (const value of ["rating", "TIME_ASC", "created_at desc", "protein_desc;delete"]) {
+    assert.match(filters.validateLibraryFilters(read("sort=" + encodeURIComponent(value))), /порядок рецептов/);
+  }
+});

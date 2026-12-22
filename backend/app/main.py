@@ -47,7 +47,7 @@ from .nutrition_api import EstimateRequest
 from .nutrition import ProductNotFound, NutritionUnavailable
 from .nutrition_store import SavedNutrition, read_settings, save_settings
 from .recipe_imports import ImportOperationError, import_identity, imported_recipe, remember_import
-from .recipe_library import library_conditions
+from .recipe_library import library_conditions, library_order
 from .book_suggestions import CANDIDATE_LIMIT, select_from_book
 from .operation_metrics import measured_run, forget_metrics, metrics_lifespan, PresentationReceipt
 from .product_activity import add_activity, acknowledge_presentation, activity_summary, RATING_FIELDS, lock_activity_owner
@@ -837,6 +837,7 @@ async def paged_recipes(
     carbs_max: float | None = Query(default=None, ge=0, le=400000, allow_inf_nan=False),
     time_min: int | None = Query(default=None, ge=1, le=1440),
     time_max: int | None = Query(default=None, ge=1, le=1440),
+    sort: Literal["newest", "oldest", "time_asc", "difficulty_asc", "kcal_asc", "protein_desc"] = "newest",
     taste: Literal["any", "high", "medium", "low", "unrated"] = "any",
     user: User = Depends(current_user), db: Session = Depends(get_db),
 ) -> RecipePage:
@@ -857,7 +858,7 @@ async def paged_recipes(
     except ValueError as error:
         raise HTTPException(422, detail=str(error)) from error
     total = db.scalar(select(func.count(Recipe.id)).where(*filters)) or 0
-    query = select(Recipe).where(*filters).order_by(Recipe.created_at.desc(), Recipe.id.desc())
+    query = select(Recipe).where(*filters).order_by(*library_order(sort))
     query = query.options(*(selectinload(getattr(Recipe, name)) for name in (
         "rating", "input_product_rows", "ingredient_rows", "step_rows", "missing_product_rows", "equipment_rows", "request_settings", "nutrition_settings")))
     records = db.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()
