@@ -132,7 +132,7 @@ function harness(options = {}) {
     } },
   };
   for (const name of ["FeedbackDialog", "RecipeLibrary", "CookingOptions", "NutritionPanel", "RecipeFeedback", "RecipeDifficulty",
-    "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions"]) dependencies["./" + name] = { default: Empty };
+    "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions", "FeedbackReports"]) dependencies["./" + name] = { default: Empty };
   dependencies["./RecipeDifficulty"] = { default: PersonalDifficulty };
   dependencies["./FeedbackDialog"] = { default: Feedback };
   const Workspace = load("Workspace.tsx", dependencies, {
@@ -647,4 +647,55 @@ test("Старое действие библиотеки не переносит
   action(); await h.settle();
   assert.equal(h.writes, writes); assert.equal(h.navigations.length, navigations);
   h.unmount();
+});
+
+
+function feedbackReports(h) {
+  return walk(h.render()).find((node) => typeof node.props.onLogin === "function" && typeof node.props.onNew === "function" && typeof node.props.token === "string");
+}
+
+test("Страница своих обращений требует вход и не подменяется формой генерации", async () => {
+  const h = await ready({ owner: null }); await h.navigate("/feedback");
+  assert.match(h.html(), /Войдите в аккаунт/); assert.doesNotMatch(h.html(), /С чего начнём/);
+  assert.equal(feedbackReports(h), undefined); h.unmount();
+});
+
+test("Профиль открывает свои обращения, а навигация не стирает условия рецепта", async () => {
+  const h = await ready(); await h.navigate("/"); await h.mood();
+  const wishes = h.wishes().props.value, minimum = h.range().props.minimum, maximum = h.range().props.maximum;
+  const before = h.calls.length; await h.navigate("/profile");
+  const profile = walk(h.render()).find((node) => node.type === Profile); assert.ok(profile.props.onViewFeedback);
+  profile.props.onViewFeedback(); await h.settle(); assert.equal(h.navigations.at(-1), "/feedback");
+  assert.equal(h.calls.length, before); await h.navigate("/feedback");
+  const reports = feedbackReports(h); assert.ok(reports); assert.equal(reports.props.token, OWNER.token);
+  reports.props.onNew(); await h.settle(); assert.equal(h.feedback().props.token, OWNER.token);
+  h.feedback().props.onClose(); await h.settle(); await h.navigate("/");
+  assert.equal(h.wishes().props.value, wishes); assert.equal(h.range().props.minimum, minimum); assert.equal(h.range().props.maximum, maximum);
+  assert.equal(h.calls.filter((call) => call.url.includes("/recipes/generate")).length, 0); h.unmount();
+});
+
+test("Истёкшая сессия открывает повторный вход с возвратом к своим обращениям", async () => {
+  const h = await ready(); await h.navigate("/feedback");
+  feedbackReports(h).props.onLogin(OWNER.token); await h.settle();
+  assert.equal(h.storage.has("smartbite-token"), false); assert.equal(h.navigations.at(-1), "/feedback");
+  assert.ok(h.account());
+  await h.account().props.onAuthenticated({ access_token: OTHER.token, email: OTHER.email }); await h.settle();
+  assert.equal(h.storage.get("smartbite-token"), OTHER.token);
+  assert.equal(feedbackReports(h).props.token, OTHER.token); h.unmount();
+});
+
+test("Старые действия личных обращений не стирают новую сессию и не открывают форму", async () => {
+  const h = await ready(); await h.navigate("/feedback"); const props = feedbackReports(h).props;
+  const before = h.navigations.length;
+  h.storage.set("smartbite-token", OTHER.token); h.storage.set("smartbite-email", OTHER.email);
+  props.onLogin(OWNER.token); props.onNew(); await h.settle();
+  assert.equal(h.storage.get("smartbite-token"), OTHER.token); assert.equal(h.navigations.length, before);
+  assert.equal(h.feedback(), undefined); h.unmount();
+});
+
+test("Переход из отправленной формы закрывает её и открывает список без генерации", async () => {
+  const h = await ready(); await h.click("Обратная связь");
+  const before = h.calls.length, dialog = h.feedback(); assert.equal(typeof dialog.props.onViewReports, "function");
+  dialog.props.onViewReports(); await h.settle();
+  assert.equal(h.feedback(), undefined); assert.equal(h.navigations.at(-1), "/feedback"); assert.equal(h.calls.length, before); h.unmount();
 });

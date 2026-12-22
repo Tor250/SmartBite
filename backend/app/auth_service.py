@@ -114,7 +114,7 @@ def login_user(db: Session, email: str, password: str, *, require_verified: bool
     return AuthResult(user=user, access_token=token)
 
 
-def resolve_session(db: Session, token: str) -> User | None:
+def resolve_session(db: Session, token: str, *, cleanup_expired: bool = True) -> User | None:
     session = db.scalar(select(LoginSession).where(LoginSession.token_hash == token_digest(token)))
     if session is None:
         return None
@@ -122,8 +122,9 @@ def resolve_session(db: Session, token: str) -> User | None:
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
     if expires_at <= datetime.now(timezone.utc):
-        db.delete(session)
-        db.commit()
+        if cleanup_expired:
+            db.delete(session)
+            db.commit()
         return None
     return session.user
 

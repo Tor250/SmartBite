@@ -9,6 +9,7 @@ import {
 export type { FeedbackContext } from "./feedback-data";
 export type FeedbackDialogProps = {
   onClose: () => void; token?: string; context?: FeedbackContext; initialKind?: FeedbackKind;
+  onViewReports?: () => void;
 };
 
 function sendingError(caught: unknown): string {
@@ -21,7 +22,7 @@ function sendingError(caught: unknown): string {
   return "Не удалось подтвердить отправку. Комментарий и выбор вложения сохранены; попробуйте ещё раз.";
 }
 
-export default function FeedbackDialog({ onClose, token, context, initialKind = "feedback" }: FeedbackDialogProps) {
+export default function FeedbackDialog({ onClose, token, context, initialKind = "feedback", onViewReports }: FeedbackDialogProps) {
   const id = "feedback-" + useId();
   const [snapshot] = useState(() => feedbackSnapshot(context));
   const [kind, setKind] = useState<FeedbackKind>(initialKind === "problem" ? "problem" : "feedback");
@@ -43,6 +44,8 @@ export default function FeedbackDialog({ onClose, token, context, initialKind = 
   currentToken.current = token;
   const closeCallback = useRef(onClose);
   closeCallback.current = onClose;
+  const reportsCallback = useRef(onViewReports);
+  reportsCallback.current = onViewReports;
   const sameSession = token === initialToken.current;
 
   function restoreFocus() {
@@ -63,6 +66,14 @@ export default function FeedbackDialog({ onClose, token, context, initialKind = 
     if (dialog.current?.open) dialog.current.close();
     restoreFocus();
     closeCallback.current();
+  }
+
+  function viewReports() {
+    if (!alive.current || closed.current || !accepted.current || receipt === null || request.current
+      || !currentToken.current || currentToken.current !== initialToken.current || !reportsCallback.current) return;
+    const navigate = reportsCallback.current;
+    closeDialog();
+    navigate();
   }
 
   useEffect(() => {
@@ -130,6 +141,7 @@ export default function FeedbackDialog({ onClose, token, context, initialKind = 
     {!sameSession ? <p role="status">Закрываем форму после смены аккаунта…</p> : receipt !== null ? <div className="feedback-success" role="status">
       <p>Обращение № {receipt} принято. Спасибо за обратную связь.</p>
       <button ref={successClose} type="button" className="button button-primary" onClick={closeDialog}>Готово</button>
+      {token && onViewReports && <button type="button" className="button button-outline" disabled={pending} onClick={viewReports}>Мои обращения</button>}
     </div> : <form onSubmit={submit} aria-busy={pending}>
       <fieldset className="feedback-kind" disabled={pending}>
         <legend>Тип обращения</legend>

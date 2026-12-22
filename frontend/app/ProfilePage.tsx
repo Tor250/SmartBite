@@ -44,10 +44,11 @@ export function profileUpdatePayload(draft: ProfileData, texts: Record<string, s
   return value;
 }
 
-export default function ProfilePage({ profile, providers, healthContextAvailable, onSave, onDelete, onLogout, loading }: {
+export default function ProfilePage({ profile, providers, healthContextAvailable, onSave, onDelete, onLogout, loading, onViewFeedback }: {
   providers: ProviderOption[]; healthContextAvailable: boolean;
   onDelete: () => Promise<void>;
   profile: ProfileData; onSave: (value: ProfileData) => Promise<void>; onLogout: () => void; loading: boolean;
+  onViewFeedback?: () => void;
 }) {
   const [draft, setDraft] = useState(profile);
   const [texts, setTexts] = useState<Record<string, string>>({});
@@ -76,6 +77,10 @@ export default function ProfilePage({ profile, providers, healthContextAvailable
       {saved && <p className="profile-success" role="status">Профиль сохранён</p>}
       <button className="button button-primary" type="submit" disabled={loading}>{loading ? "Сохраняем…" : "Сохранить профиль"}</button>
     </form>
+    {onViewFeedback && <section className="profile-card"><h2>Обратная связь с сервисом</h2>
+      <p>Посмотрите свои сообщения и их статус обработки.</p>
+      <button className="button button-outline" type="button" disabled={loading} onClick={onViewFeedback}>Мои обращения</button>
+    </section>}
     <div className="profile-delete"><h2>Удаление аккаунта</h2><p>Удалятся профиль, история, избранное, отзывы и связанные технические события. Публичные ссылки перестанут работать.</p><button className="text-button recipe-delete" type="button" disabled={loading} onClick={() => { setError(""); void onDelete().catch((caught) => setError(caught instanceof Error ? caught.message : "Не удалось удалить аккаунт.")); }}>Удалить аккаунт и данные</button></div>
   </section>;
 }

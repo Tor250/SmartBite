@@ -38,6 +38,7 @@ from .generation_runner import GenerationBusy, GenerationRunner, GenerationTimed
 from .models import OperationMetric, Profile, Recipe, RecipeIngredientRow, RecipeRating, User, utc_now
 from .observability import RequestLoggingMiddleware, configure_logging
 from .feedback_api import create_router as create_feedback_router
+from .my_feedback_api import create_router as create_my_feedback_router
 from .safety import check_ingredients
 from .product_input_api import router as product_input_router
 from .nutrition_api import router as nutrition_router
@@ -435,6 +436,23 @@ async def optional_feedback_user(credentials: HTTPAuthorizationCredentials | Non
 
 
 app.include_router(create_feedback_router(optional_feedback_user))
+
+
+async def current_feedback_reader(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Войдите в аккаунт.")
+    user = resolve_session(db, credentials.credentials, cleanup_expired=False)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Сессия завершилась. Войдите снова.")
+    if user.email_verified_at is None:
+        raise HTTPException(status_code=403, detail={"code": "EMAIL_NOT_VERIFIED", "message": "Подтвердите адрес электронной почты."})
+    return user
+
+
+app.include_router(create_my_feedback_router(current_feedback_reader))
 
 
 def _feedback_preferences(db: Session, user_id: int, *, include_recent: bool = False) -> list[str]:
