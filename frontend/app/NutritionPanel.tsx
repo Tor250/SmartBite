@@ -5,6 +5,7 @@ import { api } from "./api";
 import type { Recipe } from "./recipe-library";
 import { filterFoods, candidateFoods } from "./nutrition-choices";
 import { parseNutritionMass } from "./nutrition-mass";
+import SavedLabelPicker from "./SavedLabelPicker";
 
 type Facts = { kcal: number; protein: number; fat: number; carbs: number };
 type Food = { clarification_terms?: string[]; search_terms?: string[]; id: string; name: string; per_100g: Facts; source: string; source_url: string | null; kind: string };
@@ -63,6 +64,13 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
     return () => { controller.abort(); ++version.current; activeRequest.current?.abort(); activeRequest.current = null; };
   }, [identity, token]);
   function update(index: number, patch: Partial<Item>) { if (!ownsState()) return; setItems((values) => values.map((value, i) => i === index ? { ...value, ...patch } : value)); setDirty(true); setSaved(false); }
+  function updateLabel(index: number, patch: Partial<NonNullable<Item["label"]>>) {
+    if (!ownsState()) return;
+    // Частичные правки берут текущую этикетку, сохраняя два ввода в одном обновлении.
+    setItems((values) => values.map((value, i) => i === index && value.label
+      ? { ...value, label: { ...value.label, ...patch } } : value));
+    setDirty(true); setSaved(false);
+  }
   async function calculate(event: FormEvent) {
     event.preventDefault();
     if (!ownsState() || loading || activeRequest.current) return;
@@ -95,7 +103,8 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
   }
   const hasKnownData = result?.items.some((item) => item.nutrients !== null) ?? false;
   const massErrors = items.map((_item, index) => massDrafts[index] === undefined ? null : parseNutritionMass(massDrafts[index]).error);
-  const invalid = massErrors.some(Boolean) || items.some((item) => item.label && fields.some(([key]) => item.label![key] === null));
+  const invalid = massErrors.some(Boolean) || items.some((item) => item.label
+    && (!item.label.name.trim() || fields.some(([key]) => item.label![key] === null)));
   // Чужие поля, источники, расчёт и ошибки скрываются до cleanup прежнего эффекта.
   if (scope !== owner) return <section className="nutrition-panel" aria-labelledby="nutrition-title" aria-busy="true">
     <h3 id="nutrition-title">Приблизительные КБЖУ</h3><p role="status">Загружаем расчёт для этого рецепта…</p>
@@ -107,6 +116,11 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
     <details className="nutrition-details" open={detailsOpen} onToggle={(event) => { if (ownsState()) setDetailsOpen(event.currentTarget.open); }}><summary>Уточнить продукты, количество и порции</summary><form onSubmit={calculate}>
       <label className="field"><span>Количество порций</span><input type="number" min="1" max="20" value={servings} required disabled={loading} onChange={(event) => { if (!ownsState()) return; setServings(Number(event.target.value)); setDirty(true); setSaved(false); }} /></label>
       {items.map((item, index) => <fieldset className="nutrition-item" disabled={loading} key={`${item.name}-${index}`}><legend>{item.name}{item.quantity ? ` · ${item.quantity}` : ""}</legend>
+        {token && <SavedLabelPicker token={token} contextKey={JSON.stringify([identity, index])}
+          ingredientName={item.name} disabled={loading} onChoose={(label) => {
+            if (loading || !ownsState()) return false;
+            update(index, { food_id: "manual", label }); return true;
+          }} />}
         {!item.food_id && <p className="nutrition-note">{result?.items[index]?.match_message || "Продукт пока не определён. Выберите подходящий вариант или введите данные этикетки."}</p>}
         {!item.food_id && (result?.items[index]?.candidate_ids?.length ?? 0) > 0 && <div className="nutrition-candidates" aria-label={`Варианты для уточнения: ${item.name}`}>
           {candidateFoods(foods, result?.items[index]?.candidate_ids ?? []).map((food) => <button key={food.id} type="button" className="button button-outline" onClick={() => update(index, { food_id: food.id, label: undefined })}>{foodCaption(food)}</button>)}
@@ -124,7 +138,13 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
           }} /><small id={`nutrition-mass-${index}-hint`} role={massErrors[index] ? "alert" : undefined}>
             {massErrors[index] || "Без единицы — граммы. Массу штук и объёмов уточните взвешиванием."}
           </small></label></div>
-        {item.label && <div className="manual-nutrition"><p>Значения с этикетки на 100 г</p><div className="nutrition-label-fields">{fields.map(([key, title]) => <label className="field" key={key}><span>{title}</span><input type="number" min="0" max={key === "kcal" ? "1000" : "100"} step="0.1" required value={item.label![key] ?? ""} onChange={(event) => update(index, { label: { ...item.label!, [key]: event.target.value === "" ? null : Number(event.target.value) } })} /></label>)}</div></div>}
+        {item.label && <div className="manual-nutrition"><p>Значения с этикетки на 100 г</p>
+          <label className="field"><span>Название продукта с упаковки</span><input type="text" maxLength={200} required
+            aria-invalid={!item.label.name.trim()} value={item.label.name}
+            onChange={(event) => updateLabel(index, { name: event.target.value })} />
+            <small>{item.label.name.trim() ? "Марка, вид и жирность помогут найти этикетку позже." : "Укажите название для своей этикетки."}</small>
+          </label>
+          <div className="nutrition-label-fields">{fields.map(([key, title]) => <label className="field" key={key}><span>{title}</span><input type="number" min="0" max={key === "kcal" ? "1000" : "100"} step="any" required value={item.label![key] ?? ""} onChange={(event) => updateLabel(index, { [key]: event.target.value === "" ? null : Number(event.target.value) })} /></label>)}</div></div>}
 
       </fieldset>)}
       <button className="button button-secondary" type="submit" disabled={loading || invalid}>{loading ? "Рассчитываем…" : recipe.id && token ? "Пересчитать и сохранить КБЖУ" : "Пересчитать КБЖУ"}</button>

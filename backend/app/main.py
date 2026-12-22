@@ -39,6 +39,7 @@ from .models import OperationMetric, Profile, Recipe, RecipeIngredientRow, Recip
 from .observability import RequestLoggingMiddleware, configure_logging
 from .feedback_api import create_router as create_feedback_router
 from .my_feedback_api import create_router as create_my_feedback_router
+from .saved_labels_api import create_router as create_saved_labels_router
 from .safety import check_ingredients
 from .product_input_api import router as product_input_router
 from .nutrition_api import router as nutrition_router
@@ -438,7 +439,7 @@ async def optional_feedback_user(credentials: HTTPAuthorizationCredentials | Non
 app.include_router(create_feedback_router(optional_feedback_user))
 
 
-async def current_feedback_reader(
+async def current_readonly_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: Session = Depends(get_db),
 ) -> User:
@@ -452,7 +453,8 @@ async def current_feedback_reader(
     return user
 
 
-app.include_router(create_my_feedback_router(current_feedback_reader))
+app.include_router(create_my_feedback_router(current_readonly_user))
+app.include_router(create_saved_labels_router(current_readonly_user))
 
 
 def _feedback_preferences(db: Session, user_id: int, *, include_recent: bool = False) -> list[str]:

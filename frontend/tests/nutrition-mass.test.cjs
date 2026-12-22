@@ -49,6 +49,8 @@ function text(value) {
   return React.isValidElement(value) ? text(value.props.children) : String(value);
 }
 
+const SavedPicker = () => null;
+
 // Проверяем настоящий компонент; сеть, часы и render/effect-цикл синтетические.
 function harness(options = {}) {
   const slots = [], pending = new Map(), calls = [];
@@ -77,6 +79,7 @@ function harness(options = {}) {
   };
   const Component = load("NutritionPanel.tsx", {
     react: hooks, "./nutrition-mass": mass, "./nutrition-choices": choices,
+    "./SavedLabelPicker": { default: SavedPicker },
     "./api": { api(url, init = {}, token) {
       let resolve, reject;
       const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
@@ -479,4 +482,67 @@ test("Смена вида творога отправляет отдельный
   }
   assert.ok(h.calls.every((call) => call.url.startsWith("/api/")));
   h.unmount();
+});
+
+
+test("Свою этикетку копируют явно без запроса и без изменения массы или порций", async () => {
+  const h = await ready();
+  await h.writeMass("0,25 кг");
+  const picker = h.nodes().find((node) => node.type === SavedPicker); assert.ok(picker);
+  assert.equal(picker.props.token, "synthetic-owner-a"); assert.equal(picker.props.ingredientName, ingredient.name);
+  const selected = { name: "Другой мой йогурт", kcal: 100, protein: 10, fat: 2, carbs: 3 };
+  const before = h.calls.length;
+  assert.equal(picker.props.onChoose(selected), true); await h.settle();
+  assert.equal(h.calls.length, before); assert.equal(h.mass().props.value, "0,25 кг");
+  assert.equal(h.nodes().find((node) => node.type === "input" && node.props.max === "20").props.value, 3);
+  assert.doesNotMatch(h.html(), /Уточнения сохранены/);
+  const pending = h.submit(); await h.settle(); const call = h.calls.at(-1), body = JSON.parse(call.init.body);
+  assert.equal(call.init.method, "PUT"); assert.equal(body.items[0].grams, 250); assert.equal(body.servings, 3);
+  assert.equal(body.items[0].name, ingredient.name); assert.equal(body.items[0].quantity, ingredient.quantity);
+  assert.equal(body.items[0].food_id, "manual"); assert.deepEqual(body.items[0].label, selected);
+  assert.equal(Object.hasOwn(body.items[0].label, "key"), false);
+  call.resolve(saved(250, { items: [{ ...ingredient, grams: 250, food_id: "manual", label: selected }] }));
+  await pending; await h.settle(); h.unmount();
+});
+
+test("Этикетка с известными нулями не подставляет массу на 100 г за пользователя", async () => {
+  const initial = saved(null, { items: [{ ...ingredient, food_id: null, grams: null }],
+    result: calculated(null, { complete: false, per_serving: null, items: [{ food_id: null, grams: null, product: null, nutrients: null }] }) });
+  const h = await ready({}, initial);
+  const selected = { name: "Моя этикетка с нулями", kcal: 0, protein: 0, fat: 0, carbs: 0 };
+  assert.equal(h.nodes().find((node) => node.type === SavedPicker).props.onChoose(selected), true); await h.settle();
+  assert.equal(h.mass().props.value, "");
+  const pending = h.submit(); await h.settle(); const call = h.calls.at(-1), body = JSON.parse(call.init.body);
+  assert.equal(body.items[0].grams, null); assert.equal(body.servings, 3); assert.deepEqual(body.items[0].label, selected);
+  call.resolve(initial); await pending; await h.settle(); h.unmount();
+});
+
+test("Старый выбор этикетки не затрагивает другой рецепт или аккаунт; гостю список не предлагается", async () => {
+  for (const change of [{ token: "synthetic-owner-b" }, { recipe: { ...recipe, id: 12, title: "Другой рецепт" } }]) {
+    const h = await ready(); const old = h.nodes().find((node) => node.type === SavedPicker).props.onChoose;
+    h.update(change); const writes = h.writes;
+    assert.equal(old({ ...label, kcal: 99 }), false); assert.equal(h.writes, writes); h.unmount();
+  }
+  const guest = await ready({ token: "", recipe: { ...recipe, id: null } }, calculated());
+  assert.equal(guest.nodes().some((node) => node.type === SavedPicker), false);
+  assert.equal(guest.calls.some((call) => call.url === "/api/nutrition/saved-labels"), false); guest.unmount();
+});
+
+
+test("Свою этикетку можно назвать; числа с сотыми сохраняются без принудительного округления", async () => {
+  const h = await ready();
+  const nameInput = () => h.nodes().find((node) => node.type === "input" && node.props.maxLength === 200);
+  assert.ok(nameInput()); nameInput().props.onChange({ target: { value: "   " } }); await h.settle();
+  assert.equal(nameInput().props.value, "   "); assert.equal(h.submitButton().props.disabled, true);
+  assert.equal(nameInput().props["aria-invalid"], true); assert.match(h.html(), /Укажите название/);
+  const name = "  Мой греческий йогурт 2%  ";
+  nameInput().props.onChange({ target: { value: name } }); await h.settle();
+  const numeric = h.nodes().filter((node) => node.type === "input" && node.props.type === "number" && node.props.max !== "20");
+  assert.equal(numeric.length, 4); assert.ok(numeric.every((node) => node.props.step === "any"));
+  numeric[1].props.onChange({ target: { value: "3.52" } });
+  numeric[2].props.onChange({ target: { value: "0.19" } }); await h.settle();
+  const pending = h.submit(); await h.settle(); const call = h.calls.at(-1), body = JSON.parse(call.init.body);
+  assert.equal(body.items[0].label.name, name); assert.equal(body.items[0].label.protein, 3.52);
+  assert.equal(body.items[0].label.fat, 0.19); assert.equal(body.items[0].name, ingredient.name);
+  call.resolve(saved()); await pending; await h.settle(); h.unmount();
 });

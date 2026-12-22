@@ -743,4 +743,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .my-feedback summary { cursor: pointer; padding-block: .35rem; }
 .my-feedback summary:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 .my-feedback-pagination { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; }
+.saved-label-picker { margin-block: 1rem; }
+.saved-label-picker section { margin-top: 1rem; }
+.saved-label-list { display: grid; gap: .75rem; list-style: none; padding: 0; }
+.saved-label-list .button { display: flex; flex-direction: column; align-items: flex-start; gap: .4rem; width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 560px) { .my-feedback-filters { grid-template-columns: minmax(0, 1fr); } }
