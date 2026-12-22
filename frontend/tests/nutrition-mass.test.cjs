@@ -316,6 +316,7 @@ test("Повтор submit не дублирует запрос, закрытая
 test("SSR не делает запросов и не выводит ингредиенты или токен из props до восстановления формы", () => {
   const Component = load("NutritionPanel.tsx", {
     "./nutrition-mass": mass, "./nutrition-choices": choices,
+    "./SavedLabelPicker": { default: SavedPicker },
     "./api": { api: () => assert.fail("SSR API") },
   }).default;
   const html = renderToStaticMarkup(React.createElement(Component, {
