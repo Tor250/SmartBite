@@ -51,7 +51,7 @@ def test_previous_catalogs_and_choices_are_byte_identical():
     root = Path(nutrition.__file__).parent / "data"
     for name, checksum in BASELINE_HASHES.items():
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == checksum
-    assert len(nutrition.CATALOG) == 46 and len(nutrition.RUSSIAN_CATALOG) == 23
+    assert len(nutrition.CATALOG) == 46 and len(nutrition.RUSSIAN_CATALOG) == 26
 
 
 @pytest.mark.parametrize("food_id", EXPECTED)

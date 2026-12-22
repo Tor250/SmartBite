@@ -49,9 +49,9 @@ def test_previous_catalogs_choices_and_order_are_preserved():
     root = Path(nutrition.__file__).parent / "data"
     for name, checksum in BASELINE_HASHES.items():
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == checksum
-    assert len(nutrition.CATALOG) == 46 and len(nutrition.RUSSIAN_CATALOG) == 23
-    assert [row["id"] for row in nutrition.RUSSIAN_CATALOG[-2:]] == [CORN, PEAS]
-    assert len({row["id"] for row in nutrition.RUSSIAN_CATALOG}) == 23
+    assert len(nutrition.CATALOG) == 46 and len(nutrition.RUSSIAN_CATALOG) == 26
+    assert [row["id"] for row in nutrition.RUSSIAN_CATALOG[21:23]] == [CORN, PEAS]
+    assert len({row["id"] for row in nutrition.RUSSIAN_CATALOG}) == 26
 
 
 @pytest.mark.parametrize("food_id", EXPECTED)
