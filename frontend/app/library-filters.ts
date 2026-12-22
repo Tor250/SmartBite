@@ -2,6 +2,7 @@ export const FILTER_KEYS = [
   "difficulty_min", "difficulty_max", "difficulty_state",
   "kcal_min", "kcal_max", "kcal_state", "time_min", "time_max",
   "mode", "created_from", "created_to", "timezone", "taste",
+  "protein_min", "protein_max", "fat_min", "fat_max", "carbs_min", "carbs_max",
 ] as const;
 export type LibraryFilters = Record<typeof FILTER_KEYS[number], string>;
 export const DEFAULT_LIBRARY_TIMEZONE = "Europe/Moscow";
@@ -65,6 +66,16 @@ export function validateLibraryFilters(filters: LibraryFilters): string {
     }
     if (low && high && Number(low) > Number(high)) return "Начало диапазона не должно быть больше конца.";
     if (prefix !== "time" && filters[`${prefix}_state`] === "unknown" && (low || high)) return "Для рецептов без оценки или расчёта уберите соответствующий диапазон.";
+  }
+  for (const prefix of ["protein", "fat", "carbs"] as const) {
+    const low = filters[`${prefix}_min`].trim(), high = filters[`${prefix}_max`].trim();
+    for (const value of [low, high]) {
+      if (value && (!Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 400000)) {
+        return "Границы БЖУ должны быть числами от 0 до 400000 граммов на порцию.";
+      }
+    }
+    if (low && high && Number(low) > Number(high)) return "Начало диапазона БЖУ не должно быть больше конца.";
+    if (filters.kcal_state === "unknown" && (low || high)) return "Для рецептов без полного расчёта уберите диапазоны БЖУ.";
   }
   return "";
 }

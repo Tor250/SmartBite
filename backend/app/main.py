@@ -317,6 +317,9 @@ class RecipeResponse(BaseModel):
     personal_difficulty: int | None = None
     effective_difficulty: int | None = None
     kcal_per_serving: float | None = None
+    protein_per_serving: float | None = None
+    fat_per_serving: float | None = None
+    carbs_per_serving: float | None = None
     nutrition_servings: int | None = None
     equipment: list[str] = Field(default_factory=list)
     request_context: str | None = None
@@ -385,6 +388,9 @@ def recipe_response(recipe: Recipe, rating: RecipeRating | None = None, *, prese
         personal_difficulty=recipe.personal_difficulty,
         effective_difficulty=recipe.personal_difficulty if recipe.personal_difficulty is not None else recipe.estimated_difficulty,
         kcal_per_serving=recipe.nutrition_settings.kcal_per_serving if recipe.nutrition_settings else None,
+        protein_per_serving=recipe.nutrition_settings.protein_per_serving if recipe.nutrition_settings else None,
+        fat_per_serving=recipe.nutrition_settings.fat_per_serving if recipe.nutrition_settings else None,
+        carbs_per_serving=recipe.nutrition_settings.carbs_per_serving if recipe.nutrition_settings else None,
         nutrition_servings=recipe.nutrition_settings.servings if recipe.nutrition_settings else None,
         equipment=recipe.equipment,
         request_context=recipe.request_context,
@@ -823,6 +829,12 @@ async def paged_recipes(
     kcal_min: float | None = Query(default=None, ge=0, le=4000000, allow_inf_nan=False),
     kcal_max: float | None = Query(default=None, ge=0, le=4000000, allow_inf_nan=False),
     kcal_state: Literal["any", "complete", "unknown"] = "any",
+    protein_min: float | None = Query(default=None, ge=0, le=400000, allow_inf_nan=False),
+    protein_max: float | None = Query(default=None, ge=0, le=400000, allow_inf_nan=False),
+    fat_min: float | None = Query(default=None, ge=0, le=400000, allow_inf_nan=False),
+    fat_max: float | None = Query(default=None, ge=0, le=400000, allow_inf_nan=False),
+    carbs_min: float | None = Query(default=None, ge=0, le=400000, allow_inf_nan=False),
+    carbs_max: float | None = Query(default=None, ge=0, le=400000, allow_inf_nan=False),
     time_min: int | None = Query(default=None, ge=1, le=1440),
     time_max: int | None = Query(default=None, ge=1, le=1440),
     taste: Literal["any", "high", "medium", "low", "unrated"] = "any",
@@ -839,7 +851,9 @@ async def paged_recipes(
         filters.extend(library_conditions(difficulty_min=difficulty_min, difficulty_max=difficulty_max,
             difficulty_state=difficulty_state, kcal_min=kcal_min, kcal_max=kcal_max, kcal_state=kcal_state,
             time_min=time_min, time_max=time_max, mode=mode, created_from=created_from,
-            created_to=created_to, timezone_name=timezone_name, taste=taste, rating_user_id=user.id))
+            created_to=created_to, timezone_name=timezone_name, taste=taste, rating_user_id=user.id,
+            protein_min=protein_min, protein_max=protein_max, fat_min=fat_min, fat_max=fat_max,
+            carbs_min=carbs_min, carbs_max=carbs_max))
     except ValueError as error:
         raise HTTPException(422, detail=str(error)) from error
     total = db.scalar(select(func.count(Recipe.id)).where(*filters)) or 0

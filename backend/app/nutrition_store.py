@@ -80,6 +80,8 @@ def save_settings(db: Session, recipe: Recipe, request: EstimateRequest, prefer_
         db.flush()
         settings.servings = request.servings
     settings.kcal_per_serving = result["per_serving"]["kcal"] if result["complete"] else None
+    for key in ("protein", "fat", "carbs"):
+        setattr(settings, key + "_per_serving", result["per_serving"][key] if result["complete"] else None)
     for position, item in enumerate(result["items"]):
         product = item["product"]
         fields = dict(product_name=product["name"], source=product["source"],

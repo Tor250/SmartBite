@@ -337,3 +337,65 @@ test("Смена фильтра вкуса скрывает прежний ре�
   previous.resolve(result([{ ...row(1, "Устаревшее блюдо с оценкой"), taste_score: 5 }])); await h.settle();
   assert.match(h.html(), /Актуальное блюдо без оценки/); assert.doesNotMatch(h.html(), /Устаревшее блюдо с оценкой/); h.unmount();
 });
+
+test("БЖУ задаются явно: дробь и ноль доходят до запроса, страниц и возврата", async () => {
+  const h = harness("/favorites?page=2&q=рис&taste=high&kcal_max=500"); await h.settle();
+  h.requests[0].resolve(result([row(1)], { page: 2, total: 14, pages: 2 })); await h.settle();
+  const input = (label) => walk(h.tree).find((node) => node.type === "input" && node.props["aria-label"] === label);
+  const changes = [["Белки от, граммов на порцию", "20.05"], ["Жиры до, граммов на порцию", "0"], ["Углеводы до, граммов на порцию", "60"]];
+  for (const [label, value] of changes) {
+    assert.equal(input(label).props.step, "any");
+    input(label).props.onChange({ target: { value } }); await h.settle();
+  }
+  assert.equal(h.navigations.length, 0); assert.equal(h.requests.length, 1);
+  assert.ok(walk(h.tree).some((node) => node.type === "details" && node.props.open));
+  walk(h.tree).find((node) => node.type === "form").props.onSubmit({ preventDefault() {} });
+  const address = h.navigations.at(-1).href, query = new URL(address, "https://smartbite.invalid").searchParams;
+  for (const [key, value] of Object.entries({ protein_min: "20.05", fat_max: "0", carbs_max: "60", taste: "high", q: "рис", kcal_max: "500" })) assert.equal(query.get(key), value);
+  assert.equal(query.has("page"), false);
+  h.update({}, address); await h.settle();
+  const current = new URL(h.requests.at(-1).url, "https://smartbite.invalid");
+  assert.equal(current.searchParams.get("protein_min"), "20.05"); assert.equal(current.searchParams.get("fat_max"), "0");
+  h.requests.at(-1).resolve(result([{ ...row(2), protein_per_serving: 20.1, fat_per_serving: 0, carbs_per_serving: 15 }], { total: 13, pages: 2 })); await h.settle();
+  assert.match(text(h.button("Рис из книги")), /Б 20.1 · Ж 0 · У 15 г\/порц./);
+  h.button("Рис из книги").props.onClick();
+  assert.equal(new URL(h.opened.at(-1)[1], current).searchParams.get("protein_min"), "20.05");
+  h.button("Далее").props.onClick(); assert.equal(new URL(h.navigations.at(-1).href, current).searchParams.get("fat_max"), "0");
+  h.button("Сбросить").props.onClick(); assert.equal(h.navigations.at(-1).href, "/favorites");
+  h.update({}, "/favorites"); await h.settle();
+  const reset = new URL(h.requests.at(-1).url, current);
+  assert.equal(reset.searchParams.has("protein_min"), false); assert.equal(reset.searchParams.has("fat_max"), false);
+  assert.ok(h.requests.every((request) => request.url.startsWith("/api/recipes/page?"))); h.unmount();
+});
+
+test("Неполный расчёт с диапазоном БЖУ даёт понятную ошибку, после исправления можно применить фильтр", async () => {
+  const h = harness("/history?kcal_state=unknown"); await h.settle();
+  h.requests[0].resolve(result([])); await h.settle();
+  const protein = walk(h.tree).find((node) => node.type === "input" && node.props["aria-label"] === "Белки от, граммов на порцию");
+  protein.props.onChange({ target: { value: "0" } }); await h.settle();
+  const submit = () => walk(h.tree).find((node) => node.type === "form").props.onSubmit({ preventDefault() {} });
+  submit(); await h.settle();
+  assert.equal(h.navigations.length, 0); assert.match(h.html(), /уберите диапазоны БЖУ/);
+  const label = walk(h.tree).find((node) => node.type === "label" && text(node).startsWith("Какие расчёты показывать"));
+  walk(label).find((node) => node.type === "select").props.onChange({ target: { value: "complete" } }); await h.settle();
+  assert.doesNotMatch(h.html(), /уберите диапазоны БЖУ/); submit();
+  const query = new URL(h.navigations.at(-1).href, "https://smartbite.invalid").searchParams;
+  assert.equal(query.get("protein_min"), "0"); assert.equal(query.get("kcal_state"), "complete"); h.unmount();
+});
+
+test("Смена БЖУ скрывает прежние карточки и игнорирует поздний ответ предыдущего диапазона", async () => {
+  const h = harness("/history?protein_min=20"); await h.settle(); const previous = h.requests[0];
+  h.update({}, "/history?fat_max=0"); assert.doesNotMatch(h.html(), /class="library-card"/); await h.settle();
+  assert.equal(previous.init.signal.aborted, true);
+  h.requests[1].resolve(result([{ ...row(2, "Актуальный диапазон"), protein_per_serving: 0, fat_per_serving: 0, carbs_per_serving: 0 }])); await h.settle();
+  previous.resolve(result([row(1, "Старый диапазон")])); await h.settle();
+  assert.match(h.html(), /Актуальный диапазон/); assert.match(h.html(), /Б 0 · Ж 0 · У 0/);
+  assert.doesNotMatch(h.html(), /Старый диапазон/); h.unmount();
+});
+
+test("Карточка не выдаёт отсутствующие или повреждённые БЖУ за нулевой расчёт", async () => {
+  const h = harness(); await h.settle();
+  h.requests[0].resolve(result([row(1, "Старый расчёт"), { ...row(2, "Неполный снимок"), protein_per_serving: 20, fat_per_serving: null, carbs_per_serving: 10 }])); await h.settle();
+  assert.doesNotMatch(text(h.button("Старый расчёт")), /г\/порц\./);
+  assert.doesNotMatch(text(h.button("Неполный снимок")), /Б 20|г\/порц\./); h.unmount();
+});

@@ -1,8 +1,9 @@
 """Условия SQL-фильтрации библиотеки до подсчёта и пагинации."""
+import math
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from .models import Recipe, RecipeNutritionSettings, RecipeRating
 
 
@@ -26,7 +27,26 @@ def taste_conditions(*, taste="any", user_id=None):
 def library_conditions(*, difficulty_min=None, difficulty_max=None, difficulty_state="any",
                        kcal_min=None, kcal_max=None, kcal_state="any", time_min=None, time_max=None,
                        mode=None, created_from: date | None = None, created_to: date | None = None,
-                       timezone_name="Europe/Moscow", taste="any", rating_user_id=None):
+                       timezone_name="Europe/Moscow", taste="any", rating_user_id=None,
+                       protein_min=None, protein_max=None, fat_min=None, fat_max=None,
+                       carbs_min=None, carbs_max=None):
+    macro_ranges = (("protein", protein_min, protein_max), ("fat", fat_min, fat_max),
+                    ("carbs", carbs_min, carbs_max))
+    macro_conditions = []
+    for key, low, high in macro_ranges:
+        for value in (low, high):
+            if value is not None and (type(value) not in (int, float) or not math.isfinite(value)
+                                      or not 0 <= value <= 400000):
+                raise ValueError("Границы БЖУ должны быть числами от 0 до 400000 граммов на порцию.")
+        if low is not None and high is not None and low > high:
+            raise ValueError("Начало диапазона БЖУ не должно быть больше конца.")
+        column = getattr(RecipeNutritionSettings, key + "_per_serving")
+        if low is not None:
+            macro_conditions.append(column >= low)
+        if high is not None:
+            macro_conditions.append(column <= high)
+    if macro_conditions and kcal_state == "unknown":
+        raise ValueError("Для рецептов без полного расчёта уберите диапазоны БЖУ.")
     for low, high in ((difficulty_min, difficulty_max), (kcal_min, kcal_max), (time_min, time_max)):
         if low is not None and high is not None and low > high:
             raise ValueError("Начало диапазона не должно быть больше конца.")
@@ -76,5 +96,14 @@ def library_conditions(*, difficulty_min=None, difficulty_max=None, difficulty_s
                               (kcal_max, RecipeNutritionSettings.kcal_per_serving.__le__)):
         if value is not None:
             conditions.append(Recipe.nutrition_settings.has(expression(value)))
+    if macro_conditions:
+        # Один EXISTS не размножает рецепты; NULL не превращается в ноль.
+        conditions.append(Recipe.nutrition_settings.has(and_(
+            RecipeNutritionSettings.kcal_per_serving.is_not(None),
+            RecipeNutritionSettings.protein_per_serving.is_not(None),
+            RecipeNutritionSettings.fat_per_serving.is_not(None),
+            RecipeNutritionSettings.carbs_per_serving.is_not(None),
+            *macro_conditions,
+        )))
     conditions.extend(taste_conditions(taste=taste, user_id=rating_user_id))
     return conditions

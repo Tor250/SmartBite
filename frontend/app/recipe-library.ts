@@ -18,6 +18,9 @@ export type Recipe = {
   personal_difficulty?: number | null;
   effective_difficulty?: number | null;
   kcal_per_serving?: number | null;
+  protein_per_serving?: number | null;
+  fat_per_serving?: number | null;
+  carbs_per_serving?: number | null;
   nutrition_servings?: number | null;
   equipment?: string[];
   suitable?: boolean | null;
