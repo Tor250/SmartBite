@@ -7,6 +7,8 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
+from .exclusion_suggestions import exclusion_spelling_suggestions
+
 # Здесь объединены только явно заданные варианты написания. Проверка не выявляет
 # скрытые ингредиенты, производные продуктов, перекрёстное загрязнение и медицинскую совместимость.
 ALIASES: dict[str, set[str]] = {
@@ -166,6 +168,15 @@ def check_exclusions(exclusions: list[str]) -> CheckResult:
     visible = ", ".join("«" + re.sub(r"\s+", " ", value).strip()[:100] + "»" for value in unknown[:3])
     message = ("Исключение " + visible + " пока не поддерживается словарём проверки."
                if len(unknown) == 1 else "Исключения " + visible + " пока не поддерживаются словарём проверки.")
+    hints = []
+    for value in unknown[:3]:
+        suggestions = exclusion_spelling_suggestions(value, _ALIAS_TO_CANONICAL)
+        if suggestions:
+            shown = re.sub(r"\s+", " ", value).strip()[:100]
+            hints.append("для «" + shown + "» — " + ", ".join("«" + name + "»" for name in suggestions))
+    if hints:
+        message += (" Похожие по написанию названия: " + "; ".join(hints)
+                    + ". Проверьте смысл и исправьте запись вручную.")
     return CheckResult(False, message + " Уточните поле «Исключить продукты» в форме или исключения в профиле.")
 
 
