@@ -195,6 +195,8 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
     listed_mentions = listed_ingredients | set().union(
         *(mentioned_known_ingredients(item.name) for item in ingredients)
     )
+    if "греческий йогурт" in listed_mentions:
+        listed_mentions.add("йогурт")
     unlisted_mentions = mentioned_known_ingredients(
         " ".join([draft.title, *(step.instruction for step in steps)])
     ) - listed_mentions

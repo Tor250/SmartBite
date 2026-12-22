@@ -58,7 +58,8 @@ def test_canonical_normalization_and_specific_known_names_are_unchanged():
     assert canonical_name("ржаной хлеб (подсушенный)") == "ржаной хлеб"
     assert canonical_name("хлеб") == "хлеб"
     assert canonical_name("натуральный йогурт") == "йогурт"
-    assert canonical_name("греческий йогурт") is None
+    assert canonical_name("греческий йогурт") == "греческий йогурт"
+    assert canonical_name("греческий йогурт") != canonical_name("йогурт")
     assert canonical_name("рисовая бумага") is None
     assert mentioned_known_ingredients("Возьмите ржаной хлеб и рис (сухой).") == {"ржаной хлеб", "рис"}
 
