@@ -7,6 +7,75 @@ export class ApiError extends Error {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+const REQUEST_FIELDS = new Map([
+  ["products", "Продукты"], ["products_text", "Продукты"],
+  ["description", "Пожелания к рецепту"], ["preferences", "Вкусы и стиль"],
+  ["exclusions", "Аллергии и ограничения"], ["request_context", "Что ещё учесть?"],
+  ["difficulty", "Сложность"], ["difficulty_min", "Сложность от"], ["difficulty_max", "Сложность до"],
+  ["equipment", "Способ приготовления"], ["provider", "Генератор"],
+  ["ai_review_enabled", "Дополнительная ИИ-проверка"],
+]);
+const PROFILE_FIELDS = new Map([
+  ["preferences", "Вкусы и интересы"], ["exclusions", "Продукты, которые не предлагать"],
+  ["allergies", "Аллергии"], ["provider", "Предпочтительный генератор"],
+  ["use_preferences", "Учитывать мои вкусы"], ["learn_from_feedback", "Использовать мои оценки для рекомендаций"],
+  ["save_history", "Сохранять историю генераций"], ["ai_review_enabled", "Дополнительная ИИ-проверка"],
+]);
+const VALIDATION_HINTS = new Map([
+  ["missing", "заполните поле"], ["string_too_long", "сократите текст"],
+  ["string_too_short", "добавьте текст"], ["string_type", "укажите текст"],
+  ["too_long", "сократите число значений"], ["too_short", "добавьте хотя бы одно значение"],
+  ["int_parsing", "укажите целое число"], ["int_type", "укажите целое число"],
+  ["int_from_float", "укажите целое число"], ["float_parsing", "укажите число"],
+  ["float_type", "укажите число"], ["finite_number", "укажите конечное число"],
+  ["greater_than", "проверьте допустимые границы"], ["greater_than_equal", "проверьте допустимые границы"],
+  ["less_than", "проверьте допустимые границы"], ["less_than_equal", "проверьте допустимые границы"],
+  ["literal_error", "выберите доступный вариант"], ["enum", "выберите доступный вариант"],
+  ["bool_parsing", "выберите допустимый вариант"], ["bool_type", "выберите допустимый вариант"],
+]);
+
+// Из стандартного HTTP 422 берём только закрытые имена полей и типы ошибки.
+// input, msg, ctx и произвольные сегменты loc в пользовательское сообщение не попадают.
+export function requestValidationMessage(detail: unknown, path: string): string | null {
+  if (!Array.isArray(detail) || !detail.length) return null;
+  const endpoint = path.split(/[?#]/, 1)[0];
+  const profile = endpoint === "/api/profile";
+  const generation = /^\/api\/(?:v1\/(?:mvp\/)?)?recipes\/generate$/.test(endpoint);
+  const refinement = /^\/api\/(?:v1\/recipes\/refine|recipes\/(?:refine-transient|[1-9]\d*\/refine))$/.test(endpoint);
+  if (!profile && !generation && !refinement) return null;
+  const messages = new Map<string, string>();
+  let omitted = detail.length > 40;
+  for (const item of detail.slice(0, 40)) {
+    if (!item || typeof item !== "object" || !Array.isArray(item.loc) || item.loc[0] !== "body") {
+      omitted = true; continue;
+    }
+    let segments = item.loc.slice(1);
+    let prefix = "";
+    if (refinement && segments[0] === "source") {
+      segments = segments.slice(1); prefix = "Исходный запрос — ";
+    }
+    if (segments.length < 1 || segments.length > 2 || typeof segments[0] !== "string") {
+      omitted = true; continue;
+    }
+    const key = segments[0];
+    let label = (profile ? PROFILE_FIELDS : REQUEST_FIELDS).get(key);
+    if (refinement && !prefix && key === "instruction") label = "Комментарий к рецепту";
+    if (refinement && !prefix && key === "scope") label = "Вид изменения рецепта";
+    if (!label || (segments.length === 2 &&
+        (!Number.isSafeInteger(segments[1]) || segments[1] < 0 || segments[1] >= 100 ||
+         !["products", "preferences", "exclusions", "allergies", "equipment"].includes(key)))) {
+      omitted = true; continue;
+    }
+    if (segments.length === 2) label += `, пункт ${segments[1] + 1}`;
+    const title = prefix + label;
+    if (!messages.has(title)) messages.set(title, `«${title}»: ${VALIDATION_HINTS.get(item.type) || "проверьте значение"}.`);
+  }
+  if (!messages.size) return null;
+  const lines = [...messages.values()].slice(0, 3);
+  if (messages.size > 3 || omitted) lines.push("Проверьте также остальные поля формы.");
+  return lines.join(" ");
+}
+
 export async function api<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
   const controller = new AbortController();
   const requestId = crypto.randomUUID();
@@ -45,6 +114,7 @@ export async function api<T>(path: string, init: RequestInit = {}, token?: strin
         if (typeof payload.message === "string") message = payload.message;
         else if (typeof detail === "string") message = detail;
         else if (detail && typeof detail.message === "string") message = detail.message;
+        else if (response.status === 422) message = requestValidationMessage(detail, path) || message;
         if (typeof payload.code === "string") code = payload.code;
         else if (detail && typeof detail.code === "string") code = detail.code;
       } catch (caught) {

@@ -699,3 +699,32 @@ test("Переход из отправленной формы закрывает
   dialog.props.onViewReports(); await h.settle();
   assert.equal(h.feedback(), undefined); assert.equal(h.navigations.at(-1), "/feedback"); assert.equal(h.calls.length, before); h.unmount();
 });
+
+for (const owner of [null, OWNER]) test(`Понятная HTTP 422 сохраняет пожелания, пробелы и диапазон для исправления (${owner ? "аккаунт" : "гость"})`, async () => {
+  const h = await ready({ owner }); await h.navigate("/"); await h.mood();
+  const wishes = "Синтетическое пожелание  с пробелами\nСоус отдельно\n";
+  h.wishes().props.onChange({ target: { value: wishes } }); await h.settle();
+  h.range().props.onChange(2, 4); await h.settle();
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const endpoint = owner ? "/api/recipes/generate" : "/api/v1/recipes/generate";
+  const first = h.calls.findLast((call) => call.url === endpoint); assert.ok(first);
+  const apiModule = load("api.ts", {}, { process: { env: { NEXT_PUBLIC_API_URL: "" } } });
+  const message = apiModule.requestValidationMessage([
+    { loc: ["body", "description"], type: "string_too_long", input: "PRIVATE_INPUT" },
+  ], endpoint);
+  await h.reject(first, new ApiError(message, 422));
+  assert.match(h.html(), /Пожелания к рецепту.*сократите текст/);
+  assert.doesNotMatch(h.html(), /PRIVATE_INPUT/);
+  assert.equal(h.wishes().props.value, wishes);
+  assert.equal(h.range().props.minimum, 2); assert.equal(h.range().props.maximum, 4);
+  assert.equal(h.calls.filter((call) => call.url === endpoint).length, 1);
+  const corrected = "Исправленное пожелание  с пробелами\n";
+  h.wishes().props.onChange({ target: { value: corrected } }); await h.settle();
+  h.range().props.onChange(1, 3); await h.settle();
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const retry = h.calls.findLast((call) => call.url === endpoint); assert.notEqual(retry, first);
+  assert.equal(JSON.parse(retry.init.body).description, corrected.trim());
+  assert.equal(JSON.parse(retry.init.body).difficulty_min, 1);
+  assert.equal(JSON.parse(retry.init.body).difficulty_max, 3);
+  await h.resolve(retry, { ...recipe }); h.unmount();
+});

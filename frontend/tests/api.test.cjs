@@ -237,3 +237,117 @@ test("Подписка на внешнюю отмену снимается пр�
     assert.equal(added[0][1], removed[0][1]); assert.equal(api.clock.active, false);
   }
 });
+
+for (const endpoint of ["/api/recipes/generate", "/api/v1/recipes/generate", "/api/v1/mvp/recipes/generate"]) {
+  test(`HTTP 422 указывает поле вместо общей ошибки: ${endpoint}`, async () => {
+    let attempts = 0;
+    const api = client(async () => {
+      attempts++;
+      return { ...response({ detail: [
+        { loc: ["body", "description"], type: "string_too_long", input: "PRIVATE_INPUT", msg: "PRIVATE_MSG", ctx: { error: "PRIVATE_CTX" } },
+      ] }, 422), headers: { get: () => "server-validation-42" } };
+    });
+    await assert.rejects(api.api(endpoint, { method: "POST", body: "synthetic-body" }), (error) => {
+      assert.equal(error.status, 422); assert.equal(error.requestId, "server-validation-42");
+      assert.match(error.message, /«Пожелания к рецепту»: сократите текст/);
+      assert.doesNotMatch(error.message, /PRIVATE_|description|body|422|Traceback/);
+      assert.match(api.generationErrorMessage(error, "Ошибка"), /Код обращения: server-validation-42/);
+      return true;
+    });
+    assert.equal(attempts, 1); assert.equal(api.clock.active, false);
+  });
+}
+
+test("Профиль называет точное поле и номер элемента, не меняя исходные данные", () => {
+  const api = client(async () => response({}));
+  const detail = [{ loc: ["body", "exclusions", 1], type: "string_too_long", input: "PRIVATE_PROFILE" },
+    { loc: ["body", "allergies"], type: "too_long", ctx: { max_length: "PRIVATE_CTX" } }];
+  const original = JSON.stringify(detail);
+  const message = api.requestValidationMessage(detail, "/api/profile");
+  assert.match(message, /«Продукты, которые не предлагать, пункт 2»: сократите текст/);
+  assert.match(message, /«Аллергии»: сократите число значений/);
+  assert.doesNotMatch(message, /PRIVATE_|exclusions|allergies/);
+  assert.equal(JSON.stringify(detail), original);
+});
+
+for (const [type, hint] of [
+  ["missing", "заполните поле"], ["int_parsing", "укажите целое число"],
+  ["greater_than_equal", "проверьте допустимые границы"], ["literal_error", "выберите доступный вариант"],
+  ["future_error_type", "проверьте значение"],
+]) test(`Закрытая подсказка типа ${type}`, () => {
+  const api = client(async () => response({}));
+  const message = api.requestValidationMessage([{ loc: ["body", "difficulty_min"], type }], "/api/recipes/generate");
+  assert.equal(message, `«Сложность от»: ${hint}.`);
+});
+
+test("Границы сложности различаются, повторы одного поля убираются; длинный набор ошибок ограничен", () => {
+  const api = client(async () => response({}));
+  const range = api.requestValidationMessage([
+    { loc: ["body", "difficulty_min"], type: "less_than_equal" },
+    { loc: ["body", "difficulty_min"], type: "less_than_equal" },
+    { loc: ["body", "difficulty_max"], type: "less_than_equal" },
+  ], "/api/recipes/generate");
+  assert.equal(range, "«Сложность от»: проверьте допустимые границы. «Сложность до»: проверьте допустимые границы.");
+  const message = api.requestValidationMessage(Array.from({ length: 300 }, (_, index) => ({
+    loc: ["body", "products", index], type: "string_too_long", input: "PRIVATE_LARGE_INPUT",
+  })), "/api/v1/recipes/generate");
+  assert.equal((message.match(/«/g) || []).length, 3);
+  assert.match(message, /остальные поля/); assert.ok(message.length < 500);
+  assert.doesNotMatch(message, /PRIVATE_|пункт 5/);
+});
+
+for (const endpoint of ["/api/recipes/17/refine", "/api/recipes/refine-transient", "/api/v1/recipes/refine"]) {
+  test(`Уточнение различает комментарий и исходный запрос: ${endpoint}`, () => {
+    const api = client(async () => response({}));
+    const message = api.requestValidationMessage([
+      { loc: ["body", "instruction"], type: "missing" },
+      { loc: ["body", "source", "products", 0], type: "string_type" },
+    ], endpoint + "?synthetic=1");
+    assert.match(message, /«Комментарий к рецепту»: заполните поле/);
+    assert.match(message, /«Исходный запрос — Продукты, пункт 1»: укажите текст/);
+    assert.doesNotMatch(message, /instruction|source|synthetic/);
+  });
+}
+
+test("Неизвестные имена, технические loc и отрицательные индексы не отражаются в тексте", () => {
+  const api = client(async () => response({}));
+  const unsafe = [
+    { loc: ["body", "PRIVATE_FIELD"], type: "missing", msg: "PRIVATE_MSG" },
+    { loc: ["header", "Authorization"], type: "missing" },
+    { loc: ["body", "__proto__"], type: "value_error" },
+    { loc: ["body", "products", -1], type: "missing" },
+    { loc: ["body", "products", "PRIVATE_INDEX"], type: "missing" },
+    { loc: ["body", "description", "PRIVATE_TAIL"], type: "value_error" },
+    { loc: ["body"], type: "value_error" }, null, "PRIVATE_ERROR",
+  ];
+  assert.equal(api.requestValidationMessage(unsafe, "/api/recipes/generate"), null);
+  const mixed = api.requestValidationMessage([
+    { loc: ["body", "products_text"], type: "string_too_long" }, ...unsafe,
+  ], "/api/recipes/generate");
+  assert.match(mixed, /«Продукты»: сократите текст/);
+  assert.match(mixed, /остальные поля/); assert.doesNotMatch(mixed, /PRIVATE_|Authorization|__proto__/);
+});
+
+test("Посторонние маршруты и невалидная оболочка сохраняют прежнюю общую ошибку", async () => {
+  for (const endpoint of ["/api/auth/login", "/api/nutrition/estimate", "/unrelated", "/api/recipes/generate-extra"]) {
+    const api = client(async () => response({ detail: [{ loc: ["body", "description"], type: "missing" }] }, 422));
+    await assert.rejects(api.api(endpoint), { message: "Не удалось выполнить запрос. Попробуйте ещё раз.", status: 422 });
+  }
+  const api = client(async () => response({}));
+  for (const detail of [null, {}, [], false, "PRIVATE_ERROR"]) {
+    assert.equal(api.requestValidationMessage(detail, "/api/recipes/generate"), null);
+  }
+});
+
+test("Человеческое бизнес-сообщение сервера имеет приоритет; чужой HTTP-статус не трактуется как форма", async () => {
+  for (const payload of [
+    { message: "Уточните исключение вручную.", detail: [{ loc: ["body", "exclusions"], type: "missing" }] },
+    { detail: { message: "Уточните исключение вручную.", code: "RECIPE_REJECTED" } },
+    { detail: "Уточните исключение вручную." },
+  ]) {
+    const api = client(async () => response(payload, 422));
+    await assert.rejects(api.api("/api/recipes/generate"), { message: "Уточните исключение вручную.", status: 422 });
+  }
+  const api = client(async () => response({ detail: [{ loc: ["body", "description"], type: "missing" }] }, 503));
+  await assert.rejects(api.api("/api/recipes/generate"), { message: "Не удалось выполнить запрос. Попробуйте ещё раз.", status: 503 });
+});
