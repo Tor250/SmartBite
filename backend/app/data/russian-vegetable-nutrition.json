@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "verification_method": "reviewed_manufacturer_product_card",
+  "products": [
+    {
+      "id": "ru:bonduelle-corn-340g",
+      "name": "Бондюэль — кукуруза консервированная, 340 г",
+      "aliases": [
+        "Бондюэль кукуруза консервированная 340 г",
+        "Bonduelle кукуруза консервированная 340 г",
+        "Бондюэль кукуруза 340 г"
+      ],
+      "search_terms": [
+        "кукуруза",
+        "кукурузы",
+        "кукуруза консервированная",
+        "консервированная кукуруза",
+        "консервированной кукурузы",
+        "Бондюэль кукуруза",
+        "Bonduelle кукуруза"
+      ],
+      "reference_ids": [],
+      "kcal": 80,
+      "protein": 2.6,
+      "fat": 1,
+      "carbs": 15.2,
+      "source_url": "https://bonduelle.ru/products/bonduelle/canned/corn/corn-340g.html",
+      "package_grams": 340,
+      "page_sha256": "86cd75fe1be86758d1a92707170f1f40a307b95ae27b48af334ddf4adf157fa7",
+      "source": "Карточка производителя «Бондюэль»; на 100 г; сверено 22.12.2026",
+      "source_kind": "manufacturer_product_card",
+      "verified_at": "2026-12-22",
+      "nutrient_basis": "100g",
+      "facts_sha256": "749f2f3e53fefa86d3e2b01701c05e2c431b761cf43e81ab5ea1502df83d8234"
+    },
+    {
+      "id": "ru:bonduelle-tender-peas-200g",
+      "name": "Бондюэль — зелёный горошек «Нежный», 200 г",
+      "aliases": [
+        "Бондюэль зелёный горошек Нежный 200 г",
+        "Бондюэль горошек Нежный 200 г",
+        "Bonduelle горошек Нежный 200 г"
+      ],
+      "search_terms": [
+        "горошек",
+        "горошка",
+        "зелёный горошек",
+        "зелёного горошка",
+        "консервированный горошек",
+        "горошек консервированный",
+        "консервированного горошка",
+        "Бондюэль горошек",
+        "Bonduelle горошек"
+      ],
+      "reference_ids": [],
+      "kcal": 35,
+      "protein": 3.52,
+      "fat": 0.19,
+      "carbs": 4.64,
+      "source_url": "https://bonduelle.ru/products/bonduelle/canned/peas/zelenyi-gorosek-neznyi-200g.html",
+      "package_grams": 200,
+      "page_sha256": "8e6ea50cee2ebc68d0e6e4a4833f974e54f9d71ff94a8c61da7ad0cad1e51ee6",
+      "source": "Карточка производителя «Бондюэль»; на 100 г; сверено 22.12.2026",
+      "source_kind": "manufacturer_product_card",
+      "verified_at": "2026-12-22",
+      "nutrient_basis": "100g",
+      "facts_sha256": "c4325cfb151eea7659ac5bd9c8eff1897a242db7fa11af0d18fb6da9e906e59a"
+    }
+  ]
+}
