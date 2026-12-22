@@ -482,5 +482,82 @@ class DeploymentContract(unittest.TestCase):
             self.assertEqual(run.call_count, 1)
 
 
+class PushDiagnosticsTests(unittest.TestCase):
+    def test_registry_messages_map_to_closed_codes(self):
+        examples = [
+            ("denied: permission_denied: write_package", "registry_permission_denied"),
+            ("Requested access to the resource is denied", "registry_permission_denied"),
+            ("unexpected status: 403 Forbidden", "registry_permission_denied"),
+            ("denied: installation not allowed to Create organization package", "registry_permission_denied"),
+            ("insufficient_scope: authorization failed", "registry_permission_denied"),
+            ("unauthorized: authentication required", "registry_authentication_failed"),
+            ("denied: storage quota exceeded", "registry_quota_exceeded"),
+            ("toomanyrequests: retry later", "registry_rate_limited"),
+            ("manifest_invalid: rejected", "registry_manifest_rejected"),
+            ("blob unknown to registry", "registry_manifest_rejected"),
+            ("dial tcp: lookup ghcr.io: no such host", "registry_connection_failed"),
+            ("read: connection reset by peer", "registry_connection_failed"),
+            ("TLS handshake timeout", "registry_connection_failed"),
+            ("unexpected EOF", "registry_connection_failed"),
+            ("failed to send request: EOF", "registry_connection_failed"),
+            ("EOF", "registry_connection_failed"),
+            ("unexpected status: 500 Internal Server Error", "registry_unavailable"),
+            ("unexpected status from PUT: 502 Bad Gateway", "registry_unavailable"),
+            ("unexpected status: 503 Service Unavailable", "registry_unavailable"),
+            ("unexpected HTTP status: 504", "registry_unavailable"),
+            ("Unknown private registry message", "registry_push_failed"),
+        ]
+        for message, expected in examples:
+            with self.subTest(expected=expected, message=message):
+                self.assertEqual(ci_images.push_failure_code("", message), expected)
+                self.assertEqual(ci_images.push_failure_code(message, ""), expected)
+
+    def test_only_tail_of_long_progress_output_is_classified(self):
+        self.assertEqual(ci_images.push_failure_code("x" * 100000 + " connection refused", ""), "registry_connection_failed")
+        self.assertEqual(ci_images.push_failure_code("permission_denied" + "x" * 100000, ""), "registry_push_failed")
+        self.assertEqual(ci_images.push_failure_code(None, None), "registry_push_failed")
+
+    def test_push_error_does_not_disclose_raw_output_or_credentials(self):
+        secret = "synthetic-registry-credential-never-print"
+        result = SimpleNamespace(returncode=1, stdout="private URL " + secret,
+                                 stderr="denied: permission_denied: write_package " + secret)
+        with patch("ci_images.subprocess.run", return_value=result) as run:
+            with self.assertRaises(RuntimeError) as error:
+                ci_images.checked(["docker", "push", "ghcr.io/tor250/smartbite/backend:synthetic"], timeout=30)
+        self.assertIn("registry_permission_denied", str(error.exception))
+        self.assertNotIn(secret, str(error.exception))
+        self.assertNotIn("private URL", str(error.exception))
+        self.assertEqual(run.call_count, 1)
+
+    def test_unknown_push_error_still_has_closed_diagnostic(self):
+        result = SimpleNamespace(returncode=2, stdout="private synthetic details", stderr="other private details")
+        with patch("ci_images.subprocess.run", return_value=result):
+            with self.assertRaisesRegex(RuntimeError, "registry_push_failed") as error:
+                ci_images.checked(["docker", "push", "synthetic-image"])
+        self.assertNotIn("private", str(error.exception))
+
+    def test_timeout_and_missing_command_do_not_trigger_retry_or_raw_exception(self):
+        for failure, reason in [
+            (subprocess.TimeoutExpired(["docker", "push"], 1, output="private", stderr="private"), "registry_timeout"),
+            (FileNotFoundError("private command detail"), "registry_command_unavailable"),
+        ]:
+            with self.subTest(reason=reason):
+                with patch("ci_images.subprocess.run", side_effect=failure) as run:
+                    with self.assertRaisesRegex(RuntimeError, reason) as error:
+                        ci_images.checked(["docker", "push", "synthetic-image"], timeout=1)
+                self.assertNotIn("private", str(error.exception))
+                self.assertTrue(error.exception.__suppress_context__)
+                self.assertEqual(run.call_count, 1)
+
+    def test_success_and_nonpush_failures_keep_previous_behavior(self):
+        with patch("ci_images.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout="  success\n", stderr="")):
+            self.assertEqual(ci_images.checked(["docker", "push", "synthetic-image"]), "success")
+        result = SimpleNamespace(returncode=1, stdout="synthetic-secret", stderr="synthetic-secret")
+        with patch("ci_images.subprocess.run", return_value=result):
+            with self.assertRaisesRegex(RuntimeError, "docker login ghcr.io") as error:
+                ci_images.checked(["docker", "login", "ghcr.io"], data="synthetic-secret")
+        self.assertNotIn("synthetic-secret", str(error.exception))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
