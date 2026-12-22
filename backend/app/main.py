@@ -298,6 +298,7 @@ class AnalyticsResponse(BaseModel):
 
 
 class RecipeResponse(BaseModel):
+    availability: Literal["available", "blocked", "check_unavailable"] = "available"
     difficulty_min: int | None = None
     difficulty_max: int | None = None
     presentation_receipt: str | None = None
@@ -406,6 +407,26 @@ def recipe_response(recipe: Recipe, rating: RecipeRating | None = None, *, prese
         created_at=recipe.created_at,
         provider=recipe.provider or "default",
         review_status=recipe.review_status or "not_requested",
+    )
+
+
+def library_recipe_response(recipe: Recipe, rating: RecipeRating | None, user: User) -> RecipeResponse:
+    """Повторяет проверку перед выдачей старого содержимого, сохраняя место записи в списке."""
+    try:
+        exclusions = (user.profile.exclusions + user.profile.allergies if user.profile else []) + recipe.request_exclusions
+        check = check_ingredients(
+            [item["name"] if isinstance(item, dict) else item for item in recipe.ingredients], exclusions,
+        )
+        if check.allowed is True:
+            return recipe_response(recipe, rating)
+        availability = "blocked" if check.allowed is False else "check_unavailable"
+    except Exception:
+        # Сбой проверки не превращает старую запись в разрешённую; подробности не раскрываются.
+        availability = "check_unavailable"
+    return RecipeResponse(
+        availability=availability, id=recipe.id, mode=recipe.mode, is_saved=recipe.is_saved,
+        title="Сохранённый рецепт", ingredients=[], steps=[], missing_products=[],
+        preparation_time_minutes=None, warning=USER_WARNING, generator="ai", created_at=recipe.created_at,
     )
 
 
@@ -817,6 +838,7 @@ def recipe_recommendations(
 
 @app.get("/api/recipes/page", response_model=RecipePage)
 async def paged_recipes(
+    response: Response,
     kind: Literal["history", "saved"] = "history",
     mode: Literal["from_products", "preferences"] | None = None,
     created_from: date | None = Query(default=None),
@@ -864,7 +886,8 @@ async def paged_recipes(
     query = query.options(*(selectinload(getattr(Recipe, name)) for name in (
         "rating", "input_product_rows", "ingredient_rows", "step_rows", "missing_product_rows", "equipment_rows", "request_settings", "nutrition_settings")))
     records = db.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()
-    return RecipePage(items=[recipe_response(record, record.rating) for record in records],
+    response.headers["Cache-Control"] = "no-store"
+    return RecipePage(items=[library_recipe_response(record, record.rating, user) for record in records],
                       total=total, page=page, page_size=page_size, pages=max(1, (total + page_size - 1) // page_size))
 
 
@@ -1032,19 +1055,21 @@ async def import_shared_recipe(share_token: str, request: SharedImportRequest, u
 
 
 @app.get("/api/recipes", response_model=list[RecipeResponse])
-async def list_recipes(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[RecipeResponse]:
+async def list_recipes(response: Response, user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[RecipeResponse]:
     records = db.scalars(
         select(Recipe).where(Recipe.user_id == user.id, Recipe.is_saved.is_(True)).order_by(Recipe.created_at.desc())
     ).all()
-    return [recipe_response(record, record.rating) for record in records]
+    response.headers["Cache-Control"] = "no-store"
+    return [library_recipe_response(record, record.rating, user) for record in records]
 
 
 @app.get("/api/recipes/history", response_model=list[RecipeResponse])
-async def recipe_history(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[RecipeResponse]:
+async def recipe_history(response: Response, user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[RecipeResponse]:
     records = db.scalars(
         select(Recipe).where(Recipe.user_id == user.id).order_by(Recipe.created_at.desc())
     ).all()
-    return [recipe_response(record, record.rating) for record in records]
+    response.headers["Cache-Control"] = "no-store"
+    return [library_recipe_response(record, record.rating, user) for record in records]
 
 
 async def _run_refinement(command: RefineRecipeCommand, db: Session, user: User | None = None, *, receipt=None, diagnostic_input=None):
@@ -1363,7 +1388,7 @@ async def rate_recipe(
         add_activity(db, user, record, "rated", changed_values)
     db.commit()
     db.refresh(record)
-    return recipe_response(record, record.rating)
+    return library_recipe_response(record, record.rating, user)
 
 
 @app.delete("/api/recipes/{recipe_id}/save", response_model=RecipeResponse)
@@ -1374,7 +1399,7 @@ async def unsave_recipe(recipe_id: int, user: User = Depends(current_user), db: 
         raise HTTPException(404, detail="Рецепт не найден.")
     record.is_saved = False
     db.commit()
-    return recipe_response(record, record.rating)
+    return library_recipe_response(record, record.rating, user)
 
 
 def _runtime(provider: str):

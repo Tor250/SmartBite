@@ -1,11 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import BookSuggestions from "./BookSuggestions";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "./api";
-import { HistoryItem, effectiveDifficulty } from "./recipe-library";
+import { HistoryItem, effectiveDifficulty, libraryAvailability } from "./recipe-library";
 import { DIFFICULTY } from "./recipe-context";
 import { DEFAULT_LIBRARY_TIMEZONE, LibraryFilters, readLibraryFilters, libraryParams, libraryUrl, libraryTimezone, hasLibraryFilters, validateLibraryFilters } from "./library-filters";
 
@@ -14,6 +14,59 @@ type LibrarySnapshot = {
   owner: string; kind: "saved" | "history"; request: string; revision: number;
   status: "loading" | "ready" | "error"; data: RecipePage | null; error: string;
 };
+
+export function UnavailableRecipeCard({ recipeId, token, availability, createdAt, onRefresh }: {
+  recipeId: number; token: string; availability: "blocked" | "check_unavailable";
+  createdAt?: string | null; onRefresh: () => void;
+}) {
+  const identity = useRef({ token, recipeId });
+  identity.current = { token, recipeId };
+  const active = useRef<AbortController | null>(null);
+  const mounted = useRef(false);
+  const [action, setAction] = useState<{ token: string; recipeId: number; stage: "confirm" | "deleting" | "unknown" } | null>(null);
+  const current = action?.token === token && action.recipeId === recipeId ? action : null;
+  const created = createdAt && Number.isFinite(Date.parse(createdAt)) ? new Date(createdAt).toLocaleString("ru-RU") : "";
+  const sameOwner = () => mounted.current && identity.current.token === token && identity.current.recipeId === recipeId;
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; active.current?.abort(); active.current = null; };
+  }, [token, recipeId]);
+  async function remove() {
+    if (!sameOwner() || active.current || current?.stage !== "confirm") return;
+    const controller = new AbortController();
+    active.current = controller;
+    setAction({ token, recipeId, stage: "deleting" });
+    try {
+      await api<void>(`/api/recipes/${recipeId}`, { method: "DELETE", signal: controller.signal }, token);
+      if (sameOwner() && !controller.signal.aborted) onRefresh();
+    } catch {
+      if (sameOwner() && !controller.signal.aborted) setAction({ token, recipeId, stage: "unknown" });
+    } finally {
+      if (active.current === controller) active.current = null;
+    }
+  }
+  return <article className="library-card" style={{ cursor: "default" }} aria-label="Недоступная запись рецепта">
+    <h2>{availability === "blocked" ? "Рецепт не прошёл повторную проверку" : "Не удалось проверить рецепт"}</h2>
+    <p>{availability === "blocked"
+      ? "Состав скрыт: он не прошёл проверку с текущими исключениями профиля и условиями исходного запроса. Запись сохранена."
+      : "Проверка временно недоступна. Состав скрыт, запись сохранена. Попробуйте обновить список позже."}</p>
+    {created && <small>Создан: {created}</small>}
+    <Link href="/profile">Открыть профиль</Link>
+    {!current && <button className="text-button" type="button" onClick={() => {
+      if (sameOwner()) setAction({ token, recipeId, stage: "confirm" });
+    }}>Удалить запись</button>}
+    {current?.stage === "confirm" && <div>
+      <p>Удалить рецепт из истории и избранного? Общая ссылка на него перестанет работать.</p>
+      <button className="button button-outline" type="button" onClick={remove}>Да, удалить запись</button>
+      <button className="text-button" type="button" onClick={() => { if (sameOwner()) setAction(null); }}>Отмена</button>
+    </div>}
+    {current?.stage === "deleting" && <p role="status">Удаляем запись…</p>}
+    {current?.stage === "unknown" && <div role="alert">
+      <p>Не удалось подтвердить удаление. Обновите список, чтобы проверить, осталась ли запись.</p>
+      <button className="text-button" type="button" onClick={() => { if (sameOwner()) onRefresh(); }}>Обновить список</button>
+    </div>}
+  </article>;
+}
 
 export default function RecipeLibrary({ token, kind, onOpen, onNew, onIdea }: {
   token: string; kind: "saved" | "history"; onOpen: (item: HistoryItem, returnTo?: string) => void; onNew: () => void;
@@ -110,6 +163,12 @@ export default function RecipeLibrary({ token, kind, onOpen, onNew, onIdea }: {
     {error && <div className="error-box" role="alert">{error}<button className="text-button" type="button" onClick={() => setRetry(retry + 1)}>Повторить загрузку</button></div>}
     {loading ? <p role="status">Загружаем рецепты…</p> : !error && data?.items.length ? <>
       <div className="library-grid">{data.items.map((item) => {
+        const availability = libraryAvailability(item);
+        if (availability !== "available") return <UnavailableRecipeCard key={`${token}:${item.id}`} token={token}
+          recipeId={item.id} availability={availability} createdAt={item.created_at} onRefresh={() => {
+            if (data.items.length === 1 && page > 1) router.replace(libraryUrl(path, q, page - 1, selected), { scroll: false });
+            else setRetry((value) => value + 1);
+          }} />;
         const difficulty = effectiveDifficulty(item);
         const taste = typeof item.taste_score === "number" && Number.isInteger(item.taste_score)
           && item.taste_score >= 1 && item.taste_score <= 5 ? item.taste_score : null;
