@@ -728,3 +728,59 @@ for (const owner of [null, OWNER]) test(`Понятная HTTP 422 сохран�
   assert.equal(JSON.parse(retry.init.body).difficulty_max, 3);
   await h.resolve(retry, { ...recipe }); h.unmount();
 });
+
+for (const owner of [null, OWNER]) test("Ошибка замены показана один раз, рецепт и ввод остаются: " + !!owner, async () => {
+  const h = await ready({ owner });
+  await h.click("Заменить рецепт");
+  const instruction = "Другой способ приготовления";
+  h.refinement().props.onChange({ target: { value: instruction } }); await h.settle();
+  const cacheBefore = h.storage.get(CACHE);
+  await h.click("Предложить другой рецепт →");
+  const call = h.calls.findLast((call) => call.url.includes("refine")); assert.ok(call);
+  await h.reject(call, new ApiError("Синтетическая ошибка состава: вода.", 422, "INVALID_INPUT", "synthetic-water-check"));
+  const html = h.html();
+  assert.equal((html.match(/Синтетическая ошибка состава: вода\./g) || []).length, 1);
+  assert.equal((html.match(/role="alert"/g) || []).length, 1);
+  assert.match(html, /Текущий рецепт остался на экране/);
+  assert.match(html, /Рис с томатом/);
+  assert.equal(h.refinement().props.value, instruction);
+  assert.equal(h.storage.get(CACHE), cacheBefore);
+  assert.equal(h.personalDifficulty().props.busy, false);
+  await h.click("Сообщить о проблеме");
+  assert.equal(h.feedback().props.context.requestId, "synthetic-water-check");
+  assert.equal(h.feedback().props.context.input.instruction, instruction);
+  h.feedback().props.onClose(); await h.settle();
+  const callsBefore = h.calls.filter((call) => call.url.includes("refine")).length;
+  await h.click("Предложить другой рецепт →");
+  const retry = h.calls.findLast((call) => call.url.includes("refine"));
+  assert.notEqual(retry, call);
+  assert.equal(h.calls.filter((call) => call.url.includes("refine")).length, callsBefore + 1);
+  await h.resolve(retry, { ...recipe });
+  assert.doesNotMatch(h.html(), /Синтетическая ошибка состава/);
+  h.unmount();
+});
+
+test("Ошибка подбора остаётся в форме без скрытой копии в прежней карточке", async () => {
+  const h = await ready();
+  await h.navigate("/");
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const call = h.calls.findLast((call) => call.url === "/api/recipes/generate"); assert.ok(call);
+  await h.reject(call, new ApiError("Синтетическая ошибка формы.", 422));
+  const html = h.html();
+  assert.equal((html.match(/Синтетическая ошибка формы\./g) || []).length, 1);
+  assert.match(html, /Ваш запрос остался в форме/);
+  assert.doesNotMatch(html, /Текущий рецепт остался на экране/);
+  h.unmount();
+});
+
+test("Ошибка открытия рецепта видна и без карточки результата", async () => {
+  const h = await ready();
+  await h.navigate("/recipes/999");
+  const call = h.calls.findLast((call) => call.url === "/api/recipes/999"); assert.ok(call);
+  await h.reject(call, new ApiError("Синтетическая ошибка открытия.", 404));
+  const html = h.html();
+  assert.equal((html.match(/Синтетическая ошибка открытия\./g) || []).length, 1);
+  assert.equal((html.match(/role="alert"/g) || []).length, 1);
+  assert.doesNotMatch(html, /Текущий рецепт остался на экране/);
+  h.unmount();
+});
