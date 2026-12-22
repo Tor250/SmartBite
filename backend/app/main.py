@@ -42,6 +42,7 @@ from .my_feedback_api import create_router as create_my_feedback_router
 from .saved_labels_api import create_router as create_saved_labels_router
 from .safety import check_ingredients
 from .product_input_api import router as product_input_router
+from .exclusion_reference_api import router as exclusion_reference_router
 from .nutrition_api import router as nutrition_router
 from .nutrition_api import EstimateRequest
 from .nutrition import ProductNotFound, NutritionUnavailable
@@ -63,6 +64,7 @@ app = FastAPI(title="SmartBite API", version="1.0.0", lifespan=metrics_lifespan)
 app.include_router(account_router)
 app.include_router(nutrition_router)
 app.include_router(product_input_router)
+app.include_router(exclusion_reference_router)
 cors_origins = [
     value.strip()
     for value in getenv(

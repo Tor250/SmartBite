@@ -12,5 +12,6 @@ export default function RequestRestrictions({ value, onChange, id = "request-exc
       id={id} value={value} onChange={(event) => onChange(event.target.value)}
       maxLength={1000} rows={2} placeholder="Например: молоко, арахис"
     /><small>Разделяйте названия запятыми или переносами строк.</small></label>
+    <p><a href="/help#food-exclusions" target="_blank" rel="noopener noreferrer">Какие пищевые исключения поддерживаются? (новая вкладка)</a></p>
   </details>;
 }
