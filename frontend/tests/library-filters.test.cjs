@@ -99,3 +99,20 @@ test("Недоступное определение браузерного по�
   assert.equal(filters.libraryTimezone("Asia/Tokyo"), "Asia/Tokyo");
   assert.equal(filters.libraryTimezone("Unknown/Nowhere"), "Europe/Moscow");
 });
+
+test("Фильтр собственной оценки вкуса сохраняется в страницах и возврате", () => {
+  for (const taste of ["high", "medium", "low", "unrated"]) {
+    const values = read("taste=" + taste + "&mode=from_products&difficulty_min=2");
+    assert.equal(filters.validateLibraryFilters(values), "");
+    for (const path of ["/favorites", "/history"]) {
+      const url = filters.libraryUrl(path, "рис", 2, values);
+      assert.equal(new URL(url, "https://smartbite.invalid").searchParams.get("taste"), taste);
+      assert.equal(filters.libraryReturn(url), url);
+    }
+  }
+  assert.equal(filters.libraryParams("", 1, read("taste=any")).has("taste"), false);
+  assert.equal(filters.libraryUrl("/history", "", 1, read()), "/history");
+  for (const taste of ["HIGH", "liked", "5", "unknown"]) {
+    assert.match(filters.validateLibraryFilters(read("taste=" + taste)), /оценку вкуса/);
+  }
+});

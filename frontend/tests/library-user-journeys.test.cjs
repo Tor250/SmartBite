@@ -293,3 +293,47 @@ test("Размонтирование отменяет запрос; поздни
   await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
   assert.equal(h.writes, writes);
 });
+
+test("Выбор оценки вкуса применяется явно, сохраняет остальные фильтры и сбрасывает страницу", async () => {
+  const h = harness("/favorites?page=2&q=рис&difficulty_min=2&time_max=30");
+  await h.settle();
+  h.requests[0].resolve(result([row(1)], { page: 2, total: 14, pages: 2 })); await h.settle();
+  const label = walk(h.tree).find((node) => node.type === "label" && text(node).startsWith("Моя оценка вкуса"));
+  const select = walk(label).find((node) => node.type === "select"); assert.ok(select);
+  assert.deepEqual(walk(select).filter((node) => node.type === "option").map((node) => node.props.value),
+    ["any", "high", "medium", "low", "unrated"]);
+  select.props.onChange({ target: { value: "high" } }); await h.settle();
+  assert.equal(h.navigations.length, 0); assert.equal(h.requests.length, 1);
+  walk(h.tree).find((node) => node.type === "form").props.onSubmit({ preventDefault() {} }); await h.settle();
+  const address = h.navigations.at(-1).href, params = new URL(address, "https://smartbite.invalid").searchParams;
+  assert.equal(params.get("taste"), "high"); assert.equal(params.get("q"), "рис");
+  assert.equal(params.get("difficulty_min"), "2"); assert.equal(params.get("time_max"), "30"); assert.equal(params.has("page"), false);
+  h.update({}, address); await h.settle();
+  assert.equal(new URL(h.requests.at(-1).url, "https://smartbite.invalid").searchParams.get("taste"), "high");
+  h.requests.at(-1).resolve(result([{ ...row(2), taste_score: 4 }], { total: 13, pages: 2 })); await h.settle();
+  assert.match(text(h.button("Рис из книги")), /Моя оценка вкуса: 4\/5/);
+  h.button("Рис из книги").props.onClick();
+  assert.equal(new URL(h.opened.at(-1)[1], "https://smartbite.invalid").searchParams.get("taste"), "high");
+  h.button("Далее").props.onClick(); assert.equal(new URL(h.navigations.at(-1).href, "https://smartbite.invalid").searchParams.get("taste"), "high");
+  h.button("Сбросить").props.onClick(); assert.equal(h.navigations.at(-1).href, "/favorites");
+  h.update({}, "/favorites"); await h.settle();
+  assert.equal(new URL(h.requests.at(-1).url, "https://smartbite.invalid").searchParams.has("taste"), false);
+  assert.ok(h.requests.every((request) => request.url.startsWith("/api/recipes/page?"))); h.unmount();
+});
+
+test("Карточка отличает оценку вкуса от её отсутствия и не показывает ноль", async () => {
+  const h = harness("/history?taste=unrated"); await h.settle();
+  h.requests[0].resolve(result([row(1, "Без оценки"), { ...row(2, "Неверная старая оценка"), taste_score: 0 }])); await h.settle();
+  assert.match(text(h.button("Без оценки")), /Вкус ещё не оценён/);
+  assert.match(text(h.button("Неверная старая оценка")), /Вкус ещё не оценён/);
+  assert.doesNotMatch(h.html(), /0\/5/); h.unmount();
+});
+
+test("Смена фильтра вкуса скрывает прежний результат до эффекта и отсекает поздний ответ", async () => {
+  const h = harness("/history?taste=high"); await h.settle(); const previous = h.requests[0];
+  h.update({}, "/history?taste=unrated"); assert.doesNotMatch(h.html(), /class="library-card"/); await h.settle();
+  assert.equal(previous.init.signal.aborted, true);
+  h.requests[1].resolve(result([row(2, "Актуальное блюдо без оценки")])); await h.settle();
+  previous.resolve(result([{ ...row(1, "Устаревшее блюдо с оценкой"), taste_score: 5 }])); await h.settle();
+  assert.match(h.html(), /Актуальное блюдо без оценки/); assert.doesNotMatch(h.html(), /Устаревшее блюдо с оценкой/); h.unmount();
+});

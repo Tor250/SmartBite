@@ -1,7 +1,7 @@
 export const FILTER_KEYS = [
   "difficulty_min", "difficulty_max", "difficulty_state",
   "kcal_min", "kcal_max", "kcal_state", "time_min", "time_max",
-  "mode", "created_from", "created_to", "timezone",
+  "mode", "created_from", "created_to", "timezone", "taste",
 ] as const;
 export type LibraryFilters = Record<typeof FILTER_KEYS[number], string>;
 export const DEFAULT_LIBRARY_TIMEZONE = "Europe/Moscow";
@@ -40,6 +40,7 @@ export function libraryUrl(path: "/favorites" | "/history", query: string, page:
 }
 
 export function validateLibraryFilters(filters: LibraryFilters): string {
+  if (!["", "any", "high", "medium", "low", "unrated"].includes(filters.taste)) return "Выберите оценку вкуса из списка.";
   if (!["", "any", "from_products", "preferences"].includes(filters.mode)) return "Выберите режим из списка.";
   for (const value of [filters.created_from.trim(), filters.created_to.trim()]) {
     if (!value) continue;

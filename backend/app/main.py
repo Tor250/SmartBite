@@ -823,6 +823,7 @@ async def paged_recipes(
     kcal_state: Literal["any", "complete", "unknown"] = "any",
     time_min: int | None = Query(default=None, ge=1, le=1440),
     time_max: int | None = Query(default=None, ge=1, le=1440),
+    taste: Literal["any", "high", "medium", "low", "unrated"] = "any",
     user: User = Depends(current_user), db: Session = Depends(get_db),
 ) -> RecipePage:
     filters = [Recipe.user_id == user.id]
@@ -836,7 +837,7 @@ async def paged_recipes(
         filters.extend(library_conditions(difficulty_min=difficulty_min, difficulty_max=difficulty_max,
             difficulty_state=difficulty_state, kcal_min=kcal_min, kcal_max=kcal_max, kcal_state=kcal_state,
             time_min=time_min, time_max=time_max, mode=mode, created_from=created_from,
-            created_to=created_to, timezone_name=timezone_name))
+            created_to=created_to, timezone_name=timezone_name, taste=taste, rating_user_id=user.id))
     except ValueError as error:
         raise HTTPException(422, detail=str(error)) from error
     total = db.scalar(select(func.count(Recipe.id)).where(*filters)) or 0

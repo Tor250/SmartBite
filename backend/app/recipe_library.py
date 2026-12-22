@@ -2,14 +2,31 @@
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import func
-from .models import Recipe, RecipeNutritionSettings
+from sqlalchemy import func, select
+from .models import Recipe, RecipeNutritionSettings, RecipeRating
+
+
+def taste_conditions(*, taste="any", user_id=None):
+    """Явный фильтр собственной оценки; не зависит от настроек обучения."""
+    if not isinstance(taste, str) or taste not in {"any", "high", "medium", "low", "unrated"}:
+        raise ValueError("Выберите оценку вкуса из списка.")
+    if taste == "any":
+        return []
+    if type(user_id) is not int or user_id < 1:
+        raise ValueError("Для фильтра по вкусу нужен владелец библиотеки.")
+    own = select(RecipeRating.id).where(
+        RecipeRating.recipe_id == Recipe.id, RecipeRating.user_id == user_id,
+    ).correlate(Recipe)
+    if taste == "unrated":
+        return [~own.where(RecipeRating.taste_score.is_not(None)).exists()]
+    low, high = {"high": (4, 5), "medium": (3, 3), "low": (1, 2)}[taste]
+    return [own.where(RecipeRating.taste_score.between(low, high)).exists()]
 
 
 def library_conditions(*, difficulty_min=None, difficulty_max=None, difficulty_state="any",
                        kcal_min=None, kcal_max=None, kcal_state="any", time_min=None, time_max=None,
                        mode=None, created_from: date | None = None, created_to: date | None = None,
-                       timezone_name="Europe/Moscow"):
+                       timezone_name="Europe/Moscow", taste="any", rating_user_id=None):
     for low, high in ((difficulty_min, difficulty_max), (kcal_min, kcal_max), (time_min, time_max)):
         if low is not None and high is not None and low > high:
             raise ValueError("Начало диапазона не должно быть больше конца.")
@@ -59,4 +76,5 @@ def library_conditions(*, difficulty_min=None, difficulty_max=None, difficulty_s
                               (kcal_max, RecipeNutritionSettings.kcal_per_serving.__le__)):
         if value is not None:
             conditions.append(Recipe.nutrition_settings.has(expression(value)))
+    conditions.extend(taste_conditions(taste=taste, user_id=rating_user_id))
     return conditions
