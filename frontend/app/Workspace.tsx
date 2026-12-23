@@ -54,6 +54,21 @@ function storedRecipeSaveOwner(scope: RecipeSaveScope): boolean {
   } catch { return false; }
 }
 
+type RecipeFlightScope = Pick<RecipeSaveScope, "token" | "owner" | "route">;
+type RecipeFlight = {
+  scope: RecipeFlightScope; controller: AbortController;
+  feedback: { owner: string; context: FeedbackContext } | null;
+};
+function sameRecipeFlightScope(left: RecipeFlightScope, right: RecipeFlightScope): boolean {
+  return left.token === right.token && left.owner === right.owner && left.route === right.route;
+}
+function storedRecipeFlightOwner(scope: RecipeFlightScope): boolean {
+  try {
+    return (window.sessionStorage.getItem("smartbite-token") || "") === scope.token
+      && recipeOwner(window.sessionStorage.getItem("smartbite-email") || "") === scope.owner;
+  } catch { return false; }
+}
+
 export default function Workspace({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -182,6 +197,55 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     }
   }, [token, email, currentSaveScope.route, recipe, recipeRequest]);
 
+
+  const recipeFlight = useRef<RecipeFlight | null>(null);
+  const recipeFlightAlive = useRef(false);
+  const currentRecipeFlightScope: RecipeFlightScope = {
+    token, owner: recipeOwner(email), route: pathname + "?" + searchParams.toString(),
+  };
+  const recipeFlightScope = useRef(currentRecipeFlightScope);
+  recipeFlightScope.current = currentRecipeFlightScope;
+
+  function recipeFlightCurrent(flight: RecipeFlight): boolean {
+    return recipeFlightAlive.current && recipeFlight.current === flight && !flight.controller.signal.aborted
+      && sameRecipeFlightScope(recipeFlightScope.current, flight.scope) && storedRecipeFlightOwner(flight.scope);
+  }
+  function clearFlightFeedback(flight: RecipeFlight) {
+    if (flight.feedback && lastGeneration.current === flight.feedback) lastGeneration.current = null;
+  }
+  function cancelRecipeFlight() {
+    const flight = recipeFlight.current;
+    if (!flight) return;
+    recipeFlight.current = null;
+    clearFlightFeedback(flight);
+    flight.controller.abort();
+    if (recipeFlightAlive.current) setLoading(false);
+  }
+  function beginRecipeFlight(): RecipeFlight | null {
+    if (!authReady || !recipeFlightAlive.current || recipeFlight.current || loading || recipeAction
+      || !sameRecipeFlightScope(recipeFlightScope.current, currentRecipeFlightScope)) return null;
+    if (!storedRecipeFlightOwner(currentRecipeFlightScope)) {
+      setError("Сессия изменилась или недоступна. Обновите страницу перед новым запросом.");
+      return null;
+    }
+    const flight = { scope: currentRecipeFlightScope, controller: new AbortController(), feedback: null };
+    recipeFlight.current = flight;
+    return flight;
+  }
+  function finishRecipeFlight(flight: RecipeFlight) {
+    if (recipeFlight.current !== flight) return;
+    if (!recipeFlightCurrent(flight)) clearFlightFeedback(flight);
+    recipeFlight.current = null;
+    if (recipeFlightAlive.current) setLoading(false);
+  }
+  useEffect(() => {
+    recipeFlightAlive.current = true;
+    return () => { recipeFlightAlive.current = false; cancelRecipeFlight(); };
+  }, []);
+  useEffect(() => {
+    const flight = recipeFlight.current;
+    if (flight && !sameRecipeFlightScope(flight.scope, currentRecipeFlightScope)) cancelRecipeFlight();
+  }, [token, email, currentRecipeFlightScope.route]);
 
   const activeDifficulty = useMemo(() => difficultyMin === 1 && difficultyMax === 5
     ? "Любая"
@@ -332,6 +396,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   async function generateRecipe(): Promise<void> {
+    const flight = beginRecipeFlight();
+    if (!flight) return;
     invalidateRecipeSave();
     setError("");
     setNotice("");
@@ -342,12 +408,14 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       const endpoint = token ? "/api/recipes/generate" : "/api/v1/recipes/generate";
       feedbackFlight = { owner: token, context: { input: { ...payload }, occurredAt: new Date().toISOString() } };
       lastGeneration.current = feedbackFlight;
+      flight.feedback = feedbackFlight;
       if (mode === "from_products" && !products.trim()) throw new Error("Добавьте хотя бы один продукт.");
       if ((payload.description?.length ?? 0) > 1000) throw new Error("Сократите пожелания до 1000 символов. Текст остался в форме.");
       const result = await api<Recipe>(endpoint, {
         method: "POST",
-        body: JSON.stringify(payload),
+        body: JSON.stringify(payload), signal: flight.controller.signal,
       }, token || undefined);
+      if (!recipeFlightCurrent(flight)) return;
       rememberResult(result, requestAfterGeneration(payload, result));
       window.scrollTo({ top: 0, behavior: "auto" });
       setReview("");
@@ -360,13 +428,14 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       setInstruction("");
       if (token && result.id) setHistory((items) => updateHistory(items, result as HistoryItem));
     } catch (caught) {
+      if (!recipeFlightCurrent(flight)) return;
       if (caught instanceof ApiError && feedbackFlight && lastGeneration.current === feedbackFlight) {
         lastGeneration.current.context = { ...lastGeneration.current.context,
           requestId: caught.requestId, errorCode: caught.code || undefined, status: caught.status };
       }
       setError(generationErrorMessage(caught, "Не удалось получить рецепт."));
     } finally {
-      setLoading(false);
+      finishRecipeFlight(flight);
     }
   }
 
@@ -382,6 +451,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   async function completeAuthentication(result: { access_token: string; email: string }) {
+    cancelRecipeFlight();
     invalidateRecipeSave();
     window.sessionStorage.setItem("smartbite-token", result.access_token);
     window.sessionStorage.setItem("smartbite-email", result.email);
@@ -430,6 +500,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   function clearAccount(preservePending = false, destination: "/" | "/feedback" = "/") {
+    cancelRecipeFlight();
     const pending = preservePending && pendingRecipeImport(window.sessionStorage, email);
     invalidateRecipeSave();
     window.sessionStorage.removeItem("smartbite-token");
@@ -498,20 +569,23 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   async function refineRecipe() {
     const comment = refinementInstruction(refinement, instruction);
     if (!recipe || !recipeRequest || !comment) return;
+    const flight = beginRecipeFlight();
+    if (!flight) return;
     const feedbackFlight = { owner: token, context: { input: { ...recipeRequest, instruction: comment },
       occurredAt: new Date().toISOString() } as FeedbackContext };
     lastGeneration.current = feedbackFlight;
+    flight.feedback = feedbackFlight;
     invalidateRecipeSave();
     setError("");
     setLoading(true);
     try {
       const updated = recipe.id && token
         ? await api<Recipe>(`/api/recipes/${recipe.id}/refine`, {
-          method: "POST",
+          method: "POST", signal: flight.controller.signal,
           body: JSON.stringify({ scope: refinement, instruction: comment, difficulty: recipeRequest.difficulty, difficulty_min: recipeRequest.difficulty_min, difficulty_max: recipeRequest.difficulty_max, equipment: recipeRequest.equipment, request_context: recipeRequest.request_context, provider: recipeRequest.provider, ai_review_enabled: aiReview }),
         }, token)
         : await api<Recipe>(token ? "/api/recipes/refine-transient" : "/api/v1/recipes/refine", {
-          method: "POST",
+          method: "POST", signal: flight.controller.signal,
           body: JSON.stringify({
             scope: refinement, instruction: comment, source: { ...recipeRequest, ai_review_enabled: aiReview },
             recipe: {
@@ -521,7 +595,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
               estimated_difficulty: recipe.estimated_difficulty ?? null,
             },
           }),
-        });
+        }, token || undefined);
+      if (!recipeFlightCurrent(flight)) return;
       rememberResult(updated, recipeRequest);
       window.scrollTo({ top: 0, behavior: "auto" });
       setInstruction("");
@@ -534,13 +609,14 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       setShareLink("");
       if (updated.id && token) setHistory((items) => updateHistory(items, updated as HistoryItem));
     } catch (caught) {
+      if (!recipeFlightCurrent(flight)) return;
       if (caught instanceof ApiError && lastGeneration.current === feedbackFlight) {
         feedbackFlight.context = { ...feedbackFlight.context, requestId: caught.requestId,
           errorCode: caught.code || undefined, status: caught.status };
       }
       setError(generationErrorMessage(caught, "Не удалось обработать уточнение."));
     }
-    finally { setLoading(false); }
+    finally { finishRecipeFlight(flight); }
   }
 
   async function saveDifficulty(value: number | null) {
