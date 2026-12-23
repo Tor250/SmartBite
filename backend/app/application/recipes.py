@@ -200,6 +200,14 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         listed_mentions.add("йогурт")
     if listed_mentions & {"минтай", "треска"}:
         listed_mentions.add("рыба")
+    # Короткое название в шаге может ссылаться на уже перечисленные консервы.
+    # Это не разрешает менять состояние продукта в запасе или списке ингредиентов.
+    for specific, generic in {
+        "консервированная кукуруза": "кукуруза",
+        "консервированный горошек": "зелёный горошек",
+    }.items():
+        if specific in listed_mentions:
+            listed_mentions.add(generic)
     unlisted_mentions = mentioned_known_ingredients(
         " ".join([draft.title, *(step.instruction for step in steps)])
     ) - listed_mentions
