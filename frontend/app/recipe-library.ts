@@ -1,4 +1,6 @@
 export type Recipe = {
+  availability?: "available" | "blocked" | "check_unavailable";
+  created_at?: string | null;
   presentation_receipt?: string | null;
   id?: number | null;
   provider?: "default" | "gemini" | "qwen";
@@ -18,6 +20,9 @@ export type Recipe = {
   personal_difficulty?: number | null;
   effective_difficulty?: number | null;
   kcal_per_serving?: number | null;
+  protein_per_serving?: number | null;
+  fat_per_serving?: number | null;
+  carbs_per_serving?: number | null;
   nutrition_servings?: number | null;
   equipment?: string[];
   suitable?: boolean | null;
@@ -62,6 +67,11 @@ export function requestFromRecipe(recipe: Recipe): RecipeRequest {
 
 export type HistoryItem = Recipe & { id: number; is_saved: boolean };
 export type LibraryFilter = "saved" | "all";
+
+export function libraryAvailability(recipe: Recipe): "available" | "blocked" | "check_unavailable" {
+  if (recipe.availability === undefined || recipe.availability === "available") return "available";
+  return recipe.availability === "blocked" ? "blocked" : "check_unavailable";
+}
 
 export function filterRecipes(items: HistoryItem[], filter: LibraryFilter, query: string): HistoryItem[] {
   const search = query.trim().toLocaleLowerCase("ru");

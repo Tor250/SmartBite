@@ -38,19 +38,23 @@ from .generation_runner import GenerationBusy, GenerationRunner, GenerationTimed
 from .models import OperationMetric, Profile, Recipe, RecipeIngredientRow, RecipeRating, User, utc_now
 from .observability import RequestLoggingMiddleware, configure_logging
 from .feedback_api import create_router as create_feedback_router
+from .my_feedback_api import create_router as create_my_feedback_router
+from .saved_labels_api import create_router as create_saved_labels_router
 from .safety import check_ingredients
 from .product_input_api import router as product_input_router
+from .exclusion_reference_api import router as exclusion_reference_router
 from .nutrition_api import router as nutrition_router
 from .nutrition_api import EstimateRequest
 from .nutrition import ProductNotFound, NutritionUnavailable
 from .nutrition_store import SavedNutrition, read_settings, save_settings
 from .recipe_imports import ImportOperationError, import_identity, imported_recipe, remember_import
-from .recipe_library import library_conditions
+from .recipe_library import library_conditions, library_order
 from .book_suggestions import CANDIDATE_LIMIT, select_from_book
 from .operation_metrics import measured_run, forget_metrics, metrics_lifespan, PresentationReceipt
 from .product_activity import add_activity, acknowledge_presentation, activity_summary, RATING_FIELDS, lock_activity_owner
 from .operation_report import OperationReport, operation_report
 from .personalization import personal_context
+from .recipe_ideas import FEEDBACK_LIMIT, RECENT_LIMIT, RecipeFeedback, feedback_preferences
 from .recipe_review import JsonRecipeReviewer
 from .providers import ProviderUnavailable, options as provider_options, select_provider
 
@@ -60,6 +64,7 @@ app = FastAPI(title="SmartBite API", version="1.0.0", lifespan=metrics_lifespan)
 app.include_router(account_router)
 app.include_router(nutrition_router)
 app.include_router(product_input_router)
+app.include_router(exclusion_reference_router)
 cors_origins = [
     value.strip()
     for value in getenv(
@@ -293,6 +298,7 @@ class AnalyticsResponse(BaseModel):
 
 
 class RecipeResponse(BaseModel):
+    availability: Literal["available", "blocked", "check_unavailable"] = "available"
     difficulty_min: int | None = None
     difficulty_max: int | None = None
     presentation_receipt: str | None = None
@@ -314,6 +320,9 @@ class RecipeResponse(BaseModel):
     personal_difficulty: int | None = None
     effective_difficulty: int | None = None
     kcal_per_serving: float | None = None
+    protein_per_serving: float | None = None
+    fat_per_serving: float | None = None
+    carbs_per_serving: float | None = None
     nutrition_servings: int | None = None
     equipment: list[str] = Field(default_factory=list)
     request_context: str | None = None
@@ -382,6 +391,9 @@ def recipe_response(recipe: Recipe, rating: RecipeRating | None = None, *, prese
         personal_difficulty=recipe.personal_difficulty,
         effective_difficulty=recipe.personal_difficulty if recipe.personal_difficulty is not None else recipe.estimated_difficulty,
         kcal_per_serving=recipe.nutrition_settings.kcal_per_serving if recipe.nutrition_settings else None,
+        protein_per_serving=recipe.nutrition_settings.protein_per_serving if recipe.nutrition_settings else None,
+        fat_per_serving=recipe.nutrition_settings.fat_per_serving if recipe.nutrition_settings else None,
+        carbs_per_serving=recipe.nutrition_settings.carbs_per_serving if recipe.nutrition_settings else None,
         nutrition_servings=recipe.nutrition_settings.servings if recipe.nutrition_settings else None,
         equipment=recipe.equipment,
         request_context=recipe.request_context,
@@ -395,6 +407,26 @@ def recipe_response(recipe: Recipe, rating: RecipeRating | None = None, *, prese
         created_at=recipe.created_at,
         provider=recipe.provider or "default",
         review_status=recipe.review_status or "not_requested",
+    )
+
+
+def library_recipe_response(recipe: Recipe, rating: RecipeRating | None, user: User) -> RecipeResponse:
+    """Повторяет проверку перед выдачей старого содержимого, сохраняя место записи в списке."""
+    try:
+        exclusions = (user.profile.exclusions + user.profile.allergies if user.profile else []) + recipe.request_exclusions
+        check = check_ingredients(
+            [item["name"] if isinstance(item, dict) else item for item in recipe.ingredients], exclusions,
+        )
+        if check.allowed is True:
+            return recipe_response(recipe, rating)
+        availability = "blocked" if check.allowed is False else "check_unavailable"
+    except Exception:
+        # Сбой проверки не превращает старую запись в разрешённую; подробности не раскрываются.
+        availability = "check_unavailable"
+    return RecipeResponse(
+        availability=availability, id=recipe.id, mode=recipe.mode, is_saved=recipe.is_saved,
+        title="Сохранённый рецепт", ingredients=[], steps=[], missing_products=[],
+        preparation_time_minutes=None, warning=USER_WARNING, generator="ai", created_at=recipe.created_at,
     )
 
 
@@ -436,28 +468,53 @@ async def optional_feedback_user(credentials: HTTPAuthorizationCredentials | Non
 app.include_router(create_feedback_router(optional_feedback_user))
 
 
-def _feedback_preferences(db: Session, user_id: int) -> list[str]:
+async def current_readonly_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Войдите в аккаунт.")
+    user = resolve_session(db, credentials.credentials, cleanup_expired=False)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Сессия завершилась. Войдите снова.")
+    if user.email_verified_at is None:
+        raise HTTPException(status_code=403, detail={"code": "EMAIL_NOT_VERIFIED", "message": "Подтвердите адрес электронной почты."})
+    return user
+
+
+app.include_router(create_my_feedback_router(current_readonly_user))
+app.include_router(create_saved_labels_router(current_readonly_user))
+
+
+def _feedback_preferences(db: Session, user_id: int, *, include_recent: bool = False) -> list[str]:
     recent = db.execute(
-        select(RecipeRating.liked, RecipeRating.suitable, Recipe.title, RecipeRating.taste_score, RecipeRating.clarity_score)
+        select(Recipe.id.label("recipe_id"), RecipeRating.liked, RecipeRating.suitable,
+               Recipe.title, RecipeRating.taste_score, RecipeRating.clarity_score)
         .join(Recipe, Recipe.id == RecipeRating.recipe_id)
-        .where(RecipeRating.user_id == user_id)
-        .order_by(RecipeRating.created_at.desc())
-        .limit(10)
+        .where(RecipeRating.user_id == user_id, Recipe.user_id == user_id)
+        .order_by(RecipeRating.created_at.desc(), RecipeRating.id.desc())
+        .limit(FEEDBACK_LIMIT)
     ).all()
-    liked = [title for liked_value, _suitable, title, taste, _clarity in recent if liked_value is True or (taste or 0) >= 4][:3]
-    disliked = [title for liked_value, _suitable, title, taste, _clarity in recent if liked_value is False or (taste is not None and taste <= 2)][:3]
-    unsuitable = [title for _liked, suitable, title, _taste, _clarity in recent if suitable is False][:3]
-    unclear = [title for _liked, _suitable, title, _taste, clarity in recent if clarity is not None and clarity <= 2][:3]
-    context = []
-    if liked:
-        context.append("Ранее пользователю понравились рецепты: " + ", ".join(liked) + ".")
-    if disliked:
-        context.append("Ранее пользователю не понравились рецепты: " + ", ".join(disliked) + ".")
-    if unsuitable:
-        context.append("Пользователь отметил как неподходящие рецепты: " + ", ".join(unsuitable) + ".")
-    if unclear:
-        context.append("Ранее были непонятны инструкции в рецептах: " + ", ".join(unclear) + ". Объясняй приготовление подробнее.")
-    return context
+    ingredients = {}
+    if recent:
+        rows = db.execute(select(RecipeIngredientRow.recipe_id, RecipeIngredientRow.name)
+            .join(Recipe, Recipe.id == RecipeIngredientRow.recipe_id)
+            .where(Recipe.user_id == user_id, RecipeIngredientRow.recipe_id.in_([row.recipe_id for row in recent]))
+            .order_by(RecipeIngredientRow.recipe_id, RecipeIngredientRow.position).limit(FEEDBACK_LIMIT * 30)).all()
+        for recipe_id, name in rows:
+            ingredients.setdefault(recipe_id, []).append(name)
+    titles = []
+    if include_recent:
+        now = utc_now()
+        titles = list(db.scalars(select(Recipe.title).where(
+            Recipe.user_id == user_id, Recipe.created_at >= now - timedelta(days=7), Recipe.created_at <= now)
+            .order_by(Recipe.created_at.desc(), Recipe.id.desc()).limit(RECENT_LIMIT)).all())
+    return feedback_preferences([
+        RecipeFeedback(title=row.title, ingredients=tuple(ingredients.get(row.recipe_id, ())),
+                       liked=row.liked, suitable=row.suitable, taste_score=row.taste_score,
+                       clarity_score=row.clarity_score)
+        for row in recent
+    ], recent_titles=titles)
 
 
 @app.get("/api/health")
@@ -690,7 +747,7 @@ async def generate_recipe(
     products = [item.strip() for item in request.products if item.strip()]
     description = request.description.strip() if request.description else None
     profile = user.profile
-    personal = personal_context(profile, _feedback_preferences(db, user.id) if profile and profile.learn_from_feedback else [], allow_health_context=_health_context_allowed())
+    personal = personal_context(profile, _feedback_preferences(db, user.id, include_recent=bool(profile.save_history)) if profile and profile.learn_from_feedback else [], allow_health_context=_health_context_allowed())
     preferences, exclusions = personal.preferences, personal.exclusions
     receipt = PresentationReceipt()
     try:
@@ -781,6 +838,7 @@ def recipe_recommendations(
 
 @app.get("/api/recipes/page", response_model=RecipePage)
 async def paged_recipes(
+    response: Response,
     kind: Literal["history", "saved"] = "history",
     mode: Literal["from_products", "preferences"] | None = None,
     created_from: date | None = Query(default=None),
@@ -795,8 +853,16 @@ async def paged_recipes(
     kcal_min: float | None = Query(default=None, ge=0, le=4000000, allow_inf_nan=False),
     kcal_max: float | None = Query(default=None, ge=0, le=4000000, allow_inf_nan=False),
     kcal_state: Literal["any", "complete", "unknown"] = "any",
+    protein_min: float | None = Query(default=None, ge=0, le=400000, allow_inf_nan=False),
+    protein_max: float | None = Query(default=None, ge=0, le=400000, allow_inf_nan=False),
+    fat_min: float | None = Query(default=None, ge=0, le=400000, allow_inf_nan=False),
+    fat_max: float | None = Query(default=None, ge=0, le=400000, allow_inf_nan=False),
+    carbs_min: float | None = Query(default=None, ge=0, le=400000, allow_inf_nan=False),
+    carbs_max: float | None = Query(default=None, ge=0, le=400000, allow_inf_nan=False),
     time_min: int | None = Query(default=None, ge=1, le=1440),
     time_max: int | None = Query(default=None, ge=1, le=1440),
+    sort: Literal["newest", "oldest", "time_asc", "difficulty_asc", "kcal_asc", "protein_desc"] = "newest",
+    taste: Literal["any", "high", "medium", "low", "unrated"] = "any",
     user: User = Depends(current_user), db: Session = Depends(get_db),
 ) -> RecipePage:
     filters = [Recipe.user_id == user.id]
@@ -810,15 +876,18 @@ async def paged_recipes(
         filters.extend(library_conditions(difficulty_min=difficulty_min, difficulty_max=difficulty_max,
             difficulty_state=difficulty_state, kcal_min=kcal_min, kcal_max=kcal_max, kcal_state=kcal_state,
             time_min=time_min, time_max=time_max, mode=mode, created_from=created_from,
-            created_to=created_to, timezone_name=timezone_name))
+            created_to=created_to, timezone_name=timezone_name, taste=taste, rating_user_id=user.id,
+            protein_min=protein_min, protein_max=protein_max, fat_min=fat_min, fat_max=fat_max,
+            carbs_min=carbs_min, carbs_max=carbs_max))
     except ValueError as error:
         raise HTTPException(422, detail=str(error)) from error
     total = db.scalar(select(func.count(Recipe.id)).where(*filters)) or 0
-    query = select(Recipe).where(*filters).order_by(Recipe.created_at.desc(), Recipe.id.desc())
+    query = select(Recipe).where(*filters).order_by(*library_order(sort))
     query = query.options(*(selectinload(getattr(Recipe, name)) for name in (
         "rating", "input_product_rows", "ingredient_rows", "step_rows", "missing_product_rows", "equipment_rows", "request_settings", "nutrition_settings")))
     records = db.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()
-    return RecipePage(items=[recipe_response(record, record.rating) for record in records],
+    response.headers["Cache-Control"] = "no-store"
+    return RecipePage(items=[library_recipe_response(record, record.rating, user) for record in records],
                       total=total, page=page, page_size=page_size, pages=max(1, (total + page_size - 1) // page_size))
 
 
@@ -986,19 +1055,21 @@ async def import_shared_recipe(share_token: str, request: SharedImportRequest, u
 
 
 @app.get("/api/recipes", response_model=list[RecipeResponse])
-async def list_recipes(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[RecipeResponse]:
+async def list_recipes(response: Response, user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[RecipeResponse]:
     records = db.scalars(
         select(Recipe).where(Recipe.user_id == user.id, Recipe.is_saved.is_(True)).order_by(Recipe.created_at.desc())
     ).all()
-    return [recipe_response(record, record.rating) for record in records]
+    response.headers["Cache-Control"] = "no-store"
+    return [library_recipe_response(record, record.rating, user) for record in records]
 
 
 @app.get("/api/recipes/history", response_model=list[RecipeResponse])
-async def recipe_history(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[RecipeResponse]:
+async def recipe_history(response: Response, user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[RecipeResponse]:
     records = db.scalars(
         select(Recipe).where(Recipe.user_id == user.id).order_by(Recipe.created_at.desc())
     ).all()
-    return [recipe_response(record, record.rating) for record in records]
+    response.headers["Cache-Control"] = "no-store"
+    return [library_recipe_response(record, record.rating, user) for record in records]
 
 
 async def _run_refinement(command: RefineRecipeCommand, db: Session, user: User | None = None, *, receipt=None, diagnostic_input=None):
@@ -1317,7 +1388,7 @@ async def rate_recipe(
         add_activity(db, user, record, "rated", changed_values)
     db.commit()
     db.refresh(record)
-    return recipe_response(record, record.rating)
+    return library_recipe_response(record, record.rating, user)
 
 
 @app.delete("/api/recipes/{recipe_id}/save", response_model=RecipeResponse)
@@ -1328,7 +1399,7 @@ async def unsave_recipe(recipe_id: int, user: User = Depends(current_user), db: 
         raise HTTPException(404, detail="Рецепт не найден.")
     record.is_saved = False
     db.commit()
-    return recipe_response(record, record.rating)
+    return library_recipe_response(record, record.rating, user)
 
 
 def _runtime(provider: str):

@@ -12,6 +12,7 @@ type BookSuggestionsProps = {
   token: string;
   returnTo: string;
   onOpen: (item: HistoryItem, returnTo?: string) => void;
+  onIdea?: () => void;
 };
 
 type BookSuggestionsViewProps = Omit<BookSuggestionsProps, "token"> & {
@@ -19,7 +20,7 @@ type BookSuggestionsViewProps = Omit<BookSuggestionsProps, "token"> & {
   onRefresh: () => void;
 };
 
-export function BookSuggestionsView({ state, returnTo, onOpen, onRefresh }: BookSuggestionsViewProps) {
+export function BookSuggestionsView({ state, returnTo, onOpen, onRefresh, onIdea }: BookSuggestionsViewProps) {
   const loading = state.status === "loading";
   const data = state.status === "ready" ? state.data : null;
   const items = data?.items.slice(0, 3) ?? [];
@@ -35,6 +36,12 @@ export function BookSuggestionsView({ state, returnTo, onOpen, onRefresh }: Book
       <button className="text-button" type="button" onClick={onRefresh}>Повторить</button>
     </div>}
     {data && <>
+      {onIdea && <div className="filter-actions">
+        <button className="button button-secondary" type="button" onClick={onIdea}>Придумать новый рецепт</button>
+        <p>Откроется форма с вашими условиями. {data.personalization_enabled
+          ? "При подборе учтём включённые вкусы и оценки."
+          : "Персонализация отключена — можно описать пожелания самостоятельно."} Сначала проверьте пожелания и нажмите «Подобрать рецепт».</p>
+      </div>}
       {!data.personalization_enabled && <p>Персонализация отключена: показываем сохранённые рецепты.</p>}
       {items.length > 0 ? <>
         <div className="library-grid">{items.map(({ recipe, reasons }) => <button
@@ -51,7 +58,7 @@ export function BookSuggestionsView({ state, returnTo, onOpen, onRefresh }: Book
       </> : data.considered === 0 ? <div className="library-empty">
         <h3>Сохраните первый рецепт</h3>
         <p>Откройте понравившийся рецепт и нажмите «Сохранить в книгу». После этого здесь появится подбор.</p>
-        <a className="button button-outline" href="/">Подобрать новый рецепт</a>
+        {!onIdea && <a className="button button-outline" href="/">Подобрать новый рецепт</a>}
       </div> : <div className="library-empty">
         <h3>Сейчас нет подходящих рецептов</h3>
         <p>Среди сохранённых рецептов не нашлось подходящих по текущим условиям. Можно сохранить другой рецепт. Исключения и настройки доступны в профиле.</p>
@@ -61,7 +68,7 @@ export function BookSuggestionsView({ state, returnTo, onOpen, onRefresh }: Book
   </section>;
 }
 
-export default function BookSuggestions({ token, returnTo, onOpen }: BookSuggestionsProps) {
+export default function BookSuggestions({ token, returnTo, onOpen, onIdea }: BookSuggestionsProps) {
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<BookSuggestionsState | null>(null);
   useEffect(() => {
@@ -77,6 +84,6 @@ export default function BookSuggestions({ token, returnTo, onOpen }: BookSuggest
   }, [token, revision]);
   return <BookSuggestionsView
     state={visibleBookSuggestions(state, token, revision)}
-    returnTo={returnTo} onOpen={onOpen} onRefresh={() => setRevision((value) => value + 1)}
+    returnTo={returnTo} onOpen={onOpen} onIdea={onIdea} onRefresh={() => setRevision((value) => value + 1)}
   />;
 }

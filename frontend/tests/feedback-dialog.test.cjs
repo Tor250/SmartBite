@@ -417,3 +417,39 @@ test("Превью показывает сокращения и пустые з�
   assert.match(warning.value, /Продукты|Что изменить в рецепте/);
   assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_|email|profile|truncated_fields/);
 });
+
+
+test("Личная история доступна из подтверждённой отправки аккаунта и закрывает окно один раз", async () => {
+  let visited = 0;
+  const h = await ready({ token: "owner-a", onViewReports: () => { visited++; } });
+  assert.doesNotMatch(h.html(), /Мои обращения/);
+  await h.changeComment("Синтетическое сообщение"); await h.submit();
+  assert.doesNotMatch(h.html(), /Мои обращения/);
+  await h.resolve(0, { id: 21, status: "received" });
+  const action = h.button("Мои обращения").props.onClick;
+  await h.click("Мои обращения");
+  assert.equal(visited, 1); assert.equal(h.closed, 1); assert.equal(h.restored, 1);
+  assert.equal(h.calls.length, 1); action(); await h.settle(); assert.equal(visited, 1); h.unmount();
+});
+
+test("Гостевая квитанция не обещает личную историю даже при переданном callback", async () => {
+  let visited = 0;
+  const h = await ready({ onViewReports: () => { visited++; } });
+  await h.changeComment("Сообщение гостя"); await h.submit(); await h.resolve(0, { id: 22, status: "received" });
+  assert.match(h.html(), /Обращение № 22 принято/); assert.doesNotMatch(h.html(), /Мои обращения/);
+  await h.click("Готово"); assert.equal(visited, 0); h.unmount();
+});
+
+test("Переход из квитанции использует актуальный callback и не действует после смены сессии", async () => {
+  let oldVisits = 0, newVisits = 0;
+  const h = await ready({ token: "owner-a", onViewReports: () => { oldVisits++; } });
+  await h.changeComment("Замечание"); await h.submit(); await h.resolve(0, { id: 23, status: "received" });
+  const action = h.button("Мои обращения").props.onClick;
+  await h.update({ onViewReports: () => { newVisits++; } }); action(); await h.settle();
+  assert.equal(oldVisits, 0); assert.equal(newVisits, 1); h.unmount();
+  const other = await ready({ token: "owner-a", onViewReports: () => { oldVisits++; } });
+  await other.changeComment("Замечание"); await other.submit(); await other.resolve(0, { id: 24, status: "received" });
+  const stale = other.button("Мои обращения").props.onClick;
+  await other.update({ token: "owner-b" }); stale(); await other.settle();
+  assert.equal(oldVisits, 0); assert.equal(other.closed, 1); other.unmount();
+});

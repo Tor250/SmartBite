@@ -26,3 +26,11 @@ export function readRecipeContext(value: string | null | undefined, difficulty?:
 export function combineRecipeWishes(description: string, preferences: string, context: string): string {
   return [...new Set([description, preferences, context].map((value) => value.trim()).filter(Boolean))].join("\n");
 }
+
+export const PERSONAL_RECIPE_IDEA = "Предложи новый рецепт с учётом моих включённых вкусов и оценок. По возможности отличай его от недавних подборов. Продукты можно докупить.";
+
+export function personalRecipeIdeaWishes(description: string, preferences: string, context: string): string {
+  // Набранный текст сохраняется, в том числе пробелы и переносы строк.
+  if (!preferences.trim() && !context.trim() && description.trim()) return description;
+  return combineRecipeWishes(description, preferences, context) || PERSONAL_RECIPE_IDEA;
+}

@@ -18,7 +18,7 @@ def test_processing_backfill_keeps_content_and_downgrade_keeps_original_schema(t
             connection.execute(text("INSERT INTO users (id,email,password_salt,password_hash,created_at) VALUES (1,'status-migration@example.test','s','h','2026-12-20 12:00:00')"))
             connection.execute(text("INSERT INTO feedback_reports (id,user_id,created_at,kind,comment,input_json) VALUES (1,1,'2026-12-20 12:00:00','problem',:comment,:input)"),
                                {'comment':'Синтетический комментарий','input':json.dumps({'products':['рис']})})
-        command.upgrade(config,'f64a08c2d913');command.check(config)
+        command.upgrade(config,'head');command.check(config)
         with engine.begin() as connection:
             assert connection.execute(text('SELECT processing_status,processing_updated_at,comment FROM feedback_reports')).one()==('new',None,'Синтетический комментарий')
             names={value['name'] for value in inspect(connection).get_check_constraints('feedback_reports')}

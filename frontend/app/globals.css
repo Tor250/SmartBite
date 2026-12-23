@@ -569,6 +569,9 @@ body[data-theme="night"] { background: #211b20; color: #f6efe8; }
 .library-filter-form { margin: 24px 0 32px; padding: 22px; border: 1px solid var(--line); background: var(--surface-panel); }
 .library-filter-form .library-search { display: block; width: 100%; margin-bottom: 20px; }
 .library-filter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.library-macro-filters { margin-top: 20px; }
+.library-macro-filters > summary { cursor: pointer; min-height: 44px; padding-block: 10px; font-size: 1rem; line-height: 1.5; }
+.library-macro-filters > p { line-height: 1.6; }
 .library-filter-grid fieldset { min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--line); }
 .library-filter-grid legend { padding: 0 6px; font-size: 15px; font-weight: 650; }
 .library-filter-grid small, .recipe-difficulty small { display: block; color: var(--ink-muted); font-size: 14px; line-height: 1.5; }
@@ -732,3 +735,19 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .skip-link:focus { transform: none; }
 .main-content { min-width: 0; scroll-margin-top: 20px; }
 .main-content:focus-visible { outline: 3px solid var(--olive); outline-offset: 6px; }
+
+
+/* Личные обращения сохраняют типографику и цвета выбранной темы. */
+.my-feedback-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.my-feedback-filters .filter-actions { grid-column: 1 / -1; }
+.my-feedback-list { list-style: none; padding: 0; display: grid; gap: 1rem; }
+.my-feedback-meta { display: flex; flex-wrap: wrap; gap: .5rem 1rem; font-size: 1rem; }
+.my-feedback-comment { white-space: pre-wrap; overflow-wrap: anywhere; }
+.my-feedback summary { cursor: pointer; padding-block: .35rem; }
+.my-feedback summary:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+.my-feedback-pagination { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; }
+.saved-label-picker { margin-block: 1rem; }
+.saved-label-picker section { margin-top: 1rem; }
+.saved-label-list { display: grid; gap: .75rem; list-style: none; padding: 0; }
+.saved-label-list .button { display: flex; flex-direction: column; align-items: flex-start; gap: .4rem; width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .my-feedback-filters { grid-template-columns: minmax(0, 1fr); } }

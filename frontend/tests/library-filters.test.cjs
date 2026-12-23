@@ -99,3 +99,38 @@ test("Недоступное определение браузерного по�
   assert.equal(filters.libraryTimezone("Asia/Tokyo"), "Asia/Tokyo");
   assert.equal(filters.libraryTimezone("Unknown/Nowhere"), "Europe/Moscow");
 });
+
+test("Фильтр собственной оценки вкуса сохраняется в страницах и возврате", () => {
+  for (const taste of ["high", "medium", "low", "unrated"]) {
+    const values = read("taste=" + taste + "&mode=from_products&difficulty_min=2");
+    assert.equal(filters.validateLibraryFilters(values), "");
+    for (const path of ["/favorites", "/history"]) {
+      const url = filters.libraryUrl(path, "рис", 2, values);
+      assert.equal(new URL(url, "https://smartbite.invalid").searchParams.get("taste"), taste);
+      assert.equal(filters.libraryReturn(url), url);
+    }
+  }
+  assert.equal(filters.libraryParams("", 1, read("taste=any")).has("taste"), false);
+  assert.equal(filters.libraryUrl("/history", "", 1, read()), "/history");
+  for (const taste of ["HIGH", "liked", "5", "unknown"]) {
+    assert.match(filters.validateLibraryFilters(read("taste=" + taste)), /оценку вкуса/);
+  }
+});
+
+
+test("Порядок сохраняется в URL, страницах и возврате, но не становится фильтром", () => {
+  for (const sort of ["oldest", "time_asc", "difficulty_asc", "kcal_asc", "protein_desc"]) {
+    const values = read("sort=" + sort);
+    assert.equal(filters.validateLibraryFilters(values), "");
+    assert.equal(filters.hasLibraryFilters(values), false);
+    const url = filters.libraryUrl("/favorites", "рис", 3, values);
+    assert.equal(new URL(url, "https://smartbite.invalid").searchParams.get("sort"), sort);
+    assert.equal(filters.libraryReturn(url), url);
+    assert.equal(filters.hasLibraryFilters(read("sort=" + sort + "&taste=high")), true);
+  }
+  assert.equal(filters.libraryUrl("/history", "", 1, read("sort=newest")), "/history");
+  assert.equal(filters.libraryUrl("/history", "", 1, read()), "/history");
+  for (const value of ["rating", "TIME_ASC", "created_at desc", "protein_desc;delete"]) {
+    assert.match(filters.validateLibraryFilters(read("sort=" + encodeURIComponent(value))), /порядок рецептов/);
+  }
+});

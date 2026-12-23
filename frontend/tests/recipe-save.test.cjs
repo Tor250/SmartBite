@@ -122,7 +122,7 @@ function harness(options = {}) {
       api(url, init = {}, token) {
       const call = { url, init, token };
       calls.push(call);
-      if (url === "/api/generation/options") return Promise.resolve([]);
+      if (url === "/api/generation/options") return Promise.resolve(options.providers || []);
       if (url === "/api/generation/capabilities") return Promise.resolve({ health_context_available: false });
       if (url === "/api/profile") return Promise.resolve({ ...PROFILE, email: storage.get("smartbite-email") });
       if (url.startsWith("/api/recipes/page")) return Promise.resolve({ items: [] });
@@ -132,7 +132,7 @@ function harness(options = {}) {
     } },
   };
   for (const name of ["FeedbackDialog", "RecipeLibrary", "CookingOptions", "NutritionPanel", "RecipeFeedback", "RecipeDifficulty",
-    "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions"]) dependencies["./" + name] = { default: Empty };
+    "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions", "FeedbackReports"]) dependencies["./" + name] = { default: Empty };
   dependencies["./RecipeDifficulty"] = { default: PersonalDifficulty };
   dependencies["./FeedbackDialog"] = { default: Feedback };
   const Workspace = load("Workspace.tsx", dependencies, {
@@ -574,3 +574,213 @@ for (const [label, scope] of refinementChoices) {
     h.unmount();
   });
 }
+
+function personalIdeaAction(h) {
+  const node = walk(h.render()).find((node) => typeof node.props.onIdea === "function");
+  assert.ok(node, "Библиотека должна получить действие новой идеи");
+  return node.props.onIdea;
+}
+
+test("Новая идея из библиотеки сохраняет все условия и ждёт явной генерации", async () => {
+  const h = await ready({ providers: [
+    { id: "default", name: "По настройкам сервера", available: true },
+    { id: "gemini", name: "Gemini", available: true },
+  ] });
+  await h.navigate("/");
+  const providerField = walk(h.render()).find((node) => node.type === "select" && node.props.id === "request-provider");
+  assert.ok(providerField);
+  assert.ok(walk(providerField).some((node) => node.type === "option" && node.props.value === "gemini" && !node.props.disabled));
+  providerField.props.onChange({ target: { value: "gemini" } });
+  const reviewLabel = walk(h.render()).find((node) => node.type === "label" && node.props.className === "profile-toggle request-review");
+  const reviewField = walk(reviewLabel).find((node) => node.type === "input" && node.props.type === "checkbox");
+  assert.ok(reviewField); reviewField.props.onChange({ target: { checked: true } });
+  await h.settle();
+  assert.equal(walk(h.render()).find((node) => node.props.id === "request-provider").props.value, "gemini");
+  assert.equal(walk(h.render()).find((node) => node.type === "input" && node.props.type === "checkbox").props.checked, true);
+  await h.navigate("/favorites");
+  const before = h.calls.length, focuses = h.focuses.length;
+  personalIdeaAction(h)(); await h.settle();
+  assert.equal(h.navigations.at(-1), "/"); assert.equal(h.calls.length, before);
+  assert.equal(h.focuses.length, focuses);
+  await h.navigate("/");
+  assert.equal(h.wishes().props.value, "На двоих\nнеострое\nСоус отдельно");
+  assert.deepEqual(h.focuses.slice(focuses), [{ id: "recipe-wishes", preventScroll: true }]);
+  assert.equal(h.range().props.minimum, 1); assert.equal(h.range().props.maximum, 4);
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const call = h.calls.findLast((call) => call.url === "/api/recipes/generate"); assert.ok(call);
+  const body = JSON.parse(call.init.body);
+  assert.equal(body.mode, "preferences"); assert.equal(body.description, "На двоих\nнеострое\nСоус отдельно");
+  assert.equal(body.products_text, "рис"); assert.deepEqual(body.exclusions, ["молоко"]);
+  assert.deepEqual(body.equipment, ["кастрюля"]); assert.equal(body.difficulty_min, 1); assert.equal(body.difficulty_max, 4);
+  assert.equal(body.provider, "gemini"); assert.equal(body.ai_review_enabled, true); assert.equal(call.token, OWNER.token);
+  await h.resolve(call, { ...recipe, mode: "preferences" }); h.unmount();
+});
+
+test("Пустые пожелания получают редактируемую идею; после отказа форма остаётся доступной", async () => {
+  const h = await ready(); await h.navigate("/"); await h.mood();
+  h.wishes().props.onChange({ target: { value: "" } }); await h.settle();
+  await h.navigate("/favorites"); personalIdeaAction(h)(); await h.settle(); await h.navigate("/");
+  assert.match(h.wishes().props.value, /Предложи новый рецепт с учётом моих включённых вкусов и оценок/);
+  const edited = "Творог  и греческий йогурт\n\nНа двоих ";
+  h.wishes().props.onChange({ target: { value: edited } }); h.range().props.onChange(2, 4); await h.settle();
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const call = h.calls.findLast((call) => call.url === "/api/recipes/generate"); assert.ok(call);
+  await h.reject(call, new ApiError("Временная ошибка", 503));
+  assert.equal(h.wishes().props.value, edited);
+  h.range().props.onChange(1, 3); await h.settle();
+  assert.equal(h.range().props.minimum, 1); assert.equal(h.range().props.maximum, 3);
+  h.unmount();
+});
+
+test("Повторный переход к новой идее не дописывает пожелания заново", async () => {
+  const h = await ready(); await h.navigate("/favorites"); personalIdeaAction(h)(); await h.settle();
+  await h.navigate("/"); const value = h.wishes().props.value;
+  await h.navigate("/favorites"); personalIdeaAction(h)(); await h.settle(); await h.navigate("/");
+  assert.equal(h.wishes().props.value, value);
+  assert.equal(h.calls.filter((call) => call.url === "/api/recipes/generate").length, 0); h.unmount();
+});
+
+test("Старое действие библиотеки не переносит пожелания после смены сессии", async () => {
+  const h = await ready(); await h.navigate("/favorites"); const action = personalIdeaAction(h);
+  const writes = h.writes, navigations = h.navigations.length;
+  h.storage.set("smartbite-token", OTHER.token); h.storage.set("smartbite-email", OTHER.email);
+  action(); await h.settle();
+  assert.equal(h.writes, writes); assert.equal(h.navigations.length, navigations);
+  h.unmount();
+});
+
+
+function feedbackReports(h) {
+  return walk(h.render()).find((node) => typeof node.props.onLogin === "function" && typeof node.props.onNew === "function" && typeof node.props.token === "string");
+}
+
+test("Страница своих обращений требует вход и не подменяется формой генерации", async () => {
+  const h = await ready({ owner: null }); await h.navigate("/feedback");
+  assert.match(h.html(), /Войдите в аккаунт/); assert.doesNotMatch(h.html(), /С чего начнём/);
+  assert.equal(feedbackReports(h), undefined); h.unmount();
+});
+
+test("Профиль открывает свои обращения, а навигация не стирает условия рецепта", async () => {
+  const h = await ready(); await h.navigate("/"); await h.mood();
+  const wishes = h.wishes().props.value, minimum = h.range().props.minimum, maximum = h.range().props.maximum;
+  const before = h.calls.length; await h.navigate("/profile");
+  const profile = walk(h.render()).find((node) => node.type === Profile); assert.ok(profile.props.onViewFeedback);
+  profile.props.onViewFeedback(); await h.settle(); assert.equal(h.navigations.at(-1), "/feedback");
+  assert.equal(h.calls.length, before); await h.navigate("/feedback");
+  const reports = feedbackReports(h); assert.ok(reports); assert.equal(reports.props.token, OWNER.token);
+  reports.props.onNew(); await h.settle(); assert.equal(h.feedback().props.token, OWNER.token);
+  h.feedback().props.onClose(); await h.settle(); await h.navigate("/");
+  assert.equal(h.wishes().props.value, wishes); assert.equal(h.range().props.minimum, minimum); assert.equal(h.range().props.maximum, maximum);
+  assert.equal(h.calls.filter((call) => call.url.includes("/recipes/generate")).length, 0); h.unmount();
+});
+
+test("Истёкшая сессия открывает повторный вход с возвратом к своим обращениям", async () => {
+  const h = await ready(); await h.navigate("/feedback");
+  feedbackReports(h).props.onLogin(OWNER.token); await h.settle();
+  assert.equal(h.storage.has("smartbite-token"), false); assert.equal(h.navigations.at(-1), "/feedback");
+  assert.ok(h.account());
+  await h.account().props.onAuthenticated({ access_token: OTHER.token, email: OTHER.email }); await h.settle();
+  assert.equal(h.storage.get("smartbite-token"), OTHER.token);
+  assert.equal(feedbackReports(h).props.token, OTHER.token); h.unmount();
+});
+
+test("Старые действия личных обращений не стирают новую сессию и не открывают форму", async () => {
+  const h = await ready(); await h.navigate("/feedback"); const props = feedbackReports(h).props;
+  const before = h.navigations.length;
+  h.storage.set("smartbite-token", OTHER.token); h.storage.set("smartbite-email", OTHER.email);
+  props.onLogin(OWNER.token); props.onNew(); await h.settle();
+  assert.equal(h.storage.get("smartbite-token"), OTHER.token); assert.equal(h.navigations.length, before);
+  assert.equal(h.feedback(), undefined); h.unmount();
+});
+
+test("Переход из отправленной формы закрывает её и открывает список без генерации", async () => {
+  const h = await ready(); await h.click("Обратная связь");
+  const before = h.calls.length, dialog = h.feedback(); assert.equal(typeof dialog.props.onViewReports, "function");
+  dialog.props.onViewReports(); await h.settle();
+  assert.equal(h.feedback(), undefined); assert.equal(h.navigations.at(-1), "/feedback"); assert.equal(h.calls.length, before); h.unmount();
+});
+
+for (const owner of [null, OWNER]) test(`Понятная HTTP 422 сохраняет пожелания, пробелы и диапазон для исправления (${owner ? "аккаунт" : "гость"})`, async () => {
+  const h = await ready({ owner }); await h.navigate("/"); await h.mood();
+  const wishes = "Синтетическое пожелание  с пробелами\nСоус отдельно\n";
+  h.wishes().props.onChange({ target: { value: wishes } }); await h.settle();
+  h.range().props.onChange(2, 4); await h.settle();
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const endpoint = owner ? "/api/recipes/generate" : "/api/v1/recipes/generate";
+  const first = h.calls.findLast((call) => call.url === endpoint); assert.ok(first);
+  const apiModule = load("api.ts", {}, { process: { env: { NEXT_PUBLIC_API_URL: "" } } });
+  const message = apiModule.requestValidationMessage([
+    { loc: ["body", "description"], type: "string_too_long", input: "PRIVATE_INPUT" },
+  ], endpoint);
+  await h.reject(first, new ApiError(message, 422));
+  assert.match(h.html(), /Пожелания к рецепту.*сократите текст/);
+  assert.doesNotMatch(h.html(), /PRIVATE_INPUT/);
+  assert.equal(h.wishes().props.value, wishes);
+  assert.equal(h.range().props.minimum, 2); assert.equal(h.range().props.maximum, 4);
+  assert.equal(h.calls.filter((call) => call.url === endpoint).length, 1);
+  const corrected = "Исправленное пожелание  с пробелами\n";
+  h.wishes().props.onChange({ target: { value: corrected } }); await h.settle();
+  h.range().props.onChange(1, 3); await h.settle();
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const retry = h.calls.findLast((call) => call.url === endpoint); assert.notEqual(retry, first);
+  assert.equal(JSON.parse(retry.init.body).description, corrected.trim());
+  assert.equal(JSON.parse(retry.init.body).difficulty_min, 1);
+  assert.equal(JSON.parse(retry.init.body).difficulty_max, 3);
+  await h.resolve(retry, { ...recipe }); h.unmount();
+});
+
+for (const owner of [null, OWNER]) test("Ошибка замены показана один раз, рецепт и ввод остаются: " + !!owner, async () => {
+  const h = await ready({ owner });
+  await h.click("Заменить рецепт");
+  const instruction = "Другой способ приготовления";
+  h.refinement().props.onChange({ target: { value: instruction } }); await h.settle();
+  const cacheBefore = h.storage.get(CACHE);
+  await h.click("Предложить другой рецепт →");
+  const call = h.calls.findLast((call) => call.url.includes("refine")); assert.ok(call);
+  await h.reject(call, new ApiError("Синтетическая ошибка состава: вода.", 422, "INVALID_INPUT", "synthetic-water-check"));
+  const html = h.html();
+  assert.equal((html.match(/Синтетическая ошибка состава: вода\./g) || []).length, 1);
+  assert.equal((html.match(/role="alert"/g) || []).length, 1);
+  assert.match(html, /Текущий рецепт остался на экране/);
+  assert.match(html, /Рис с томатом/);
+  assert.equal(h.refinement().props.value, instruction);
+  assert.equal(h.storage.get(CACHE), cacheBefore);
+  assert.equal(h.personalDifficulty().props.busy, false);
+  await h.click("Сообщить о проблеме");
+  assert.equal(h.feedback().props.context.requestId, "synthetic-water-check");
+  assert.equal(h.feedback().props.context.input.instruction, instruction);
+  h.feedback().props.onClose(); await h.settle();
+  const callsBefore = h.calls.filter((call) => call.url.includes("refine")).length;
+  await h.click("Предложить другой рецепт →");
+  const retry = h.calls.findLast((call) => call.url.includes("refine"));
+  assert.notEqual(retry, call);
+  assert.equal(h.calls.filter((call) => call.url.includes("refine")).length, callsBefore + 1);
+  await h.resolve(retry, { ...recipe });
+  assert.doesNotMatch(h.html(), /Синтетическая ошибка состава/);
+  h.unmount();
+});
+
+test("Ошибка подбора остаётся в форме без скрытой копии в прежней карточке", async () => {
+  const h = await ready();
+  await h.navigate("/");
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const call = h.calls.findLast((call) => call.url === "/api/recipes/generate"); assert.ok(call);
+  await h.reject(call, new ApiError("Синтетическая ошибка формы.", 422));
+  const html = h.html();
+  assert.equal((html.match(/Синтетическая ошибка формы\./g) || []).length, 1);
+  assert.match(html, /Ваш запрос остался в форме/);
+  assert.doesNotMatch(html, /Текущий рецепт остался на экране/);
+  h.unmount();
+});
+
+test("Ошибка открытия рецепта видна и без карточки результата", async () => {
+  const h = await ready();
+  await h.navigate("/recipes/999");
+  const call = h.calls.findLast((call) => call.url === "/api/recipes/999"); assert.ok(call);
+  await h.reject(call, new ApiError("Синтетическая ошибка открытия.", 404));
+  const html = h.html();
+  assert.equal((html.match(/Синтетическая ошибка открытия\./g) || []).length, 1);
+  assert.equal((html.match(/role="alert"/g) || []).length, 1);
+  assert.doesNotMatch(html, /Текущий рецепт остался на экране/);
+  h.unmount();
+});

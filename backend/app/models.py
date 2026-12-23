@@ -491,11 +491,23 @@ class RecipeNutritionSettings(Base):
     __table_args__ = (
         CheckConstraint("servings >= 1 AND servings <= 20", name="ck_nutrition_servings"),
         CheckConstraint("kcal_per_serving >= 0", name="ck_nutrition_kcal"),
+        CheckConstraint("protein_per_serving BETWEEN 0 AND 400000", name="ck_nutrition_protein"),
+        CheckConstraint("fat_per_serving BETWEEN 0 AND 400000", name="ck_nutrition_fat"),
+        CheckConstraint("carbs_per_serving BETWEEN 0 AND 400000", name="ck_nutrition_carbs"),
+        CheckConstraint(
+            "(protein_per_serving IS NULL AND fat_per_serving IS NULL AND carbs_per_serving IS NULL) OR "
+            "(kcal_per_serving IS NOT NULL AND protein_per_serving IS NOT NULL AND "
+            "fat_per_serving IS NOT NULL AND carbs_per_serving IS NOT NULL)",
+            name="ck_nutrition_macros_complete",
+        ),
     )
 
     recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True)
     servings: Mapped[int] = mapped_column(Integer)
     kcal_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
+    protein_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fat_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
+    carbs_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
     recipe: Mapped[Recipe] = relationship(back_populates="nutrition_settings")
     items: Mapped[list["RecipeNutritionItem"]] = relationship(
         back_populates="settings", cascade="all, delete-orphan", order_by="RecipeNutritionItem.position",
