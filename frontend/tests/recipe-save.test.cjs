@@ -784,3 +784,144 @@ test("Ошибка открытия рецепта видна и без карт
   assert.doesNotMatch(html, /Текущий рецепт остался на экране/);
   h.unmount();
 });
+
+async function beginLifecycleFlight(h, flow) {
+  if (flow === "generate") {
+    await h.navigate("/");
+    h.editProducts("рис, томат"); await h.settle();
+    void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  } else {
+    h.refinement().props.onChange({ target: { value: "Оставьте соус отдельно" } }); await h.settle();
+    await h.click("Отправить пожелание →");
+  }
+  const call = h.calls.findLast((call) => flow === "generate" ? call.url.endsWith("/generate") : call.url.includes("refine"));
+  assert.ok(call); assert.ok(call.init.signal);
+  return call;
+}
+
+for (const flow of ["generate", "refine"]) {
+  for (const owner of [null, OWNER]) {
+    for (const move of ["route", "query", "unmount"]) {
+      for (const outcome of ["success", "error"]) {
+        test(flow + ": поздний " + outcome + " после " + move + ", аккаунт=" + !!owner, async () => {
+          const h = await ready({ owner });
+          const call = await beginLifecycleFlight(h, flow);
+          const body = call.init.body;
+          if (move === "route") await h.navigate("/help");
+          if (move === "query") await h.navigate((flow === "generate" ? "/" : "/recipes/current") + "?return_to=%2Fhistory");
+          if (move === "unmount") h.unmount();
+          assert.equal(call.init.signal.aborted, true);
+          const before = { writes: h.writes, cache: h.storage.get(CACHE), nav: [...h.navigations], scrolls: [...h.scrolls] };
+          if (outcome === "success") await h.resolve(call, { ...recipe, title: "Поздний чужой результат" });
+          else await h.reject(call, new ApiError("Поздняя ошибка запроса", 503, "GENERATOR_TIMEOUT", "synthetic-late"));
+          assert.equal(h.writes, before.writes);
+          assert.equal(h.storage.get(CACHE), before.cache);
+          assert.deepEqual(h.navigations, before.nav);
+          assert.deepEqual(h.scrolls, before.scrolls);
+          assert.doesNotMatch(h.html(), /Поздний чужой результат|Поздняя ошибка запроса/);
+          assert.equal(call.init.body, body);
+          assert.equal(h.calls.filter((row) => row.url === call.url).length, 1);
+          if (move !== "unmount") h.unmount();
+        });
+      }
+    }
+    for (const outcome of ["success", "error"]) {
+      test(flow + ": смена сохранённого владельца подавляет " + outcome + ", аккаунт=" + !!owner, async () => {
+        const h = await ready({ owner });
+        const call = await beginLifecycleFlight(h, flow);
+        h.storage.set("smartbite-token", OTHER.token); h.storage.set("smartbite-email", OTHER.email);
+        const before = { cache: h.storage.get(CACHE), nav: [...h.navigations], scrolls: [...h.scrolls] };
+        if (outcome === "success") await h.resolve(call, { ...recipe, title: "Результат старого владельца" });
+        else await h.reject(call, new ApiError("Ошибка старого владельца", 401, "UNAUTHORIZED", "synthetic-previous-owner"));
+        assert.equal(h.storage.get(CACHE), before.cache);
+        assert.deepEqual(h.navigations, before.nav);
+        assert.deepEqual(h.scrolls, before.scrolls);
+        assert.doesNotMatch(h.html(), /Результат старого владельца|Ошибка старого владельца/);
+        assert.equal(h.personalDifficulty().props.busy, false);
+        await h.click("Обратная связь");
+        assert.equal(h.feedback().props.context, undefined);
+        h.unmount();
+      });
+    }
+    test(flow + ": двойной вызов обработчика отправляет один запрос, аккаунт=" + !!owner, async () => {
+      const h = await ready({ owner });
+      let action;
+      if (flow === "generate") {
+        await h.navigate("/");
+        action = h.form().props.onSubmit;
+        void action({ preventDefault() {} }); void action({ preventDefault() {} });
+      } else {
+        h.refinement().props.onChange({ target: { value: "Поясните шаг" } }); await h.settle();
+        action = h.button("Отправить пожелание →").props.onClick;
+        void action(); void action();
+      }
+      await h.settle();
+      const calls = h.calls.filter((row) => flow === "generate" ? row.url.endsWith("/generate") : row.url.includes("refine"));
+      assert.equal(calls.length, 1);
+      await h.reject(calls[0], new ApiError("Синтетический отказ", 422));
+      assert.equal(h.personalDifficulty().props.busy, false);
+      h.unmount();
+    });
+  }
+
+  test(flow + ": завершение старого запроса не снимает занятость нового", async () => {
+    const h = await ready();
+    const old = await beginLifecycleFlight(h, flow);
+    await h.navigate("/help");
+    const next = await beginLifecycleFlight(h, "generate");
+    assert.notEqual(next, old);
+    assert.equal(h.personalDifficulty().props.busy, true);
+    await h.reject(old, new ApiError("Поздняя ошибка отменённого запроса", 503));
+    assert.equal(h.personalDifficulty().props.busy, true);
+    assert.doesNotMatch(h.html(), /Поздняя ошибка отменённого запроса/);
+    await h.resolve(next, { ...recipe, title: "Новый актуальный результат" });
+    assert.equal(h.personalDifficulty().props.busy, false);
+    assert.match(h.html(), /Новый актуальный результат/);
+    assert.equal(JSON.parse(h.storage.get(CACHE)).recipe.title, "Новый актуальный результат");
+    h.unmount();
+  });
+}
+
+test("Регистр email не отменяет результат того же аккаунта", async () => {
+  const h = await ready();
+  const call = await beginLifecycleFlight(h, "generate");
+  h.storage.set("smartbite-email", OWNER.email.toUpperCase());
+  await h.resolve(call, { ...recipe, title: "Свой результат" });
+  assert.match(h.html(), /Свой результат/);
+  assert.equal(JSON.parse(h.storage.get(CACHE)).recipe.title, "Свой результат");
+  h.unmount();
+});
+
+test("Недоступная проверка сессии даёт понятную ошибку до отправки", async () => {
+  const h = await ready(); await h.navigate("/");
+  const get = h.storage.get.bind(h.storage);
+  h.storage.get = (name) => { if (name === "smartbite-token") throw new Error("synthetic storage unavailable"); return get(name); };
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  assert.equal(h.calls.filter((row) => row.url.endsWith("/generate")).length, 0);
+  assert.match(h.html(), /Сессия изменилась или недоступна/);
+  assert.doesNotMatch(h.html(), /synthetic storage unavailable/);
+  h.storage.get = get;
+  h.unmount();
+});
+
+for (const owner of [null, OWNER]) test("Доработка передаёт токен текущего владельца, аккаунт=" + !!owner, async () => {
+  const h = await ready({ owner });
+  const call = await beginLifecycleFlight(h, "refine");
+  assert.equal(call.url, owner ? "/api/recipes/refine-transient" : "/api/v1/recipes/refine");
+  assert.equal(call.token, owner?.token);
+  assert.equal(call.init.signal.aborted, false);
+  await h.resolve(call, { ...recipe });
+  assert.equal(h.personalDifficulty().props.busy, false);
+  h.unmount();
+});
+
+test("Сохранённый рецепт дорабатывается по маршруту владельца с его токеном", async () => {
+  const h = await ready({ recipe: saved() });
+  const call = await beginLifecycleFlight(h, "refine");
+  assert.equal(call.url, "/api/recipes/41/refine");
+  assert.equal(call.token, OWNER.token);
+  assert.equal(call.init.signal.aborted, false);
+  await h.resolve(call, saved(42));
+  assert.equal(JSON.parse(h.storage.get(CACHE)).recipe.id, 42);
+  h.unmount();
+});
