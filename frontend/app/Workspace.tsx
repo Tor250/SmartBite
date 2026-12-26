@@ -82,6 +82,25 @@ const RECIPE_SECTIONS = [
 ] as const;
 type RecipeSection = (typeof RECIPE_SECTIONS)[number][0];
 
+const WORKSPACE_ICONS = {
+  cook: "M5 3v6a3 3 0 0 0 6 0V3M8 3v18m11 0V3c-3 2-4 5-4 9h4",
+  book: "M6 4h12v17l-6-4-6 4z",
+  history: "M3 11a9 9 0 1 1 2 7m-2-7V5m0 6h6m3-4v5l3 2",
+  profile: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2",
+  login: "M14 4h6v16h-6m-2-12 4 4-4 4m4-4H3",
+  feedback: "M20 5H4v12h4v4l5-4h7zM8 9h8m-8 4h6",
+  analytics: "M4 20h16M7 16v-4m5 4V8m5 8V4",
+  menu: "M4 6h16M4 12h16M4 18h16",
+  expand: "m9 6 6 6-6 6",
+  collapse: "m15 6-6 6 6 6",
+  moon: "M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z",
+  sun: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42",
+};
+
+function WorkspaceIcon({ name }: { name: keyof typeof WORKSPACE_ICONS }) {
+  return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={WORKSPACE_ICONS[name]} /></svg>;
+}
+
 export default function Workspace({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -101,12 +120,19 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [aiReview, setAiReview] = useState(false);
   const [tasteScore, setTasteScore] = useState<number | null>(null);
   const [clarityScore, setClarityScore] = useState<number | null>(null);
-  function setView(next: "form" | "recipe" | "library") {
+  const [sidebarExpanded, setSidebarExpanded] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuButton = useRef<HTMLButtonElement>(null);
+  const [editReturnHref, setEditReturnHref] = useState<string | null>(null);
+  const editingRequest = view === "form" && searchParams.get("edit") === "request" && !!editReturnHref;
+  function setView(next: "form" | "library") {
     invalidateRecipeSave();
-    router.push(next === "form" ? "/" : next === "library" ? "/favorites" : recipe?.id ? `/recipes/${recipe.id}` : "/recipes/current");
+    setEditReturnHref(null);
+    router.push(next === "form" ? "/" : "/favorites");
   }
   function rememberResult(value: Recipe, source: RecipeRequest, returnTo: string | null = returnToLibrary) {
     invalidateRecipeSave();
+    setEditReturnHref(null);
     setRecipe(value); setRecipeRequest(source);
     window.sessionStorage.setItem("smartbite-current", JSON.stringify({ recipe: value, source, owner: email || "anonymous" }));
     const destination = value.id ? `/recipes/${value.id}` : "/recipes/current";
@@ -155,6 +181,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const lastGeneration = useRef<{ owner: string; context: FeedbackContext } | null>(null);
   const [loading, setLoading] = useState(false);
   const [token, setToken] = useState("");
+  const showRecent = !!token && (history.length > 0 || historyLoading || !!historyError);
   useEffect(() => { setFeedbackOpen(null); resetRecipeSections(); }, [token]);
   const [email, setEmail] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
@@ -555,6 +582,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setHistory([]);
     setHistoryLoading(false);
     setHistoryError("");
+    setEditReturnHref(null);
     setRecipe(null);
     setRecipeRequest(null);
     if (destination === "/") setView("form");
@@ -862,14 +890,30 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
   function editRequest() {
     editionFocus.current = "request";
-    setView("form");
+    invalidateRecipeSave();
+    setEditReturnHref(pathname + (returnToLibrary ? `?return_to=${encodeURIComponent(returnToLibrary)}` : ""));
+    router.push("/?edit=request");
     window.scrollTo({ top: 0, behavior: "auto" });
   }
 
   function openCurrentRecipe() {
+    if (!editingRequest || !editReturnHref) return;
     editionFocus.current = "recipe";
+    invalidateRecipeSave();
+    setEditReturnHref(null);
     setError("");
-    setView("recipe");
+    router.push(editReturnHref);
+  }
+
+  function closeMobileMenu() {
+    if (!mobileMenuOpen) return;
+    setMobileMenuOpen(false);
+    mobileMenuButton.current?.focus();
+  }
+
+  function openRequestFromMenu() {
+    closeMobileMenu();
+    setEditReturnHref(null);
   }
 
   const wishes = preferences || context ? combineRecipeWishes(description, preferences, context) : description;
@@ -908,24 +952,60 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="page-shell journal-shell" data-theme={theme} data-design={DEFAULT_DESIGN}>
+    <div className="page-shell journal-shell workspace-shell" data-theme={theme} data-design={DEFAULT_DESIGN} data-sidebar-expanded={sidebarExpanded}>
       <SkipLink contentId="workspace-main" />
-      <header className="topbar">
-        <Link className="brand" href="/" aria-label="SmartBite — главная"><span className="brand-name">SmartBite</span></Link>
-        <nav className="main-nav" aria-label="Основные разделы"><Link href="/" aria-current={view === "form" || view === "recipe" ? "page" : undefined}>Подобрать</Link>{token && <><Link href={favoritesHref} aria-current={pathname === "/favorites" ? "page" : undefined}>Избранное</Link><Link href={historyHref} aria-current={pathname === "/history" ? "page" : undefined}>История</Link></>}</nav>
-        <div className="top-actions">
-          <button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={theme === "day" ? "Включить ночную расцветку" : "Включить дневную расцветку"} title={theme === "day" ? "Ночная расцветка" : "Дневная расцветка"}>
-            {theme === "day" ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></svg>}
+      <header className="workspace-sidebar" data-mobile-open={mobileMenuOpen}
+        onKeyDown={(event) => { if (event.key === "Escape" && mobileMenuOpen) closeMobileMenu(); }}>
+        <div className="workspace-sidebar-heading">
+          <Link className="brand workspace-brand" href="/" aria-label="SmartBite — главная" onClick={openRequestFromMenu}>
+            <span className="workspace-brand-short" aria-hidden="true">SB</span>
+            <span className="brand-name workspace-brand-full" aria-hidden="true">SmartBite</span>
+          </Link>
+          <button className="workspace-sidebar-toggle workspace-desktop-toggle" type="button"
+            aria-label={sidebarExpanded ? "Свернуть меню" : "Развернуть меню"} aria-controls="workspace-menu" aria-expanded={sidebarExpanded}
+            title={sidebarExpanded ? "Свернуть меню" : "Развернуть меню"} onClick={() => setSidebarExpanded((open) => !open)}>
+            <WorkspaceIcon name={sidebarExpanded ? "collapse" : "expand"} />
           </button>
-          {token && canViewAnalytics && <button className="text-button analytics-link" onClick={() => { setAnalyticsOpen(true); void refreshAnalytics(); }}>Аналитика</button>}
-          {token ? <Link className="account-chip" href="/profile" aria-label="Мой профиль">Мой профиль</Link> : <button className="button button-outline" disabled={loading} onClick={() => { setError(""); setAccountOpen(true); }}>Войти</button>}
-          <button className="text-button feedback-open" type="button" onClick={() => setFeedbackOpen("feedback")}>Обратная связь</button>
+          <button ref={mobileMenuButton} className="workspace-sidebar-toggle workspace-mobile-toggle" type="button"
+            aria-controls="workspace-menu" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen((open) => !open)}>
+            <WorkspaceIcon name="menu" /> Меню
+          </button>
+        </div>
+        <div className="workspace-menu" id="workspace-menu">
+          <nav className="workspace-nav" aria-label="Основные разделы">
+            <Link className="workspace-nav-item" href="/" aria-current={view === "form" ? "page" : undefined} onClick={openRequestFromMenu}
+              aria-label="Подобрать" data-tip="Подобрать"><WorkspaceIcon name="cook" /><span>Подобрать</span></Link>
+            {token && <>
+              <Link className="workspace-nav-item" href={favoritesHref} aria-current={pathname === "/favorites" ? "page" : undefined} onClick={closeMobileMenu}
+                aria-label="Избранное" data-tip="Избранное"><WorkspaceIcon name="book" /><span>Избранное</span></Link>
+              <Link className="workspace-nav-item" href={historyHref} aria-current={pathname === "/history" ? "page" : undefined} onClick={closeMobileMenu}
+                aria-label="История" data-tip="История"><WorkspaceIcon name="history" /><span>История</span></Link>
+              <Link className="workspace-nav-item" href="/profile" aria-current={view === "profile" ? "page" : undefined} onClick={closeMobileMenu}
+                aria-label="Мой профиль" data-tip="Мой профиль"><WorkspaceIcon name="profile" /><span>Мой профиль</span></Link>
+            </>}
+            {!token && <button className="workspace-nav-item" type="button" disabled={loading}
+              onClick={() => { closeMobileMenu(); setError(""); setAccountOpen(true); }}
+              aria-label="Войти" data-tip="Войти"><WorkspaceIcon name="login" /><span>Войти</span></button>}
+          </nav>
+          <div className="workspace-sidebar-actions">
+            {token && canViewAnalytics && <button className="workspace-nav-item" type="button"
+              onClick={() => { closeMobileMenu(); setAnalyticsOpen(true); void refreshAnalytics(); }}
+              aria-label="Аналитика" data-tip="Аналитика"><WorkspaceIcon name="analytics" /><span>Аналитика</span></button>}
+            <button className="workspace-nav-item" type="button" onClick={() => { closeMobileMenu(); setFeedbackOpen("feedback"); }}
+              aria-label="Обратная связь" data-tip="Обратная связь"><WorkspaceIcon name="feedback" /><span>Обратная связь</span></button>
+            <button className="workspace-nav-item" type="button" onClick={toggleTheme}
+              aria-label={theme === "day" ? "Включить ночную расцветку" : "Включить дневную расцветку"}
+              data-tip={theme === "day" ? "Ночная тема" : "Дневная тема"}>
+              <WorkspaceIcon name={theme === "day" ? "moon" : "sun"} /><span>{theme === "day" ? "Ночная тема" : "Дневная тема"}</span>
+            </button>
+          </div>
         </div>
       </header>
       {feedbackOpen && <FeedbackDialog token={token || undefined}
         context={lastGeneration.current?.owner === token ? lastGeneration.current.context : undefined}
         initialKind={feedbackOpen} onClose={() => setFeedbackOpen(null)} onViewReports={token ? openMyFeedback : undefined} />}
 
+      <div className="workspace-content">
       <main id="workspace-main" tabIndex={-1} className="main-content">
       {analyticsOpen && token && canViewAnalytics && <section className="analytics-panel" aria-label="Аналитика SmartBite">
         <div className="analytics-title"><div><p className="section-overline">СВОДКА</p><h2>Как пользуются SmartBite</h2></div><button className="text-button" onClick={() => setAnalyticsOpen(false)}>Закрыть</button></div>
@@ -941,13 +1021,13 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             <BookSuggestions token={token} returnTo="/recommendations" onOpen={openHistory} onIdea={startPersonalIdea} />
           </section>
         ) : <RecipeLibrary token={token} kind={pathname === "/favorites" ? "saved" : "history"} onOpen={openHistory} onNew={() => setView("form")} />
-      ) : view === "form" ? <div className="content-grid journal-grid edition-cover show-form" id="top">
+      ) : view === "form" ? <div className={`content-grid journal-grid edition-cover show-form${showRecent ? " edition-with-recent" : ""}`} id="top">
         <section className="form-panel" aria-labelledby="request-title">
           <div className="edition-request-heading">
-            {recipe && <button className="text-button edition-current-link" type="button" onClick={openCurrentRecipe} disabled={loading || recipeAction}>К текущему рецепту →</button>}
             <div className="edition-art" aria-hidden="true" />
             <h1 id="request-title" tabIndex={-1}>Что приготовим?</h1>
             <p className="edition-intro">Из продуктов дома или по настроению.</p>
+            {recipe && editingRequest && <button className="text-button edition-current-link" type="button" onClick={openCurrentRecipe} disabled={loading || recipeAction}>К текущему рецепту →</button>}
           </div>
 
           <form onSubmit={submit} className="edition-request-form">
@@ -1010,9 +1090,25 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
           </form>
           <div className="edition-request-notes">
             <p className="account-hint">Ввод и результат проверки сохраняются в закрытом журнале диагностики до 7 дней. Не указывайте пароли и коды доступа.</p>
-            <p className="account-hint">{token ? profileData.save_history ? `История сохранится в аккаунте ${email}` : "История отключена: результат можно сохранить вручную." : <>Можно попробовать без входа. <button type="button" onClick={() => setAccountOpen(true)}>Войдите</button>, чтобы сохранять историю и отзывы.</>}</p>
+            <p className="account-hint">{token ? profileData.save_history ? "Новые рецепты сохраняются в вашей истории." : "История отключена: результат можно сохранить вручную." : <>Можно попробовать без входа. <button type="button" onClick={() => setAccountOpen(true)}>Войдите</button>, чтобы сохранять историю и отзывы.</>}</p>
           </div>
         </section>
+        {showRecent && <aside className="history-section edition-recent" aria-labelledby="recent-recipes-title">
+          <div className="history-heading">
+            <div><p className="section-overline">ВАШИ ИДЕИ</p><h2 id="recent-recipes-title">Недавние рецепты</h2></div>
+            <Link className="text-button" href="/history">Вся история →</Link>
+          </div>
+          {historyError && <div className="error-box" role="alert">{historyError}<button type="button" className="text-button" onClick={() => setAccountRefresh((value) => value + 1)}>Повторить загрузку</button></div>}
+          {historyLoading ? <p role="status">Загружаем историю…</p> : history.length > 0 && <ul className="history-list">
+            {history.slice(0, 3).map((item) => <li key={item.id}>
+              <button className="history-item" disabled={loading} type="button" onClick={() => openHistory(item)}>
+                <span className="history-bullet" aria-hidden="true"><WorkspaceIcon name="cook" /></span>
+                <span><strong>{item.title}</strong><small>{item.mode === "from_products" ? "Из продуктов дома" : "По пожеланиям"}</small></span>
+                <span className="history-arrow" aria-hidden="true">↗</span>
+              </button>
+            </li>)}
+          </ul>}
+        </aside>}
       </div> : <div className="content-grid journal-grid edition-single show-recipe" id="top">
         {recipe && recipeMatchesRoute ? <section className="result-panel" aria-labelledby="recipe-title">
           <article className="recipe-result" id="recipe-result">
@@ -1085,13 +1181,12 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         </section> : loading || !authReady ? <p role="status">Открываем рецепт…</p> : !error ? <section className="edition-unavailable"><h1>Рецепт недоступен</h1><p>Подберите новый рецепт или откройте сохранённый из книги.</p><Link className="button button-primary" href="/">К подбору</Link></section> : null}
       </div>}
 
-      {token && view === "form" && <section className="history-section"><div className="history-heading"><div><p className="section-overline">ВАШИ ИДЕИ</p><h2>Недавние рецепты</h2></div><button className="text-button" type="button" onClick={() => router.push("/history")}>Вся история →</button></div>{historyError && <div className="error-box" role="alert">{historyError}<button type="button" className="text-button" onClick={() => setAccountRefresh((value) => value + 1)}>Повторить загрузку</button></div>}{historyLoading ? <p role="status">Загружаем историю…</p> : history.length ? <div className="history-list">{history.slice(0, 6).map((item) => <button className="history-item" disabled={loading} type="button" key={item.id} onClick={() => openHistory(item)}><span className="history-bullet">✳</span><span><strong>{item.title}</strong><small>{item.mode === "from_products" ? "Из продуктов дома" : "По пожеланиям"}</small></span><span className="history-arrow">↗</span></button>)}</div> : !historyError && <p className="history-empty">Сгенерируйте первый рецепт — он появится здесь.</p>}</section>}
-
       </main>
       <footer>
         {view === "form" && <p className="edition-safety-footer">{EXCLUSION_NOTICE}</p>}
         <div className="footer"><Link className="brand footer-brand" href="/"><span className="brand-name">SmartBite</span></Link><Link href="/help" aria-current={view === "help" ? "page" : undefined}>Как это работает</Link><span>Рецепты требуют проверки перед приготовлением.</span></div>
       </footer>
+      </div>
 
       {notice && <div className="toast" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Закрыть уведомление">×</button></div>}
       {children}
