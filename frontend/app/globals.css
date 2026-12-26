@@ -842,7 +842,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   line-height: 1.05;
   letter-spacing: -.045em;
 }
-.journal-shell .edition-desk #request-title { font-size: clamp(2rem, 3vw, 2.75rem); }
 .edition-intro { margin: 12px 0 0; max-width: 34ch; color: var(--muted); line-height: 1.5; }
 .journal-shell .journal-grid .mode-switch {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -896,7 +895,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .journal-shell .journal-grid .safety-note > span { margin-top: 4px; }
 .journal-shell .journal-grid .account-hint { text-align: left; }
 .journal-shell .journal-grid .submit-button { min-height: 50px; padding-inline: 16px; }
-.journal-shell .compact-recipe-link { min-height: 44px; margin-bottom: 13px; }
+.journal-shell .edition-current-link { min-height: 44px; margin-bottom: 13px; }
 .journal-shell .edition-art {
   display: none;
   width: 100%;
@@ -968,17 +967,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 @media (min-width: 1000px) {
   .journal-shell .journal-grid.edition-cover { grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr); }
   .journal-shell .edition-art { display: block; }
-  .journal-shell .journal-grid.edition-desk { grid-template-columns: minmax(300px, .75fr) minmax(0, 1.25fr); }
-  .journal-shell .journal-grid.edition-desk .form-panel,
-  .journal-shell .journal-grid.edition-desk .result-panel { display: block; }
-  .journal-shell .compact-recipe-link { display: none; }
 }
 @media (min-width: 1250px) {
   .journal-shell .recipe-result .result-columns { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 26px; }
 }
 @media (max-width: 999px) {
   .journal-shell .journal-grid { max-width: 680px; margin-inline: auto; }
-  .journal-shell .journal-grid.show-recipe + .history-section { display: none; }
 }
 @media (max-width: 760px) {
   .journal-shell .topbar { grid-template-columns: minmax(0, 1fr); gap: 6px; padding-block: 14px; }
@@ -990,4 +984,45 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .journal-shell .journal-grid .mode-switch { grid-template-columns: minmax(0, 1fr); }
   .journal-shell .recipe-actions > .recipe-delete { margin-inline-start: 0; }
   .journal-shell .recipe-actions > .button { width: 100%; }
+}
+
+/* Рецепт занимает собственную страницу, а поиск остаётся компактным. */
+.journal-shell .journal-grid.edition-single { max-width: none; margin-inline: 0; }
+.journal-shell .edition-single .recipe-result { padding: clamp(18px, 4vw, 48px); }
+.journal-shell .edition-single .recipe-library-back { min-height: 44px; margin-bottom: 12px; }
+.journal-shell .library-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.journal-shell .library-back { margin-bottom: 18px; }
+.journal-shell .library-filter-builder {
+  padding: 14px 0 18px;
+  margin: 20px 0 26px;
+  border: 0;
+  border-block: 1px solid var(--line);
+}
+.journal-shell .library-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 14px;
+}
+.journal-shell .library-filter-bar .library-search { flex: 1 1 16rem; width: auto; margin: 0; }
+.journal-shell :is(.library-reset, .library-remove-filter) { min-height: 44px; }
+.journal-shell .library-filter-summary { margin: 10px 0 0; font-size: .9375rem; color: var(--ink-muted); }
+.journal-shell #library-filter-editor:not([hidden]) { margin-top: 16px; }
+.journal-shell .library-filter-pickers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin-bottom: 10px;
+}
+.journal-shell :is(.library-filter-grid, .library-filter-pickers) > * { min-width: 0; }
+.journal-shell .library-remove-filter { margin-top: 6px; }
+.journal-shell .library-filter-builder .filter-actions { margin-top: 12px; }
+@media (max-width: 560px) {
+  .journal-shell .library-filter-bar .library-search { flex-basis: 100%; }
+  .journal-shell .library-filter-pickers { grid-template-columns: minmax(0, 1fr); }
 }

@@ -82,7 +82,6 @@ function harness(address = "/history?q=рис", token = "synthetic-owner") {
     react: hooks,
     "next/link": { default: (values) => React.createElement("a", values, values.children) },
     "next/navigation": { useRouter: () => router, useSearchParams: () => new URLSearchParams(currentUrl.search) },
-    "./BookSuggestions": { default: () => React.createElement("section", { "data-synthetic-suggestions": true }) },
     "./recipe-library": library, "./recipe-context": context, "./library-filters": filters,
     "./api": { api: (url, init, owner) => {
       let resolve, reject;
@@ -134,6 +133,17 @@ function harness(address = "/history?q=рис", token = "synthetic-owner") {
       assert.ok(found, "Нет кнопки: " + label);
       return found;
     },
+    async openFilters() {
+      const toggle = walk(tree).find((node) => node.props.id === "library-filter-toggle");
+      assert.ok(toggle);
+      if (!toggle.props["aria-expanded"]) { toggle.props.onClick(); await settle(); }
+    },
+    async addFilter(group) {
+      await this.openFilters();
+      const picker = walk(tree).find((node) => node.props.id === "library-filter-type");
+      assert.ok(picker);
+      picker.props.onChange({ target: { value: group } }); await settle();
+    },
     runTimers() { const queued = [...timers.values()]; timers.clear(); for (const callback of queued) callback(); },
     unmount() { for (const slot of slots) slot?.cleanup?.(); pending.clear(); },
   };
@@ -180,6 +190,7 @@ test("Изменение фильтра требует применения, с�
   await h.settle();
   h.requests[0].resolve(result([row(1)], { page: 2, pages: 2, total: 13 }));
   await h.settle();
+  await h.addFilter("mode");
   const modeLabel = walk(h.tree).find((node) => node.type === "label" && text(node).includes("Как подбирали рецепт"));
   const mode = walk(modeLabel).find((node) => node.type === "select");
   mode.props.onChange({ target: { value: "preferences" } });
@@ -298,6 +309,7 @@ test("Выбор оценки вкуса применяется явно, сох
   const h = harness("/favorites?page=2&q=рис&difficulty_min=2&time_max=30");
   await h.settle();
   h.requests[0].resolve(result([row(1)], { page: 2, total: 14, pages: 2 })); await h.settle();
+  await h.addFilter("taste");
   const label = walk(h.tree).find((node) => node.type === "label" && text(node).startsWith("Моя оценка вкуса"));
   const select = walk(label).find((node) => node.type === "select"); assert.ok(select);
   assert.deepEqual(walk(select).filter((node) => node.type === "option").map((node) => node.props.value),
@@ -341,6 +353,7 @@ test("Смена фильтра вкуса скрывает прежний ре�
 test("БЖУ задаются явно: дробь и ноль доходят до запроса, страниц и возврата", async () => {
   const h = harness("/favorites?page=2&q=рис&taste=high&kcal_max=500"); await h.settle();
   h.requests[0].resolve(result([row(1)], { page: 2, total: 14, pages: 2 })); await h.settle();
+  for (const group of ["protein", "fat", "carbs"]) await h.addFilter(group);
   const input = (label) => walk(h.tree).find((node) => node.type === "input" && node.props["aria-label"] === label);
   const changes = [["Белки от, граммов на порцию", "20.05"], ["Жиры до, граммов на порцию", "0"], ["Углеводы до, граммов на порцию", "60"]];
   for (const [label, value] of changes) {
@@ -348,7 +361,7 @@ test("БЖУ задаются явно: дробь и ноль доходят д
     input(label).props.onChange({ target: { value } }); await h.settle();
   }
   assert.equal(h.navigations.length, 0); assert.equal(h.requests.length, 1);
-  assert.ok(walk(h.tree).some((node) => node.type === "details" && node.props.open));
+  assert.equal(walk(h.tree).filter((node) => ["protein", "fat", "carbs"].includes(node.props["data-filter-type"])).length, 3);
   walk(h.tree).find((node) => node.type === "form").props.onSubmit({ preventDefault() {} });
   const address = h.navigations.at(-1).href, query = new URL(address, "https://smartbite.invalid").searchParams;
   for (const [key, value] of Object.entries({ protein_min: "20.05", fat_max: "0", carbs_max: "60", taste: "high", q: "рис", kcal_max: "500" })) assert.equal(query.get(key), value);
@@ -371,6 +384,7 @@ test("БЖУ задаются явно: дробь и ноль доходят д
 test("Неполный расчёт с диапазоном БЖУ даёт понятную ошибку, после исправления можно применить фильтр", async () => {
   const h = harness("/history?kcal_state=unknown"); await h.settle();
   h.requests[0].resolve(result([])); await h.settle();
+  await h.addFilter("protein");
   const protein = walk(h.tree).find((node) => node.type === "input" && node.props["aria-label"] === "Белки от, граммов на порцию");
   protein.props.onChange({ target: { value: "0" } }); await h.settle();
   const submit = () => walk(h.tree).find((node) => node.type === "form").props.onSubmit({ preventDefault() {} });
@@ -404,6 +418,7 @@ test("Карточка не выдаёт отсутствующие или по�
 test("Сортировка применяется явно, сохраняет диапазоны, страницы и возврат, затем сбрасывается", async () => {
   const h = harness("/favorites?page=2&q=рис&taste=high&protein_min=20"); await h.settle();
   h.requests[0].resolve(result([row(1)], { page: 2, total: 14, pages: 2 })); await h.settle();
+  await h.openFilters();
   const label = walk(h.tree).find((node) => node.type === "label" && text(node).startsWith("Сортировка"));
   const select = walk(label).find((node) => node.type === "select"); assert.ok(select);
   assert.deepEqual(walk(select).filter((node) => node.type === "option").map((node) => node.props.value),
@@ -427,13 +442,57 @@ test("Сортировка применяется явно, сохраняет �
   assert.ok(h.requests.every((request) => request.url.startsWith("/api/recipes/page?"))); h.unmount();
 });
 
-test("Смена порядка скрывает старый список и отсекает поздний ответ, подбор из книги остаётся", async () => {
+test("Смена порядка скрывает старый список и отсекает поздний ответ", async () => {
   const h = harness("/favorites?sort=oldest"); await h.settle(); const previous = h.requests[0];
-  assert.match(h.html(), /data-synthetic-suggestions/);
   h.update({}, "/favorites?sort=time_asc"); assert.doesNotMatch(h.html(), /class="library-card"/); await h.settle();
   assert.equal(previous.init.signal.aborted, true);
   h.requests[1].resolve(result([row(2, "Актуальный порядок")])); await h.settle();
   previous.resolve(result([row(1, "Старый порядок")])); await h.settle();
   assert.match(h.html(), /Актуальный порядок/); assert.doesNotMatch(h.html(), /Старый порядок/);
-  assert.match(h.html(), /data-synthetic-suggestions/); h.unmount();
+  assert.equal(walk(h.tree).filter((node) => node.props.className === "library-grid").length, 1); h.unmount();
+});
+
+test("Избранное показывает один список и отдельную ссылку на идеи даже без фильтров", async () => {
+  const h = harness("/favorites");
+  await h.settle();
+  h.requests[0].resolve(result([row(1, "Рецепт только один раз")]));
+  await h.settle();
+  const lists = walk(h.tree).filter((node) => node.props.className === "library-grid");
+  assert.equal(lists.length, 1);
+  assert.equal((h.html().match(/Рецепт только один раз/g) || []).length, 1);
+  assert.ok(walk(h.tree).some((node) => node.props.href === "/recommendations" && text(node) === "Идеи из книги"));
+  assert.equal(h.requests.length, 1);
+  h.unmount();
+});
+
+test("Фильтры скрыты, добавляются по одному и сохраняют черновик до применения", async () => {
+  const h = harness("/history?page=2&difficulty_min=2&time_max=30");
+  const groups = () => walk(h.tree).filter((node) => node.props["data-filter-type"]).map((node) => node.props["data-filter-type"]);
+  const toggle = () => walk(h.tree).find((node) => node.props.id === "library-filter-toggle");
+  await h.settle();
+  assert.equal(toggle().props["aria-expanded"], false);
+  assert.deepEqual(groups(), []);
+  assert.match(h.html(), /Применено:.*Сложность.*Время приготовления/);
+  await h.addFilter("taste");
+  await h.addFilter("taste");
+  assert.deepEqual(groups(), ["difficulty", "time", "taste"]);
+  const remove = walk(h.tree).find((node) => node.props["aria-label"] === "Убрать фильтр: Сложность");
+  remove.props.onClick(); await h.settle();
+  const taste = walk(walk(h.tree).find((node) => node.props["data-filter-type"] === "taste")).find((node) => node.type === "select");
+  taste.props.onChange({ target: { value: "high" } }); await h.settle();
+  toggle().props.onClick(); await h.settle();
+  assert.deepEqual(groups(), []);
+  await h.openFilters();
+  assert.deepEqual(groups(), ["time", "taste"]);
+  assert.equal(h.navigations.length, 0);
+  assert.equal(h.requests.length, 1);
+  walk(h.tree).find((node) => node.type === "form").props.onSubmit({ preventDefault() {} });
+  await h.settle();
+  const url = new URL(h.navigations.at(-1).href, "https://smartbite.invalid");
+  assert.equal(url.searchParams.get("difficulty_min"), null);
+  assert.equal(url.searchParams.get("time_max"), "30");
+  assert.equal(url.searchParams.get("taste"), "high");
+  assert.equal(url.searchParams.get("page"), null);
+  assert.equal(toggle().props["aria-expanded"], false);
+  h.unmount();
 });

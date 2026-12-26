@@ -44,6 +44,8 @@ test("Ошибочные и противоречивые диапазоны от
 test("Возврат из рецепта сохраняет только разрешённый адрес личной библиотеки", () => {
   const original = filters.libraryUrl("/favorites", "рис", 2, read("difficulty_min=2&kcal_max=500"));
   assert.equal(filters.libraryReturn(original), original);
+  assert.equal(filters.libraryReturn("/recommendations"), "/recommendations");
+  assert.equal(filters.libraryReturn("/recommendations?next=/history"), null);
   for (const value of [null, "", "//evil.test/history", "https://evil.test/history", "/history/../profile", "/history#anchor", "/profile", "/favorites/other", "javascript:alert(1)"]) {
     assert.equal(filters.libraryReturn(value), null);
   }

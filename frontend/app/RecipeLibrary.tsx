@@ -2,12 +2,15 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import BookSuggestions from "./BookSuggestions";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "./api";
 import { HistoryItem, effectiveDifficulty, libraryAvailability } from "./recipe-library";
 import { DIFFICULTY } from "./recipe-context";
-import { DEFAULT_LIBRARY_TIMEZONE, LibraryFilters, readLibraryFilters, libraryParams, libraryUrl, libraryTimezone, hasLibraryFilters, validateLibraryFilters } from "./library-filters";
+import {
+  DEFAULT_LIBRARY_TIMEZONE, LIBRARY_FILTER_GROUPS, LIBRARY_FILTER_TYPES, type LibraryFilterGroup, type LibraryFilters,
+  readLibraryFilters, libraryParams, libraryUrl, libraryTimezone, hasLibraryFilters, validateLibraryFilters,
+  libraryFilterGroups, withoutLibraryFilter,
+} from "./library-filters";
 
 type RecipePage = { items: HistoryItem[]; total: number; pages: number; page: number; page_size: number };
 type LibrarySnapshot = {
@@ -68,9 +71,8 @@ export function UnavailableRecipeCard({ recipeId, token, availability, createdAt
   </article>;
 }
 
-export default function RecipeLibrary({ token, kind, onOpen, onNew, onIdea }: {
+export default function RecipeLibrary({ token, kind, onOpen, onNew }: {
   token: string; kind: "saved" | "history"; onOpen: (item: HistoryItem, returnTo?: string) => void; onNew: () => void;
-  onIdea?: () => void;
 }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -82,6 +84,8 @@ export default function RecipeLibrary({ token, kind, onOpen, onNew, onIdea }: {
   const selected = useMemo(() => readLibraryFilters(new URLSearchParams(currentParams), browserTimezone || DEFAULT_LIBRARY_TIMEZONE), [currentParams, browserTimezone]);
   const [query, setQuery] = useState(q);
   const [filters, setFilters] = useState<LibraryFilters>(selected);
+  const [groups, setGroups] = useState(() => libraryFilterGroups(selected));
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [filterError, setFilterError] = useState("");
   const [snapshot, setSnapshot] = useState<LibrarySnapshot | null>(null);
   const [retry, setRetry] = useState(0);
@@ -96,13 +100,22 @@ export default function RecipeLibrary({ token, kind, onOpen, onNew, onIdea }: {
   const filtered = Boolean(q || hasLibraryFilters(selected));
   const draftFilters = libraryParams("", 1, filters).toString();
   const selectedFilters = libraryParams("", 1, selected).toString();
+  const activeGroups = libraryFilterGroups(selected);
+  const sorted = Boolean(selected.sort && selected.sort !== "newest");
+  const dirtyFilters = draftFilters !== selectedFilters;
+  const hasAppliedOptions = activeGroups.length > 0 || sorted;
   useEffect(() => { setBrowserTimezone(libraryTimezone()); }, []);
-  useEffect(() => { setQuery(q); setFilters(selected); setFilterError(""); }, [q, selected, kind]);
+  useEffect(() => { setQuery(q); }, [q, kind, token]);
   useEffect(() => {
-    if (query.trim() === q || draftFilters !== selectedFilters) return;
+    const next = readLibraryFilters(new URLSearchParams(selectedFilters));
+    setFilters(next); setGroups(libraryFilterGroups(next)); setFilterError("");
+  }, [selectedFilters, kind, token]);
+  useEffect(() => { setFiltersOpen(false); }, [kind, token]);
+  useEffect(() => {
+    if (query.trim() === q || (filtersOpen && dirtyFilters)) return;
     const timer = setTimeout(() => router.replace(libraryUrl(path, query, 1, selected), { scroll: false }), 300);
     return () => clearTimeout(timer);
-  }, [query, q, draftFilters, selectedFilters, path, selected, router]);
+  }, [query, q, filtersOpen, dirtyFilters, path, selected, router]);
   useEffect(() => {
     if (!browserTimezone) return;
     const controller = new AbortController();
@@ -120,45 +133,106 @@ export default function RecipeLibrary({ token, kind, onOpen, onNew, onIdea }: {
   }, [token, kind, requestParams, retry, browserTimezone]);
   function apply(event: FormEvent) {
     event.preventDefault();
+    if (!filtersOpen) {
+      router.replace(libraryUrl(path, query, 1, selected), { scroll: false });
+      return;
+    }
     const applied = { ...filters, timezone: filters.timezone || browserTimezone || DEFAULT_LIBRARY_TIMEZONE };
     const problem = validateLibraryFilters(applied);
     setFilterError(problem);
-    if (!problem) router.replace(libraryUrl(path, query, 1, applied), { scroll: false });
+    if (problem) return;
+    setGroups(libraryFilterGroups(applied));
+    setFiltersOpen(false);
+    focusControl("library-filter-toggle");
+    router.replace(libraryUrl(path, query, 1, applied), { scroll: false });
   }
   function change(key: keyof LibraryFilters, value: string) {
     setFilters((current) => ({ ...current, [key]: value })); setFilterError("");
   }
+  function focusControl(id: string) {
+    if (typeof document !== "undefined") document.getElementById(id)?.focus();
+  }
+  function addFilter(value: string) {
+    const group = LIBRARY_FILTER_TYPES.find((key) => key === value);
+    if (group) setGroups((current) => current.includes(group) ? current : [...current, group]);
+  }
+  function removeFilter(group: LibraryFilterGroup) {
+    setGroups((current) => current.filter((value) => value !== group));
+    setFilters((current) => withoutLibraryFilter(current, group));
+    setFilterError("");
+    focusControl("library-filter-type");
+  }
   function reset() {
-    setQuery(""); setFilters(readLibraryFilters(new URLSearchParams())); setFilterError("");
+    setQuery(""); setFilters(readLibraryFilters(new URLSearchParams())); setGroups([]); setFilterError("");
+    setFiltersOpen(false);
+    focusControl("library-filter-toggle");
     router.replace(path, { scroll: false });
   }
-  return <section className="library-panel" aria-labelledby="library-title">
-    <div className="library-heading"><div><p className="section-overline">ВАШИ РЕЦЕПТЫ</p><h1 id="library-title">{kind === "saved" ? "Избранное" : "История генераций"}</h1><p>{loading ? "Загружаем…" : data ? `${data.total} рецептов` : "Личная коллекция"}</p></div><button className="button button-primary" type="button" onClick={onNew}>Новый рецепт ↗</button></div>
-    {kind === "saved" && !filtered && page === 1 && <BookSuggestions token={token} returnTo={libraryUrl(path, q, page, selected)} onOpen={onOpen} onIdea={onIdea} />}
-    <form className="library-filter-form" onSubmit={apply}>
-      <label className="field library-search"><span>Найти рецепт</span><input type="search" value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} placeholder="Название или ингредиент" /></label>
-      <div className="library-filter-grid">
-        <fieldset><legend>Порядок рецептов</legend><label className="field"><span>Сортировка</span><select value={filters.sort || "newest"} onChange={(e) => change("sort", e.target.value)}><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="time_asc">Быстрее готовить</option><option value="difficulty_asc">Проще готовить</option><option value="kcal_asc">Меньше калорий на порцию</option><option value="protein_desc">Больше белка на порцию</option></select></label><small>Без оценки или полного расчёта — в конце. Личная сложность имеет приоритет.</small></fieldset>
-        <fieldset><legend>Вкус блюда</legend><label className="field"><span>Моя оценка вкуса</span><select value={filters.taste || "any"} onChange={(e) => change("taste", e.target.value)}><option value="any">Все рецепты</option><option value="high">4–5 — высокая оценка</option><option value="medium">3 — средняя оценка</option><option value="low">1–2 — низкая оценка</option><option value="unrated">Вкус ещё не оценён</option></select></label><small>Ваша оценка после приготовления. Она не зависит от сложности блюда.</small></fieldset>
-        <fieldset><legend>Режим подбора</legend><label className="field"><span>Как подбирали рецепт</span><select value={filters.mode || "any"} onChange={(e) => change("mode", e.target.value)}><option value="any">Любой режим</option><option value="from_products">Из того, что есть</option><option value="preferences">По настроению</option></select></label></fieldset>
-        <fieldset><legend>Дата создания</legend><div className="filter-range"><label className="field"><span>С даты</span><input aria-label="Дата создания с" type="date" value={filters.created_from} max={filters.created_to || undefined} onChange={(e) => change("created_from", e.target.value)} /></label><label className="field"><span>По дату</span><input aria-label="Дата создания по" type="date" value={filters.created_to} min={filters.created_from || undefined} onChange={(e) => change("created_to", e.target.value)} /></label></div><small>Обе даты включены. Можно указать только одну. Часовой пояс: {filters.timezone || browserTimezone || DEFAULT_LIBRARY_TIMEZONE}.</small></fieldset>
-        <fieldset><legend>Сложность</legend><label className="field"><span>Какие оценки показывать</span><select value={filters.difficulty_state || "any"} onChange={(e) => change("difficulty_state", e.target.value)}><option value="any">Все рецепты</option><option value="rated">С оценкой</option><option value="unknown">Без оценки</option></select></label><div className="filter-range">{(["min", "max"] as const).map((edge) => <label className="field" key={edge}><span>{edge === "min" ? "От" : "До"}</span><select aria-label={edge === "min" ? "Сложность от" : "Сложность до"} value={filters[`difficulty_${edge}`]} onChange={(e) => change(`difficulty_${edge}`, e.target.value)}><option value="">Любая</option>{DIFFICULTY.map((label, index) => <option key={label} value={index + 1}>{index + 1} — {label}</option>)}</select></label>)}</div><small>Личная оценка имеет приоритет.</small></fieldset>
-        <fieldset><legend>Калории на порцию</legend><label className="field"><span>Какие расчёты показывать</span><select value={filters.kcal_state || "any"} onChange={(e) => change("kcal_state", e.target.value)}><option value="any">Все рецепты</option><option value="complete">С полным расчётом</option><option value="unknown">Без полного расчёта</option></select></label><div className="filter-range">{(["min", "max"] as const).map((edge) => <label className="field" key={edge}><span>{edge === "min" ? "От, ккал" : "До, ккал"}</span><input aria-label={edge === "min" ? "Калории от" : "Калории до"} type="number" min="0" max="4000000" step="0.1" value={filters[`kcal_${edge}`]} onChange={(e) => change(`kcal_${edge}`, e.target.value)} placeholder="Любые" /></label>)}</div><small>По полному расчёту КБЖУ, сохранённому в рецепте, с учётом числа порций.</small></fieldset>
-        <fieldset><legend>Время приготовления</legend><div className="filter-range">{(["min", "max"] as const).map((edge) => <label className="field" key={edge}><span>{edge === "min" ? "От, мин" : "До, мин"}</span><input aria-label={edge === "min" ? "Время от" : "Время до"} type="number" min="1" max="1440" step="1" value={filters[`time_${edge}`]} onChange={(e) => change(`time_${edge}`, e.target.value)} placeholder="Любое" /></label>)}</div><small>Приблизительное время из рецепта.</small></fieldset>
-      </div>
-      <details className="library-macro-filters" open={(["protein_min", "protein_max", "fat_min", "fat_max", "carbs_min", "carbs_max"] as const).some((key) => filters[key].trim()) || undefined}>
-        <summary>Белки, жиры и углеводы на порцию</summary>
-        <p>По полному расчёту КБЖУ, сохранённому в рецепте. Можно указать только одну границу. Это фильтры вашей коллекции, а не рекомендации по питанию.</p>
-        <div className="library-filter-grid">{([["protein", "Белки"], ["fat", "Жиры"], ["carbs", "Углеводы"]] as const).map(([key, title]) => <fieldset key={key}>
-          <legend>{title} на порцию</legend>
+  function renderFilter(group: LibraryFilterGroup) {
+    switch (group) {
+      case "taste": return <><label className="field"><span>Моя оценка вкуса</span><select value={filters.taste || "any"} onChange={(e) => change("taste", e.target.value)}><option value="any">Все рецепты</option><option value="high">4–5 — высокая оценка</option><option value="medium">3 — средняя оценка</option><option value="low">1–2 — низкая оценка</option><option value="unrated">Вкус ещё не оценён</option></select></label><small>Ваша оценка после приготовления. Она не зависит от сложности блюда.</small></>;
+      case "mode": return <><label className="field"><span>Как подбирали рецепт</span><select value={filters.mode || "any"} onChange={(e) => change("mode", e.target.value)}><option value="any">Любой режим</option><option value="from_products">Из того, что есть</option><option value="preferences">По настроению</option></select></label></>;
+      case "date": return <><div className="filter-range"><label className="field"><span>С даты</span><input aria-label="Дата создания с" type="date" value={filters.created_from} max={filters.created_to || undefined} onChange={(e) => change("created_from", e.target.value)} /></label><label className="field"><span>По дату</span><input aria-label="Дата создания по" type="date" value={filters.created_to} min={filters.created_from || undefined} onChange={(e) => change("created_to", e.target.value)} /></label></div><small>Обе даты включены. Можно указать только одну. Часовой пояс: {filters.timezone || browserTimezone || DEFAULT_LIBRARY_TIMEZONE}.</small></>;
+      case "difficulty": return <><label className="field"><span>Какие оценки показывать</span><select value={filters.difficulty_state || "any"} onChange={(e) => change("difficulty_state", e.target.value)}><option value="any">Все рецепты</option><option value="rated">С оценкой</option><option value="unknown">Без оценки</option></select></label><div className="filter-range">{(["min", "max"] as const).map((edge) => <label className="field" key={edge}><span>{edge === "min" ? "От" : "До"}</span><select aria-label={edge === "min" ? "Сложность от" : "Сложность до"} value={filters[`difficulty_${edge}`]} onChange={(e) => change(`difficulty_${edge}`, e.target.value)}><option value="">Любая</option>{DIFFICULTY.map((label, index) => <option key={label} value={index + 1}>{index + 1} — {label}</option>)}</select></label>)}</div><small>Личная оценка имеет приоритет.</small></>;
+      case "kcal": return <><label className="field"><span>Какие расчёты показывать</span><select value={filters.kcal_state || "any"} onChange={(e) => change("kcal_state", e.target.value)}><option value="any">Все рецепты</option><option value="complete">С полным расчётом</option><option value="unknown">Без полного расчёта</option></select></label><div className="filter-range">{(["min", "max"] as const).map((edge) => <label className="field" key={edge}><span>{edge === "min" ? "От, ккал" : "До, ккал"}</span><input aria-label={edge === "min" ? "Калории от" : "Калории до"} type="number" min="0" max="4000000" step="0.1" value={filters[`kcal_${edge}`]} onChange={(e) => change(`kcal_${edge}`, e.target.value)} placeholder="Любые" /></label>)}</div><small>По полному расчёту КБЖУ, сохранённому в рецепте, с учётом числа порций.</small></>;
+      case "time": return <><div className="filter-range">{(["min", "max"] as const).map((edge) => <label className="field" key={edge}><span>{edge === "min" ? "От, мин" : "До, мин"}</span><input aria-label={edge === "min" ? "Время от" : "Время до"} type="number" min="1" max="1440" step="1" value={filters[`time_${edge}`]} onChange={(e) => change(`time_${edge}`, e.target.value)} placeholder="Любое" /></label>)}</div><small>Приблизительное время из рецепта.</small></>;
+      case "protein":
+      case "fat":
+      case "carbs": {
+        const title = { protein: "Белки", fat: "Жиры", carbs: "Углеводы" }[group];
+        return <>
           <div className="filter-range">{(["min", "max"] as const).map((edge) => <label className="field" key={edge}>
             <span>{edge === "min" ? "От, г" : "До, г"}</span>
-            <input aria-label={`${title} ${edge === "min" ? "от" : "до"}, граммов на порцию`} type="number" min="0" max="400000" step="any" value={filters[`${key}_${edge}`]} onChange={(e) => change(`${key}_${edge}`, e.target.value)} placeholder="Любые" />
+            <input aria-label={`${title} ${edge === "min" ? "от" : "до"}, граммов на порцию`} type="number" min="0" max="400000" step="any"
+              value={filters[`${group}_${edge}`]} onChange={(e) => change(`${group}_${edge}`, e.target.value)} placeholder="Любые" />
           </label>)}</div>
-        </fieldset>)}</div>
-      </details>
-      {filterError && <p className="error-box" role="alert">{filterError}</p>}
-      <div className="filter-actions"><button className="button button-secondary" type="submit">Применить фильтры</button><button className="text-button" type="button" onClick={reset}>Сбросить</button></div>
+          <small>По полному расчёту КБЖУ в сохранённом рецепте.</small>
+        </>;
+      }
+    }
+  }
+  return <section className="library-panel" aria-labelledby="library-title">
+    <div className="library-heading">
+      <div><p className="section-overline">ВАШИ РЕЦЕПТЫ</p><h1 id="library-title">{kind === "saved" ? "Избранное" : "История генераций"}</h1>
+        <p>{loading ? "Загружаем…" : data ? `${data.total} рецептов` : "Личная коллекция"}</p></div>
+      <div className="library-heading-actions">
+        {kind === "saved" && <Link className="button button-outline" href="/recommendations">Идеи из книги</Link>}
+        <button className="button button-primary" type="button" onClick={onNew}>Новый рецепт ↗</button>
+      </div>
+    </div>
+    <form className="library-filter-form library-filter-builder" onSubmit={apply}>
+      <div className="library-filter-bar">
+        <label className="field library-search"><span>Найти рецепт</span><input type="search" value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} placeholder="Название или ингредиент" /></label>
+        <button className="button button-outline" id="library-filter-toggle" type="button" aria-expanded={filtersOpen}
+          aria-controls="library-filter-editor" onClick={() => setFiltersOpen((open) => !open)}>
+          {filtersOpen ? "Скрыть фильтры" : hasAppliedOptions || dirtyFilters ? "Фильтры и сортировка" : "+ Добавить фильтр"}
+        </button>
+        {(filtered || sorted || dirtyFilters) && <button className="text-button library-reset" type="button" onClick={reset}>Сбросить</button>}
+      </div>
+      {hasAppliedOptions && <p className="library-filter-summary">
+        <strong>Применено:</strong> {[...activeGroups.map((group) => LIBRARY_FILTER_GROUPS[group].label), ...(sorted ? ["Сортировка"] : [])].join(" · ")}
+      </p>}
+      <div id="library-filter-editor" hidden={!filtersOpen}>
+        {filtersOpen && <>
+          <div className="library-filter-pickers">
+            <label className="field" htmlFor="library-filter-type"><span>Тип фильтра</span>
+              <select id="library-filter-type" value="" onChange={(event) => addFilter(event.target.value)} disabled={groups.length === LIBRARY_FILTER_TYPES.length}>
+                <option value="" disabled>Добавить фильтр…</option>
+                {LIBRARY_FILTER_TYPES.map((group) => <option key={group} value={group} disabled={groups.includes(group)}>{LIBRARY_FILTER_GROUPS[group].label}</option>)}
+              </select>
+            </label>
+            <label className="field"><span>Сортировка</span><select value={filters.sort || "newest"} onChange={(e) => change("sort", e.target.value)}><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="time_asc">Быстрее готовить</option><option value="difficulty_asc">Проще готовить</option><option value="kcal_asc">Меньше калорий на порцию</option><option value="protein_desc">Больше белка на порцию</option></select></label><small>Без оценки или полного расчёта — в конце. Личная сложность имеет приоритет.</small>
+          </div>
+          {groups.length > 0 && <div className="library-filter-grid">{groups.map((group) =>
+            <fieldset key={group} data-filter-type={group}>
+              <legend>{LIBRARY_FILTER_GROUPS[group].label}</legend>
+              {renderFilter(group)}
+              <button type="button" className="text-button library-remove-filter" aria-label={`Убрать фильтр: ${LIBRARY_FILTER_GROUPS[group].label}`} onClick={() => removeFilter(group)}>Убрать фильтр</button>
+            </fieldset>)}</div>}
+          {filterError && <p className="error-box" role="alert">{filterError}</p>}
+          <div className="filter-actions"><button className="button button-secondary" type="submit">Применить фильтры</button></div>
+        </>}
+      </div>
     </form>
     {error && <div className="error-box" role="alert">{error}<button className="text-button" type="button" onClick={() => setRetry(retry + 1)}>Повторить загрузку</button></div>}
     {loading ? <p role="status">Загружаем рецепты…</p> : !error && data?.items.length ? <>

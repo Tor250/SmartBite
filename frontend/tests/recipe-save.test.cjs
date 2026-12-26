@@ -131,7 +131,7 @@ function harness(options = {}) {
       return new Promise((resolve, reject) => Object.assign(call, { resolve, reject }));
     } },
   };
-  for (const name of ["FeedbackDialog", "RecipeLibrary", "CookingOptions", "NutritionPanel", "RecipeFeedback", "RecipeDifficulty",
+  for (const name of ["FeedbackDialog", "RecipeLibrary", "BookSuggestions", "CookingOptions", "NutritionPanel", "RecipeFeedback", "RecipeDifficulty",
     "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions", "FeedbackReports"]) dependencies["./" + name] = { default: Empty };
   dependencies["./RecipeDifficulty"] = { default: PersonalDifficulty };
   dependencies["./FeedbackDialog"] = { default: Feedback };
@@ -196,6 +196,7 @@ function harness(options = {}) {
     range() { const node = walk(tree).find((node) => node.type === Difficulty); assert.ok(node); return node; },
     personalDifficulty() { const node = walk(tree).find((node) => node.type === PersonalDifficulty); assert.ok(node); return node; },
     form() { const node = walk(tree).find((node) => node.type === "form"); assert.ok(node); return node; },
+    submitBusy() { return walk(h.form()).find((node) => node.type === "button" && node.props.type === "submit").props.disabled; },
     wishes() {
       const label = walk(tree).find((node) => node.type === "label" && text(node).includes("Пожелания к рецепту"));
       assert.ok(label, "Нет поля пожеланий");
@@ -577,7 +578,7 @@ for (const [label, scope] of refinementChoices) {
 
 function personalIdeaAction(h) {
   const node = walk(h.render()).find((node) => typeof node.props.onIdea === "function");
-  assert.ok(node, "Библиотека должна получить действие новой идеи");
+  assert.ok(node, "Страница идей должна получить действие новой идеи");
   return node.props.onIdea;
 }
 
@@ -597,7 +598,7 @@ test("Новая идея из библиотеки сохраняет все у
   await h.settle();
   assert.equal(walk(h.render()).find((node) => node.props.id === "request-provider").props.value, "gemini");
   assert.equal(walk(h.render()).find((node) => node.type === "input" && node.props.type === "checkbox").props.checked, true);
-  await h.navigate("/favorites");
+  await h.navigate("/recommendations");
   const before = h.calls.length, focuses = h.focuses.length;
   personalIdeaAction(h)(); await h.settle();
   assert.equal(h.navigations.at(-1), "/"); assert.equal(h.calls.length, before);
@@ -619,7 +620,7 @@ test("Новая идея из библиотеки сохраняет все у
 test("Пустые пожелания получают редактируемую идею; после отказа форма остаётся доступной", async () => {
   const h = await ready(); await h.navigate("/"); await h.mood();
   h.wishes().props.onChange({ target: { value: "" } }); await h.settle();
-  await h.navigate("/favorites"); personalIdeaAction(h)(); await h.settle(); await h.navigate("/");
+  await h.navigate("/recommendations"); personalIdeaAction(h)(); await h.settle(); await h.navigate("/");
   assert.match(h.wishes().props.value, /Предложи новый рецепт с учётом моих включённых вкусов и оценок/);
   const edited = "Творог  и греческий йогурт\n\nНа двоих ";
   h.wishes().props.onChange({ target: { value: edited } }); h.range().props.onChange(2, 4); await h.settle();
@@ -633,15 +634,15 @@ test("Пустые пожелания получают редактируему�
 });
 
 test("Повторный переход к новой идее не дописывает пожелания заново", async () => {
-  const h = await ready(); await h.navigate("/favorites"); personalIdeaAction(h)(); await h.settle();
+  const h = await ready(); await h.navigate("/recommendations"); personalIdeaAction(h)(); await h.settle();
   await h.navigate("/"); const value = h.wishes().props.value;
-  await h.navigate("/favorites"); personalIdeaAction(h)(); await h.settle(); await h.navigate("/");
+  await h.navigate("/recommendations"); personalIdeaAction(h)(); await h.settle(); await h.navigate("/");
   assert.equal(h.wishes().props.value, value);
   assert.equal(h.calls.filter((call) => call.url === "/api/recipes/generate").length, 0); h.unmount();
 });
 
 test("Старое действие библиотеки не переносит пожелания после смены сессии", async () => {
-  const h = await ready(); await h.navigate("/favorites"); const action = personalIdeaAction(h);
+  const h = await ready(); await h.navigate("/recommendations"); const action = personalIdeaAction(h);
   const writes = h.writes, navigations = h.navigations.length;
   h.storage.set("smartbite-token", OTHER.token); h.storage.set("smartbite-email", OTHER.email);
   action(); await h.settle();
@@ -837,7 +838,7 @@ for (const flow of ["generate", "refine"]) {
         assert.deepEqual(h.navigations, before.nav);
         assert.deepEqual(h.scrolls, before.scrolls);
         assert.doesNotMatch(h.html(), /Результат старого владельца|Ошибка старого владельца/);
-        assert.equal(h.personalDifficulty().props.busy, false);
+        assert.equal(flow === "generate" ? h.submitBusy() : h.personalDifficulty().props.busy, false);
         await h.click("Обратная связь");
         assert.equal(h.feedback().props.context, undefined);
         h.unmount();
@@ -859,7 +860,7 @@ for (const flow of ["generate", "refine"]) {
       const calls = h.calls.filter((row) => flow === "generate" ? row.url.endsWith("/generate") : row.url.includes("refine"));
       assert.equal(calls.length, 1);
       await h.reject(calls[0], new ApiError("Синтетический отказ", 422));
-      assert.equal(h.personalDifficulty().props.busy, false);
+      assert.equal(flow === "generate" ? h.submitBusy() : h.personalDifficulty().props.busy, false);
       h.unmount();
     });
   }
@@ -870,12 +871,13 @@ for (const flow of ["generate", "refine"]) {
     await h.navigate("/help");
     const next = await beginLifecycleFlight(h, "generate");
     assert.notEqual(next, old);
-    assert.equal(h.personalDifficulty().props.busy, true);
+    assert.equal(h.submitBusy(), true);
     await h.reject(old, new ApiError("Поздняя ошибка отменённого запроса", 503));
-    assert.equal(h.personalDifficulty().props.busy, true);
+    assert.equal(h.submitBusy(), true);
     assert.doesNotMatch(h.html(), /Поздняя ошибка отменённого запроса/);
     await h.resolve(next, { ...recipe, title: "Новый актуальный результат" });
-    assert.equal(h.personalDifficulty().props.busy, false);
+    assert.equal(h.submitBusy(), false);
+    await h.navigate(h.navigations.at(-1));
     assert.match(h.html(), /Новый актуальный результат/);
     assert.equal(JSON.parse(h.storage.get(CACHE)).recipe.title, "Новый актуальный результат");
     h.unmount();
@@ -887,6 +889,7 @@ test("Регистр email не отменяет результат того ж�
   const call = await beginLifecycleFlight(h, "generate");
   h.storage.set("smartbite-email", OWNER.email.toUpperCase());
   await h.resolve(call, { ...recipe, title: "Свой результат" });
+  await h.navigate(h.navigations.at(-1));
   assert.match(h.html(), /Свой результат/);
   assert.equal(JSON.parse(h.storage.get(CACHE)).recipe.title, "Свой результат");
   h.unmount();
@@ -926,7 +929,7 @@ test("Сохранённый рецепт дорабатывается по ма
   h.unmount();
 });
 
-test("Узкий разворот возвращает к тому же черновику без запроса и переводит фокус к открытому разделу", async () => {
+test("Рецепт и запрос открываются на разных страницах; возврат сохраняет черновик и фокус", async () => {
   const h = await ready({ owner: null });
   await h.navigate("/");
   await h.mood();
@@ -934,53 +937,92 @@ test("Узкий разворот возвращает к тому же черн
   h.wishes().props.onChange({ target: { value: draft } });
   h.range().props.onChange(2, 4);
   await h.settle();
-  const calls = h.calls.length, navigations = h.navigations.length;
+  const calls = h.calls.length;
+  assert.doesNotMatch(h.html(), /id="recipe-title"/);
   await h.click("К текущему рецепту →");
-  assert.match(h.html(), /edition-desk show-recipe/);
-  assert.match(h.html(), /Рис с томатом/);
+  assert.equal(h.navigations.at(-1), "/recipes/current");
+  await h.navigate(h.navigations.at(-1));
+  assert.match(h.html(), /<h1 id="recipe-title".*Рис с томатом/);
+  assert.doesNotMatch(h.html(), /id="request-title"|recipe-wishes/);
   await h.click("← Изменить запрос");
-  assert.match(h.html(), /edition-desk show-form/);
+  assert.equal(h.navigations.at(-1), "/");
+  await h.navigate(h.navigations.at(-1));
   assert.equal(h.wishes().props.value, draft);
   assert.equal(h.range().props.minimum, 2);
   assert.equal(h.range().props.maximum, 4);
   assert.equal(h.calls.length, calls);
-  assert.equal(h.navigations.length, navigations);
   assert.deepEqual(h.focuses.slice(-2), [
     { id: "recipe-title", preventScroll: true }, { id: "request-title", preventScroll: true },
   ]);
   h.unmount();
 });
 
-test("Повторный подбор из рабочего разворота оставляет текущий рецепт и черновик при отказе", async () => {
+test("Отказ повторного подбора оставляет черновик и ссылку на предыдущий рецепт", async () => {
   const h = await ready({ owner: null });
+  await h.navigate("/");
   const draft = "Курица,\n  помидоры";
+  const previous = h.storage.get(CACHE);
   h.editProducts(draft);
   await h.settle();
   void h.form().props.onSubmit({ preventDefault() {} });
   await h.settle();
   const call = h.calls.findLast((entry) => entry.url.endsWith("/generate"));
   assert.equal(JSON.parse(call.init.body).products_text, draft);
-  assert.equal(walk(h.form()).find((node) => node.type === "button" && node.props.type === "submit").props.disabled, true);
-  assert.match(h.html(), /Рис с томатом/);
+  assert.equal(h.submitBusy(), true);
   await h.reject(call, new ApiError("Уточните состав", 422));
-  assert.match(h.html(), /Рис с томатом/);
+  assert.equal(h.storage.get(CACHE), previous);
   assert.match(h.html(), /Уточните состав/);
   assert.match(h.html(), /Курица,\n  помидоры/);
-  assert.equal(h.button("Подобрать рецепт →").props.disabled, false);
+  assert.equal(h.submitBusy(), false);
   assert.deepEqual(h.navigations, []);
+  await h.click("К текущему рецепту →");
+  await h.navigate(h.navigations.at(-1));
+  assert.match(h.html(), /Рис с томатом/);
+  assert.doesNotMatch(h.html(), /Уточните состав/);
   h.unmount();
 });
 
-test("Дочитывание того же сохранённого рецепта сохраняет правки в форме", async () => {
+test("Дочитывание того же сохранённого рецепта сохраняет черновик на странице подбора", async () => {
   const existing = { ...saved(41), input_products: ["рис"] };
   const h = await ready({ recipe: existing });
-  await h.navigate("/recipes/41");
-  const read = h.calls.findLast((entry) => entry.url === "/api/recipes/41");
-  assert.ok(read);
+  await h.navigate("/");
   h.editProducts("Томат,\n  курица");
   await h.settle();
+  await h.click("К текущему рецепту →");
+  await h.navigate(h.navigations.at(-1));
+  const read = h.calls.findLast((entry) => entry.url === "/api/recipes/41");
+  assert.ok(read);
   await h.resolve(read, { ...existing, title: "Тёплый рис" });
   assert.match(h.html(), /Тёплый рис/);
+  assert.doesNotMatch(h.html(), /id="request-title"/);
+  await h.click("← Изменить запрос");
+  await h.navigate(h.navigations.at(-1));
   assert.match(h.html(), /Томат,\n  курица/);
+  h.unmount();
+});
+
+test("Из избранного рецепт открывается отдельно, а кнопка назад восстанавливает адрес списка", async () => {
+  const h = await ready();
+  const address = "/favorites?q=рис&page=2&kcal_max=500";
+  await h.navigate(address);
+  const component = walk(h.render()).find((node) => typeof node.props.onOpen === "function" && node.props.kind === "saved");
+  assert.ok(component);
+  void component.props.onOpen(saved(41), address);
+  await h.settle();
+  const read = h.calls.findLast((entry) => entry.url === "/api/recipes/41");
+  await h.resolve(read, saved(41));
+  const destination = h.navigations.at(-1);
+  assert.equal(new URL(destination, "https://synthetic.example.test").pathname, "/recipes/41");
+  await h.navigate(destination);
+  const reread = h.calls.findLast((entry) => entry.url === "/api/recipes/41");
+  await h.resolve(reread, saved(41));
+  assert.match(h.html(), /<h1 id="recipe-title"/);
+  assert.doesNotMatch(h.html(), /id="request-title"/);
+  await h.click("← К списку с фильтрами");
+  const back = new URL(h.navigations.at(-1), "https://synthetic.example.test");
+  assert.equal(back.pathname, "/favorites");
+  assert.equal(back.searchParams.get("q"), "рис");
+  assert.equal(back.searchParams.get("page"), "2");
+  assert.equal(back.searchParams.get("kcal_max"), "500");
   h.unmount();
 });

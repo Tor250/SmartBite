@@ -10,6 +10,7 @@ import AccountDialog from "./AccountDialog";
 import FeedbackDialog, { type FeedbackContext } from "./FeedbackDialog";
 import FeedbackReports from "./FeedbackReports";
 import RecipeLibrary from "./RecipeLibrary";
+import BookSuggestions from "./BookSuggestions";
 import CookingOptions from "./CookingOptions";
 import NutritionPanel from "./NutritionPanel";
 import RecipeFeedback from "./RecipeFeedback";
@@ -79,7 +80,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const libraryFilters = readLibraryFilters(searchParams, navigationTimezone);
   const favoritesHref = inLibrary ? libraryUrl("/favorites", searchParams.get("q") || "", 1, libraryFilters) : "/favorites";
   const historyHref = inLibrary ? libraryUrl("/history", searchParams.get("q") || "", 1, libraryFilters) : "/history";
-  const view = pathname === "/help" ? "help" : pathname === "/profile" ? "profile" : pathname === "/feedback" ? "feedback" : pathname === "/history" || pathname === "/favorites" ? "library" : pathname.startsWith("/recipes/") ? "recipe" : "form";
+  const view = pathname === "/help" ? "help" : pathname === "/profile" ? "profile" : pathname === "/feedback" ? "feedback" : pathname === "/recommendations" ? "recommendations" : pathname === "/history" || pathname === "/favorites" ? "library" : pathname.startsWith("/recipes/") ? "recipe" : "form";
   const [authReady, setAuthReady] = useState(false);
   const [profileData, setProfileData] = useState<ProfileData>(EMPTY_PROFILE);
   const [providers, setProviders] = useState<ProviderOption[]>([{ id: "default", name: "По настройкам сервера", available: true }]);
@@ -154,12 +155,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [canViewAnalytics, setCanViewAnalytics] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [theme, setTheme] = useState<ColorTheme>("day");
-  const [compactResult, setCompactResult] = useState(false);
-  const editionFocus = useRef<"request" | "recipe" | "generated" | null>(null);
-  useEffect(() => {
-    if (view !== "form") setCompactResult(false);
-    if (view !== "form" && view !== "recipe") editionFocus.current = null;
-  }, [view]);
+  const editionFocus = useRef<"request" | "recipe" | null>(null);
 
   const saveAlive = useRef(false);
   const saveRevision = useRef(0);
@@ -422,7 +418,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         body: JSON.stringify(payload), signal: flight.controller.signal,
       }, token || undefined);
       if (!recipeFlightCurrent(flight)) return;
-      editionFocus.current = "generated";
+      editionFocus.current = "recipe";
       rememberResult(result, requestAfterGeneration(payload, result));
       window.scrollTo({ top: 0, behavior: "auto" });
       setReview("");
@@ -770,6 +766,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       return;
     } finally { setLoading(false); }
     loadRecipe(current);
+    editionFocus.current = "recipe";
     rememberResult(current, requestFromRecipe(current), libraryReturn(returnTo ?? null));
   }
 
@@ -808,29 +805,24 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const recipeMatchesRoute = !!recipe && (pathname === "/recipes/current"
     || !pathname.startsWith("/recipes/") || recipe.id === Number(pathname.split("/").pop()));
 
-  const showCompactRecipe = view === "recipe" || (recipeMatchesRoute && compactResult);
-  const FormTitle = showCompactRecipe ? "h2" : "h1";
-  const RecipeTitle = showCompactRecipe ? "h1" : "h2";
-  const editionLayout = recipeMatchesRoute ? "edition-desk" : view === "form" ? "edition-cover" : "edition-single";
-
   useEffect(() => {
     const target = editionFocus.current;
     if (target === null) return;
-    if (target === "generated" ? view !== "recipe" || !recipeMatchesRoute
-      : view !== "form" || (target === "recipe") !== showCompactRecipe) return;
+    if (target === "recipe" ? view !== "recipe" || !recipeMatchesRoute : view !== "form") return;
     editionFocus.current = null;
     document.getElementById(target === "request" ? "request-title" : "recipe-title")?.focus({ preventScroll: true });
-  }, [recipe, recipeMatchesRoute, showCompactRecipe, view]);
+  }, [recipe, recipeMatchesRoute, view]);
 
   function editRequest() {
     editionFocus.current = "request";
-    if (view === "recipe") setView("form");
-    else if (compactResult) setCompactResult(false);
-    else {
-      editionFocus.current = null;
-      document.getElementById("request-title")?.focus({ preventScroll: true });
-    }
+    setView("form");
     window.scrollTo({ top: 0, behavior: "auto" });
+  }
+
+  function openCurrentRecipe() {
+    editionFocus.current = "recipe";
+    setError("");
+    setView("recipe");
   }
 
   return (
@@ -858,18 +850,24 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       </section>}
 
       {view === "recipe" && error && !accountOpen && !recipeMatchesRoute && <div className="error-box" role="alert">{error}<button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
-      {view === "help" ? <HelpPage /> : view === "profile" || view === "library" || view === "feedback" || (view === "recipe" && pathname !== "/recipes/current") && !token ? (
-        !authReady || historyLoading ? <p role="status">Загружаем личные данные…</p> : !token ? <section className="library-empty"><h1>Войдите в аккаунт</h1><p>Профиль, история, избранное и обращения доступны после входа.</p><button className="button button-primary" onClick={() => setAccountOpen(true)}>Войти</button></section> : view === "feedback" ? <FeedbackReports token={token} onNew={newFeedbackFromHistory} onLogin={repeatFeedbackLogin} /> : view === "profile" ? <ProfilePage profile={profileData} providers={providers} healthContextAvailable={healthContextAvailable} onSave={saveFullProfile} onDelete={deleteFullAccount} onLogout={logout} onViewFeedback={openMyFeedback} loading={loading || profileData.email !== email} /> : <RecipeLibrary token={token} kind={pathname === "/favorites" ? "saved" : "history"} onOpen={openHistory} onNew={() => setView("form")} onIdea={startPersonalIdea} />
-      ) : <div className={`content-grid journal-grid ${editionLayout} ${showCompactRecipe ? "show-recipe" : "show-form"}`} id="top">
+      {view === "help" ? <HelpPage /> : view === "profile" || view === "library" || view === "feedback" || view === "recommendations" || (view === "recipe" && pathname !== "/recipes/current") && !token ? (
+        !authReady || historyLoading ? <p role="status">Загружаем личные данные…</p> : !token ? <section className="library-empty"><h1>Войдите в аккаунт</h1><p>Профиль, история, избранное и обращения доступны после входа.</p><button className="button button-primary" onClick={() => setAccountOpen(true)}>Войти</button></section> : view === "feedback" ? <FeedbackReports token={token} onNew={newFeedbackFromHistory} onLogin={repeatFeedbackLogin} /> : view === "profile" ? <ProfilePage profile={profileData} providers={providers} healthContextAvailable={healthContextAvailable} onSave={saveFullProfile} onDelete={deleteFullAccount} onLogout={logout} onViewFeedback={openMyFeedback} loading={loading || profileData.email !== email} /> : view === "recommendations" ? (
+          <section aria-labelledby="recommendations-title" className="library-panel">
+            <Link href="/favorites" className="button button-outline library-back">← К избранному</Link>
+            <h1 id="recommendations-title">Идеи из книги</h1>
+            <BookSuggestions token={token} returnTo="/recommendations" onOpen={openHistory} onIdea={startPersonalIdea} />
+          </section>
+        ) : <RecipeLibrary token={token} kind={pathname === "/favorites" ? "saved" : "history"} onOpen={openHistory} onNew={() => setView("form")} />
+      ) : view === "form" ? <div className="content-grid journal-grid edition-cover show-form" id="top">
         <section className="form-panel" aria-labelledby="request-title">
           <div className="section-heading">
             <div>
-              <p className="section-overline">{recipeMatchesRoute ? "ПОДБОР РЕЦЕПТА" : "ДОМАШНЯЯ КУХНЯ"}</p>
-              <FormTitle id="request-title" tabIndex={-1}>{recipeMatchesRoute ? "Ваш запрос" : "Что приготовим?"}</FormTitle>
-              {!recipeMatchesRoute && <p className="edition-intro">Начните с продуктов или с того, чего хочется.</p>}
+              <p className="section-overline">ДОМАШНЯЯ КУХНЯ</p>
+              <h1 id="request-title" tabIndex={-1}>Что приготовим?</h1>
+              <p className="edition-intro">Начните с продуктов или с того, чего хочется.</p>
             </div>
           </div>
-          {view === "form" && recipeMatchesRoute && !showCompactRecipe && <button className="text-button compact-recipe-link" type="button" onClick={() => { editionFocus.current = "recipe"; setCompactResult(true); window.scrollTo({ top: 0, behavior: "auto" }); }}>К текущему рецепту →</button>}
+          {recipe && <button className="text-button edition-current-link" type="button" onClick={openCurrentRecipe} disabled={loading || recipeAction}>К текущему рецепту →</button>}
           <div className="mode-switch" role="group" aria-label="Способ подбора рецепта">
             <button aria-pressed={mode === "from_products"} className={mode === "from_products" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("from_products")} type="button"><strong>Из того, что есть</strong></button>
             <button aria-pressed={mode === "preferences"} className={mode === "preferences" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("preferences")} type="button"><strong>По настроению</strong></button>
@@ -907,16 +905,17 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             <p className="account-hint">{token ? profileData.save_history ? `История сохранится в аккаунте ${email}` : "История отключена: результат можно сохранить вручную." : <>Можно попробовать без входа. <button type="button" onClick={() => setAccountOpen(true)}>Войдите</button>, чтобы сохранять историю и отзывы.</>}</p>
           </form>
         </section>
-
+        <div className="edition-art" aria-hidden="true" />
+      </div> : <div className="content-grid journal-grid edition-single show-recipe" id="top">
         {recipe && recipeMatchesRoute ? <section className="result-panel" aria-labelledby="recipe-title">
           <article className="recipe-result" id="recipe-result">
-            {view === "recipe" && <RecipePresented receipt={recipe.presentation_receipt} token={token || undefined} elementId="recipe-result" />}
-            {returnToLibrary && <button className="text-button" type="button" onClick={() => router.push(returnToLibrary)}>← К списку с фильтрами</button>}
+            <RecipePresented receipt={recipe.presentation_receipt} token={token || undefined} elementId="recipe-result" />
+            {returnToLibrary && <button className="text-button recipe-library-back" type="button" onClick={() => router.push(returnToLibrary)}>{returnToLibrary === "/recommendations" ? "← К идеям из книги" : "← К списку с фильтрами"}</button>}
             <div className="recipe-navigation"><button className="text-button" type="button" disabled={loading || recipeAction} onClick={editRequest}>← Изменить запрос</button><button className="button button-outline" type="button" onClick={regenerateRecipe} disabled={loading || recipeAction}>{loading ? "Готовим…" : "Другой рецепт по тем же вводным"}</button></div>
             {view === "recipe" && error && !accountOpen && <div className="error-box" role="alert">{error}<small>Текущий рецепт остался на экране.</small><button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
             <div className="edition-recipe-heading">
               <div className="result-topline"><span className="result-label">{recipe.generator === "ai" ? "ТЕКУЩИЙ РЕЦЕПТ" : "ДЕМО-РЕЖИМ"}</span>{recipe.preparation_time_minutes && <span className="time-badge">{recipe.preparation_time_minutes} мин</span>}</div>
-              <RecipeTitle id="recipe-title" tabIndex={-1}>{recipe.title}</RecipeTitle>
+              <h1 id="recipe-title" tabIndex={-1}>{recipe.title}</h1>
             </div>
             {token && <div className="recipe-actions"><button className="button button-secondary" type="button" onClick={saveRecipe} disabled={recipe.is_saved || recipeAction || loading}>{recipe.is_saved ? "В книге рецептов ✓" : visibleDeletedImport ? "Сохранить новую копию" : "Сохранить в книгу"}</button>{recipe.id && <>{recipe.is_saved && <button className="text-button" type="button" onClick={removeFromFavorites} disabled={recipeAction || loading}>Убрать из избранного</button>}<button className="text-button" type="button" onClick={shareRecipe} disabled={recipeAction || loading}>↗ Поделиться</button><button className="text-button recipe-delete" type="button" onClick={deleteRecipe} disabled={recipeAction || loading}>Удалить рецепт</button></>}</div>}
             <nav className="edition-recipe-index" aria-label="Разделы рецепта"><a href="#recipe-ingredients">Ингредиенты</a><a href="#recipe-steps">Приготовление</a><a href="#nutrition-title">КБЖУ</a></nav>
@@ -950,7 +949,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             </div>
             {token && recipe.id && shareMessage && <div className="share-row"><small>{shareMessage}</small>{shareLink && <a className="share-link" href={shareLink}>{shareLink}</a>}</div>}
           </article>
-        </section> : view === "form" ? <div className="edition-art" aria-hidden="true" /> : loading || !authReady ? <p role="status">Открываем рецепт…</p> : !error ? <section className="edition-unavailable"><h1>Рецепт недоступен</h1><p>Подберите новый рецепт или откройте сохранённый из книги.</p><Link className="button button-primary" href="/">К подбору</Link></section> : null}
+        </section> : loading || !authReady ? <p role="status">Открываем рецепт…</p> : !error ? <section className="edition-unavailable"><h1>Рецепт недоступен</h1><p>Подберите новый рецепт или откройте сохранённый из книги.</p><Link className="button button-primary" href="/">К подбору</Link></section> : null}
       </div>}
 
       {token && view === "form" && <section className="history-section"><div className="history-heading"><div><p className="section-overline">ВАШИ ИДЕИ</p><h2>Недавние рецепты</h2></div><button className="text-button" type="button" onClick={() => router.push("/history")}>Вся история →</button></div>{historyError && <div className="error-box" role="alert">{historyError}<button type="button" className="text-button" onClick={() => setAccountRefresh((value) => value + 1)}>Повторить загрузку</button></div>}{historyLoading ? <p role="status">Загружаем историю…</p> : history.length ? <div className="history-list">{history.slice(0, 6).map((item) => <button className="history-item" disabled={loading} type="button" key={item.id} onClick={() => openHistory(item)}><span className="history-bullet">✳</span><span><strong>{item.title}</strong><small>{item.mode === "from_products" ? "Из продуктов дома" : "По пожеланиям"}</small></span><span className="history-arrow">↗</span></button>)}</div> : !historyError && <p className="history-empty">Сгенерируйте первый рецепт — он появится здесь.</p>}</section>}
