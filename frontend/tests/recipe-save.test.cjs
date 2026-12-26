@@ -925,3 +925,62 @@ test("Сохранённый рецепт дорабатывается по ма
   assert.equal(JSON.parse(h.storage.get(CACHE)).recipe.id, 42);
   h.unmount();
 });
+
+test("Узкий разворот возвращает к тому же черновику без запроса и переводит фокус к открытому разделу", async () => {
+  const h = await ready({ owner: null });
+  await h.navigate("/");
+  await h.mood();
+  const draft = "Курица и  овощи\nНа двоих";
+  h.wishes().props.onChange({ target: { value: draft } });
+  h.range().props.onChange(2, 4);
+  await h.settle();
+  const calls = h.calls.length, navigations = h.navigations.length;
+  await h.click("К текущему рецепту →");
+  assert.match(h.html(), /edition-desk show-recipe/);
+  assert.match(h.html(), /Рис с томатом/);
+  await h.click("← Изменить запрос");
+  assert.match(h.html(), /edition-desk show-form/);
+  assert.equal(h.wishes().props.value, draft);
+  assert.equal(h.range().props.minimum, 2);
+  assert.equal(h.range().props.maximum, 4);
+  assert.equal(h.calls.length, calls);
+  assert.equal(h.navigations.length, navigations);
+  assert.deepEqual(h.focuses.slice(-2), [
+    { id: "recipe-title", preventScroll: true }, { id: "request-title", preventScroll: true },
+  ]);
+  h.unmount();
+});
+
+test("Повторный подбор из рабочего разворота оставляет текущий рецепт и черновик при отказе", async () => {
+  const h = await ready({ owner: null });
+  const draft = "Курица,\n  помидоры";
+  h.editProducts(draft);
+  await h.settle();
+  void h.form().props.onSubmit({ preventDefault() {} });
+  await h.settle();
+  const call = h.calls.findLast((entry) => entry.url.endsWith("/generate"));
+  assert.equal(JSON.parse(call.init.body).products_text, draft);
+  assert.equal(walk(h.form()).find((node) => node.type === "button" && node.props.type === "submit").props.disabled, true);
+  assert.match(h.html(), /Рис с томатом/);
+  await h.reject(call, new ApiError("Уточните состав", 422));
+  assert.match(h.html(), /Рис с томатом/);
+  assert.match(h.html(), /Уточните состав/);
+  assert.match(h.html(), /Курица,\n  помидоры/);
+  assert.equal(h.button("Подобрать рецепт →").props.disabled, false);
+  assert.deepEqual(h.navigations, []);
+  h.unmount();
+});
+
+test("Дочитывание того же сохранённого рецепта сохраняет правки в форме", async () => {
+  const existing = { ...saved(41), input_products: ["рис"] };
+  const h = await ready({ recipe: existing });
+  await h.navigate("/recipes/41");
+  const read = h.calls.findLast((entry) => entry.url === "/api/recipes/41");
+  assert.ok(read);
+  h.editProducts("Томат,\n  курица");
+  await h.settle();
+  await h.resolve(read, { ...existing, title: "Тёплый рис" });
+  assert.match(h.html(), /Тёплый рис/);
+  assert.match(h.html(), /Томат,\n  курица/);
+  h.unmount();
+});

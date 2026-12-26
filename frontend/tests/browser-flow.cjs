@@ -26,7 +26,7 @@ async function run() {
     const code = async (purpose) => (await (await context.request.get(`${proxy}/__tests/mail/${email}/${purpose}`)).json()).code;
     const generate = async () => {
       await page.getByRole("button", { name: "Подобрать рецепт", exact: false }).first().click();
-      await page.locator(".recipe-result h2").waitFor();
+      await page.locator("#recipe-title").waitFor();
     };
     const profile = async () => {
       await page.getByRole("link", { name: "Мой профиль", exact: true }).click();
@@ -39,6 +39,7 @@ async function run() {
     console.log("Старт анонимного подбора");
     await page.goto(web);
     await page.getByLabel("Из каких продуктов готовим?").fill("рис, томат");
+    await page.getByText("Пожелания и настройки", { exact: true }).click();
     await page.getByLabel("Что ещё учесть?", { exact: false }).fill("На двоих.\nСоус подать отдельно.");
     await page.getByRole("checkbox", { name: "Сковорода на плите", exact: true }).check();
     await page.getByRole("button", { name: "+ Другой вариант", exact: true }).click();
@@ -49,7 +50,7 @@ async function run() {
     await generate();
     await page.waitForURL(`${web}/recipes/current`);
     await page.reload();
-    await page.locator(".recipe-result h2").waitFor();
+    await page.locator("#recipe-title").waitFor();
     await page.getByRole("button", { name: "Другой рецепт по тем же вводным", exact: true }).click();
     await page.getByLabel("Что учесть в новом рецепте?", { exact: false }).fill("Другое блюдо, соус отдельно.");
     const replacement = page.waitForResponse(`${apiOrigin}/api/v1/recipes/refine`);
@@ -84,9 +85,9 @@ async function run() {
     await generate();
     await page.waitForURL(/\/recipes\/\d+$/);
     const recipeUrl = page.url();
-    const title = await page.locator(".recipe-result h2").innerText();
+    const title = await page.locator("#recipe-title").innerText();
     await page.reload();
-    await page.locator(".recipe-result h2").filter({ hasText: title }).waitFor();
+    await page.locator("#recipe-title").filter({ hasText: title }).waitFor();
     assert.equal(page.url(), recipeUrl);
     await page.getByText("Проверки структуры, состава и дополнительная ИИ-проверка выполнены.", { exact: true }).waitFor();
     console.log("Проверка КБЖУ");
@@ -122,7 +123,7 @@ async function run() {
     await page.getByLabel("Найти рецепт").fill("несуществующий ингредиент");
     await page.getByRole("heading", { name: "Ничего не нашлось" }).waitFor();
     await page.getByLabel("Найти рецепт").fill("томат"); await page.locator(".library-card").waitFor();
-    await page.locator(".library-card").click(); await page.locator(".recipe-result h2").waitFor();
+    await page.locator(".library-card").click(); await page.locator("#recipe-title").waitFor();
     assert.equal(await page.getByLabel("Вкус после приготовления", { exact: true }).inputValue(), "5");
     await page.getByRole("button", { name: "Убрать из избранного", exact: true }).click();
     await page.getByRole("button", { name: "Сохранить в книгу", exact: true }).waitFor();
@@ -139,7 +140,7 @@ async function run() {
     const before = await count();
     await page.getByRole("link", { name: "Подобрать", exact: true }).click(); await generate();
     await page.waitForURL(`${web}/recipes/current`); assert.equal(await count(), before);
-    await page.reload(); await page.locator(".recipe-result h2").waitFor();
+    await page.reload(); await page.locator("#recipe-title").waitFor();
     await page.getByRole("button", { name: "Сохранить в книгу", exact: true }).click(); await page.waitForURL(/\/recipes\/\d+$/);
     assert.equal(await count(), before + 1);
     await profile(); await page.getByLabel("Сохранять историю генераций", { exact: false }).check(); await saveProfile();
