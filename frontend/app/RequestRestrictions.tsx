@@ -6,7 +6,7 @@ type Props = {
 
 export default function RequestRestrictions({ value, onChange, id = "request-exclusions" }: Props) {
   return <details className="nutrition-details request-restrictions">
-    <summary>Аллергии и ограничения{value.trim() ? " · указаны" : " · необязательно"}</summary>
+    <summary>Аллергии и ограничения <span>{value.trim() ? "указаны" : "необязательно"}</span></summary>
     <p>Если есть пищевые ограничения, укажите продукты, которые нужно исключить. Они дополнят ограничения профиля.</p>
     <label className="field" htmlFor={id}><span>Исключить продукты</span><textarea
       id={id} value={value} onChange={(event) => onChange(event.target.value)}
