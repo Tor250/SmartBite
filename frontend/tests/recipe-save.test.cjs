@@ -33,6 +33,7 @@ const Difficulty = () => null;
 const PersonalDifficulty = () => null;
 const Profile = () => null;
 const Feedback = () => null;
+const Nutrition = () => null;
 const PROFILE = { email: OWNER.email, preferences: [], exclusions: [], allergies: [], provider: "default",
   ai_review_enabled: false, save_history: false };
 function load(filename, dependencies = {}, globals = {}) {
@@ -135,6 +136,7 @@ function harness(options = {}) {
     "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions", "FeedbackReports"]) dependencies["./" + name] = { default: Empty };
   dependencies["./RecipeDifficulty"] = { default: PersonalDifficulty };
   dependencies["./FeedbackDialog"] = { default: Feedback };
+  dependencies["./NutritionPanel"] = { default: Nutrition };
   const Workspace = load("Workspace.tsx", dependencies, {
     window, crypto: { randomUUID: nextKey }, navigator: { clipboard: { writeText: async () => {} } },
     document: { body: { dataset: {} }, getElementById: (id) => ({
@@ -173,6 +175,8 @@ function harness(options = {}) {
     async logout() { await h.navigate("/profile"); const node = walk(tree).find((node) => node.type === Profile); assert.ok(node); await node.props.onLogout(); await settle(); },
     account() { return walk(tree).find((node) => node.type === Account); },
     feedback() { return walk(tree).find((node) => node.type === Feedback); },
+    nutrition() { return walk(tree).find((node) => node.type === Nutrition); },
+    panel(section) { return walk(tree).find((node) => node.props.id === "recipe-panel-" + section); },
     refinement() { return walk(tree).find((node) => node.type === "textarea" && node.props.id === "refinement-comment"); },
     refinementModes() {
       const group = walk(tree).find((node) => node.type === "div" && node.props.role === "group"
@@ -230,6 +234,50 @@ const imports = (h) => h.calls.filter((call) => call.url === "/api/recipes/impor
 const saves = (h) => h.calls.filter((call) => call.url.endsWith("/save") && call.init.method === "PUT");
 const key = (call) => call.init.headers["Idempotency-Key"];
 const saved = (id = 41, is_saved = true) => ({ ...recipe, id, is_saved });
+
+test("Рецепт сначала показывает приготовление; КБЖУ открывается по запросу и остаётся смонтированным при переключении", async () => {
+  const h = await ready();
+  assert.equal(h.panel("cooking").props.hidden, false);
+  assert.equal(h.button("Приготовление").props["aria-pressed"], true);
+  assert.equal(h.panel("nutrition").props.hidden, true);
+  assert.equal(h.nutrition(), undefined);
+  await h.click("КБЖУ");
+  assert.equal(h.button("КБЖУ").props["aria-controls"], h.panel("nutrition").props.id);
+  assert.equal(h.button("КБЖУ").props["aria-pressed"], true);
+  assert.equal(h.panel("nutrition").props.hidden, false);
+  assert.equal(h.panel("cooking").props.hidden, true);
+  assert.equal(h.nutrition().props.recipe.title, recipe.title);
+  await h.click("Отзыв");
+  assert.equal(h.panel("review").props.hidden, false);
+  assert.equal(h.panel("nutrition").props.hidden, true);
+  assert.ok(h.nutrition());
+  await h.click("Сохранить в книгу");
+  await h.resolve(imports(h)[0], saved());
+  assert.equal(h.panel("review").props.hidden, false);
+  await h.generateAgain();
+  assert.equal(h.panel("cooking").props.hidden, false);
+  assert.equal(h.nutrition(), undefined);
+  h.unmount();
+});
+
+test("Пример заполняет только пустое поле нужного режима и не отправляет форму", async () => {
+  const h = await ready({ storage: new Map() });
+  await h.navigate("/");
+  const products = "Картофель, яйца, зелень";
+  const example = h.button(products);
+  assert.equal(example.props.type, "button");
+  const before = h.calls.length;
+  await h.click(products);
+  assert.equal(h.focuses.at(-1).id, "request-products");
+  await h.mood();
+  await h.click("Ужин на двоих");
+  assert.equal(h.wishes().props.value, "Ужин на двоих");
+  assert.equal(h.focuses.at(-1).id, "recipe-wishes");
+  await h.click("Из того, что есть");
+  assert.match(h.html(), /Картофель, яйца, зелень<\/textarea>/);
+  assert.equal(h.calls.length, before);
+  h.unmount();
+});
 
 test("Transient сохраняет замороженные source/recipe и UUID без второго токена в кеше", async () => {
   const h = await ready(); await h.click("Сохранить в книгу");
@@ -533,6 +581,7 @@ test("Другой вариант переводит к доработке, со
   const callsBefore = h.calls.length;
   await h.click("Другой рецепт по тем же вводным");
   assert.equal(h.calls.length, callsBefore);
+  assert.equal(h.panel("refine").props.hidden, false);
   assert.deepEqual(h.scrolls, []);
   assert.deepEqual(h.elementScrolls, [{ id: "recipe-refinement", behavior: "auto", block: "center" }]);
   assert.deepEqual(h.focuses, [{ id: "refinement-comment", preventScroll: true }]);

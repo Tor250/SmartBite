@@ -91,6 +91,7 @@ async function run() {
     assert.equal(page.url(), recipeUrl);
     await page.getByText("Проверки структуры, состава и дополнительная ИИ-проверка выполнены.", { exact: true }).waitFor();
     console.log("Проверка КБЖУ");
+    await page.getByRole("button", { name: "КБЖУ", exact: true }).click();
     await page.getByRole("heading", { name: "Приблизительные КБЖУ", exact: true }).waitFor();
     await page.locator(".nutrition-details > summary").click();
     const nutritionRows = page.locator(".nutrition-item");
@@ -107,6 +108,7 @@ async function run() {
     console.log("Сохранение рецепта");
     await page.getByRole("button", { name: "Сохранить в книгу", exact: true }).click();
     await page.getByRole("button", { name: "В книге рецептов ✓" }).waitFor();
+    await page.getByRole("button", { name: "Отзыв", exact: true }).click();
     await page.getByLabel("Вкус после приготовления", { exact: true }).selectOption("5");
     await page.getByLabel("Понятность шагов", { exact: true }).selectOption("4");
     await page.locator(".feedback-box").getByLabel("Что стоит знать о рецепте?", { exact: false }).fill("Приготовлю ещё");
@@ -124,6 +126,7 @@ async function run() {
     await page.getByRole("heading", { name: "Ничего не нашлось" }).waitFor();
     await page.getByLabel("Найти рецепт").fill("томат"); await page.locator(".library-card").waitFor();
     await page.locator(".library-card").click(); await page.locator("#recipe-title").waitFor();
+    await page.getByRole("button", { name: "Отзыв", exact: true }).click();
     assert.equal(await page.getByLabel("Вкус после приготовления", { exact: true }).inputValue(), "5");
     await page.getByRole("button", { name: "Убрать из избранного", exact: true }).click();
     await page.getByRole("button", { name: "Сохранить в книгу", exact: true }).waitFor();
