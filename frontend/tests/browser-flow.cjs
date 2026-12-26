@@ -40,12 +40,12 @@ async function run() {
     await page.goto(web);
     await page.getByLabel("Из каких продуктов готовим?").fill("рис, томат");
     await page.getByText("Пожелания и настройки", { exact: true }).click();
-    await page.getByLabel("Что ещё учесть?", { exact: false }).fill("На двоих.\nСоус подать отдельно.");
+    await page.getByLabel("Пожелания к рецепту", { exact: false }).fill("На двоих.\nСоус подать отдельно.");
     await page.getByRole("checkbox", { name: "Сковорода на плите", exact: true }).check();
-    await page.getByRole("button", { name: "+ Другой вариант", exact: true }).click();
-    await page.getByLabel("Найти посуду или технику").fill("коврик");
+    const equipmentSearch = page.getByLabel("Найти посуду или добавить свою");
+    await equipmentSearch.fill("коврик");
     await page.getByRole("checkbox", { name: /Силиконовый коврик/ }).check();
-    await page.getByLabel("Свой вариант", { exact: true }).fill("Казан");
+    await equipmentSearch.fill("Казан");
     await page.getByRole("button", { name: "Добавить", exact: true }).click();
     await generate();
     await page.waitForURL(`${web}/recipes/current`);
