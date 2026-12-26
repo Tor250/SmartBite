@@ -1084,7 +1084,7 @@ test("Отказ подбора при изменении запроса ост�
 test("Дочитывание того же сохранённого рецепта сохраняет черновик на странице подбора", async () => {
   const existing = { ...saved(41), input_products: ["рис"] };
   const h = await ready({ recipe: existing });
-  const libraryAddress = "/favorites?q=рис&page=2&kcal_max=500";
+  const libraryAddress = "/favorites?" + new URLSearchParams({ q: "рис", page: "2", kcal_max: "500" });
   const recipeAddress = "/recipes/41?return_to=" + encodeURIComponent(libraryAddress);
   await h.navigate(recipeAddress);
   const initialRead = h.calls.findLast((entry) => entry.url === "/api/recipes/41");
@@ -1119,6 +1119,15 @@ test("В левом меню доступен профиль, а новый вх
   await h.settle();
   assert.equal(findLabel("Свернуть меню").props["aria-expanded"], true);
   assert.equal(findLabel("Мой профиль").props.href, "/profile");
+  const mobileToggle = () => walk(h.render()).find((node) => node.props.className?.includes("workspace-mobile-toggle"));
+  assert.equal(mobileToggle().props["aria-expanded"], false);
+  mobileToggle().props.onClick();
+  await h.settle();
+  assert.equal(mobileToggle().props["aria-expanded"], true);
+  const sidebar = walk(h.render()).find((node) => node.type === "header");
+  sidebar.props.onKeyDown({ key: "Escape" });
+  await h.settle();
+  assert.equal(mobileToggle().props["aria-expanded"], false);
   findLabel("Подобрать").props.onClick();
   await h.navigate("/");
   assert.doesNotMatch(h.html(), /К текущему рецепту →/);
