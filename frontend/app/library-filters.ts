@@ -7,6 +7,32 @@ export const FILTER_KEYS = [
 export type LibraryFilters = Record<typeof FILTER_KEYS[number], string>;
 export const DEFAULT_LIBRARY_TIMEZONE = "Europe/Moscow";
 
+export const LIBRARY_FILTER_GROUPS = {
+  difficulty: { label: "Сложность", keys: ["difficulty_min", "difficulty_max", "difficulty_state"] },
+  kcal: { label: "Калории на порцию", keys: ["kcal_min", "kcal_max", "kcal_state"] },
+  time: { label: "Время приготовления", keys: ["time_min", "time_max"] },
+  taste: { label: "Оценка вкуса", keys: ["taste"] },
+  mode: { label: "Режим подбора", keys: ["mode"] },
+  date: { label: "Дата создания", keys: ["created_from", "created_to", "timezone"] },
+  protein: { label: "Белки на порцию", keys: ["protein_min", "protein_max"] },
+  fat: { label: "Жиры на порцию", keys: ["fat_min", "fat_max"] },
+  carbs: { label: "Углеводы на порцию", keys: ["carbs_min", "carbs_max"] },
+} as const satisfies Record<string, { label: string; keys: readonly (keyof LibraryFilters)[] }>;
+
+export type LibraryFilterGroup = keyof typeof LIBRARY_FILTER_GROUPS;
+export const LIBRARY_FILTER_TYPES = Object.keys(LIBRARY_FILTER_GROUPS) as LibraryFilterGroup[];
+
+export function libraryFilterGroups(filters: LibraryFilters): LibraryFilterGroup[] {
+  const values = libraryParams("", 1, filters);
+  return LIBRARY_FILTER_TYPES.filter((group) => LIBRARY_FILTER_GROUPS[group].keys.some((key) => values.has(key)));
+}
+
+export function withoutLibraryFilter(filters: LibraryFilters, group: LibraryFilterGroup): LibraryFilters {
+  const next = { ...filters };
+  for (const key of LIBRARY_FILTER_GROUPS[group].keys) next[key] = "";
+  return next;
+}
+
 export function libraryTimezone(value?: string): string {
   try {
     const zone = value || Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -89,6 +115,7 @@ export function validateLibraryFilters(filters: LibraryFilters): string {
 }
 
 export function libraryReturn(value: string | null): string | null {
+  if (value === "/recommendations") return value;
   if (!value || !/^\/(history|favorites)(\?|$)/.test(value)) return null;
   const parsed = new URL(value, "https://smartbite.invalid");
   if (parsed.hash) return null;

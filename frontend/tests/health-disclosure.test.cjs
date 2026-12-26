@@ -23,7 +23,8 @@ test("Профиль явно сообщает об отсутствии мед�
   assert.match(html,/Подбор лечебного питания по диагнозу и проверка сочетаний еды с лекарствами пока не поддерживаются/);
   assert.match(html,/Для подбора учитываются конкретные пищевые исключения, а не названия диагнозов или лекарств/);
   assert.doesNotMatch(html, /id="profile-(conditions|medications)"/);
-  for (const name of ["preferences", "exclusions", "allergies"]) assert.ok(html.includes('id="profile-' + name + '"'));
+  for (const name of ["preferences", "food-restrictions"]) assert.ok(html.includes('id="profile-' + name + '"'));
+  assert.doesNotMatch(html, /id="profile-(allergies|exclusions)"/);
   assert.match(html,/Не указывайте диагнозы и препараты в свободных пожеланиях и вкусах/);
   assert.doesNotMatch(html,/Заполните то, что хотите учитывать/);
   assert.doesNotMatch(html, /Передавать сведения о здоровье для ИИ-проверки/);
@@ -41,8 +42,8 @@ test("Разрешённая сервером передача контекст�
   assert.doesNotMatch(html, /disabled=""[^>]*\/><span><strong>Передавать сведения о здоровье/);
 });
 test("Диагноз не преобразуется в запреты при сохранении профиля", () => {
-  const payload=mod.profileUpdatePayload({...mod.EMPTY_PROFILE}, {conditions:"синтетическое состояние",
-    medications:"синтетический препарат",allergies:"молоко",exclusions:"арахис"});
+  const payload=mod.profileUpdatePayload({...mod.EMPTY_PROFILE, allergies:["молоко"]}, {conditions:"синтетическое состояние",
+    medications:"синтетический препарат",food_restrictions:"молоко, арахис"});
   assert.deepEqual(Array.from(payload.exclusions),["арахис"]);
   assert.deepEqual(Array.from(payload.allergies),["молоко"]);
   assert.deepEqual(Array.from(payload.conditions),["синтетическое состояние"]);
