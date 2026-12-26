@@ -31,6 +31,10 @@ import { DIFFICULTY, readRecipeContext, refinementInstruction, combineRecipeWish
 type Mode = Recipe["mode"];
 type Refinement = "clarify" | "adjust" | "replace";
 type ColorTheme = "day" | "night";
+type RequestPanel = "restrictions" | "options" | "products";
+const REQUEST_WISHES_LIMIT = 1000;
+const REQUEST_WISH_PRESETS = ["Без жарки", "На двоих", "Пряное"];
+const EXCLUSION_NOTICE = "Проверка учитывает только названия из ограниченного словаря. Она не выявляет скрытые компоненты и следы перекрёстного загрязнения и не является медицинской гарантией.";
 
 function toApiDifficulty(value: number): number {
   return 6 - value;
@@ -129,6 +133,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [profileError, setProfileError] = useState("");
   const [profileExclusions, setProfileExclusions] = useState("");
   const [requestExclusions, setRequestExclusions] = useState("");
+  const [requestPanel, setRequestPanel] = useState<RequestPanel | null>(null);
   const [profileSetup, setProfileSetup] = useState(false);
   const [description, setDescription] = useState("");
   const [context, setContext] = useState("");
@@ -868,6 +873,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   const wishes = preferences || context ? combineRecipeWishes(description, preferences, context) : description;
+  const cookingWishes = preferences ? combineRecipeWishes("", preferences, context) : context;
   const readingDifficulty = recipe ? effectiveDifficulty(recipe) : null;
   const requestField = mode === "from_products" ? "request-products" : "recipe-wishes";
   const requestExamples = mode === "from_products"
@@ -881,18 +887,39 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     document.getElementById(requestField)?.focus({ preventScroll: true });
   }
 
+  function changeRequestMode(next: Mode) {
+    setMode(next);
+    if (next === "from_products" && requestPanel === "products") setRequestPanel(null);
+  }
+
+  function toggleRequestPanel(panel: RequestPanel) {
+    setRequestPanel((previous) => previous === panel ? null : panel);
+  }
+
+  function editCookingWishes(value: string) {
+    setContext(value);
+    setPreferences("");
+  }
+
+  function appendCookingWish(preset: string) {
+    if (cookingWishes.split("\n").some((line) => line.trim().toLocaleLowerCase("ru") === preset.toLocaleLowerCase("ru"))) return;
+    const next = cookingWishes.trimEnd() ? cookingWishes.trimEnd() + "\n" + preset : preset;
+    if (next.length <= REQUEST_WISHES_LIMIT) editCookingWishes(next);
+  }
+
   return (
     <div className="page-shell journal-shell" data-theme={theme} data-design={DEFAULT_DESIGN}>
       <SkipLink contentId="workspace-main" />
       <header className="topbar">
         <Link className="brand" href="/" aria-label="SmartBite — главная"><span className="brand-name">SmartBite</span></Link>
-        <nav className="main-nav" aria-label="Основные разделы"><Link href="/" aria-current={view === "form" || view === "recipe" ? "page" : undefined}>Подобрать</Link>{token && <><Link href={favoritesHref} aria-current={pathname === "/favorites" ? "page" : undefined}>Избранное</Link><Link href={historyHref} aria-current={pathname === "/history" ? "page" : undefined}>История</Link></>}<button className="text-button feedback-open" type="button" onClick={() => setFeedbackOpen("feedback")}>Обратная связь</button></nav>
+        <nav className="main-nav" aria-label="Основные разделы"><Link href="/" aria-current={view === "form" || view === "recipe" ? "page" : undefined}>Подобрать</Link>{token && <><Link href={favoritesHref} aria-current={pathname === "/favorites" ? "page" : undefined}>Избранное</Link><Link href={historyHref} aria-current={pathname === "/history" ? "page" : undefined}>История</Link></>}</nav>
         <div className="top-actions">
           <button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={theme === "day" ? "Включить ночную расцветку" : "Включить дневную расцветку"} title={theme === "day" ? "Ночная расцветка" : "Дневная расцветка"}>
             {theme === "day" ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></svg>}
           </button>
           {token && canViewAnalytics && <button className="text-button analytics-link" onClick={() => { setAnalyticsOpen(true); void refreshAnalytics(); }}>Аналитика</button>}
           {token ? <Link className="account-chip" href="/profile" aria-label="Мой профиль">Мой профиль</Link> : <button className="button button-outline" disabled={loading} onClick={() => { setError(""); setAccountOpen(true); }}>Войти</button>}
+          <button className="text-button feedback-open" type="button" onClick={() => setFeedbackOpen("feedback")}>Обратная связь</button>
         </div>
       </header>
       {feedbackOpen && <FeedbackDialog token={token || undefined}
@@ -916,56 +943,75 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         ) : <RecipeLibrary token={token} kind={pathname === "/favorites" ? "saved" : "history"} onOpen={openHistory} onNew={() => setView("form")} />
       ) : view === "form" ? <div className="content-grid journal-grid edition-cover show-form" id="top">
         <section className="form-panel" aria-labelledby="request-title">
-          <div className="section-heading edition-request-heading">
-            <div>
-              <h1 id="request-title" tabIndex={-1}>Что приготовим?</h1>
-              <p className="edition-intro">Начните с того, что есть дома, или с идеи для блюда.</p>
-            </div>
+          <div className="edition-request-heading">
+            {recipe && <button className="text-button edition-current-link" type="button" onClick={openCurrentRecipe} disabled={loading || recipeAction}>К текущему рецепту →</button>}
             <div className="edition-art" aria-hidden="true" />
-          </div>
-          {recipe && <button className="text-button edition-current-link" type="button" onClick={openCurrentRecipe} disabled={loading || recipeAction}>К текущему рецепту →</button>}
-          <div className="mode-switch" role="group" aria-label="Способ подбора рецепта">
-            <button aria-pressed={mode === "from_products"} className={mode === "from_products" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("from_products")} type="button"><strong>Из того, что есть</strong></button>
-            <button aria-pressed={mode === "preferences"} className={mode === "preferences" ? "mode-tab active" : "mode-tab"} onClick={() => setMode("preferences")} type="button"><strong>По настроению</strong></button>
+            <h1 id="request-title" tabIndex={-1}>Что приготовим?</h1>
+            <p className="edition-intro">Из продуктов дома или по настроению.</p>
           </div>
 
           <form onSubmit={submit} className="edition-request-form">
-            {mode === "from_products" ? <label className="field edition-primary-field"><span>Из каких продуктов готовим?</span><textarea id="request-products" value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Картофель, яйца, зелень…" rows={3} maxLength={4000} required /><small>{PRODUCT_INPUT_HINT}</small></label> :
-              <label className="field edition-primary-field"><span>Пожелания к рецепту</span><textarea id="recipe-wishes" value={wishes} maxLength={1000} rows={3} onChange={(event) => { setDescription(event.target.value); setPreferences(""); setContext(""); }} placeholder="Например: сытный азиатский ужин на двоих, неострый, соус отдельно. Продукты могу докупить." /><small>Можно указать вкус, кухню, число порций или время.</small></label>}
+            <div className="mode-switch" role="group" aria-label="Способ подбора рецепта">
+              <button aria-pressed={mode === "from_products"} className={mode === "from_products" ? "mode-tab active" : "mode-tab"} onClick={() => changeRequestMode("from_products")} type="button"><strong>Из того, что есть</strong></button>
+              <button aria-pressed={mode === "preferences"} className={mode === "preferences" ? "mode-tab active" : "mode-tab"} onClick={() => changeRequestMode("preferences")} type="button"><strong>По настроению</strong></button>
+            </div>
+            {mode === "from_products" ? <label className="field edition-primary-field"><span>Из каких продуктов готовим?</span><textarea id="request-products" value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Картофель, яйца, зелень…" rows={2} maxLength={4000} required /></label> :
+              <label className="field edition-primary-field"><span>Пожелания к рецепту</span><textarea id="recipe-wishes" value={wishes} maxLength={1000} rows={2} onChange={(event) => { setDescription(event.target.value); setPreferences(""); setContext(""); }} placeholder="Например: неострый ужин на двоих за полчаса" /></label>}
             {!((mode === "from_products" ? products : wishes).trim()) && <div className="edition-examples" role="group" aria-label="Примеры запроса">
               <span>Попробовать:</span>
               {requestExamples.map((example) => <button key={example} type="button" onClick={() => useRequestExample(example)}>{example}</button>)}
             </div>}
 
             <div className="edition-request-options">
-              {token && <div className="profile-exclusion-note"><span>Постоянно не предлагать:</span> {profileExclusions || "ничего не указано"} <button type="button" className="text-button" onClick={() => router.push("/profile")}>Изменить профиль</button></div>}
-              {mode === "preferences" && <details className="edition-ingredients-details">
-                <summary>Продукты, которые уже есть <span>{products.trim() ? "указаны" : "необязательно"}</span></summary>
-                <label className="field"><span>Что уже есть</span><textarea value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Например: рис, томаты, зелень" rows={2} maxLength={4000} /><small>{PRODUCT_INPUT_HINT}</small></label>
-              </details>}
-              <RequestRestrictions value={requestExclusions} onChange={setRequestExclusions} />
-              <details className="edition-options">
-                <summary><span>Пожелания и настройки</span> <span className="edition-options-caption">Сложность: {activeDifficulty.toLowerCase()}</span></summary>
-                <div className="edition-options-body">
-                  {token && profilePreferences && <p className="profile-exclusion-note"><span>Ваши обычные предпочтения:</span> {profilePreferences}</p>}
-                  {mode === "from_products" && <label className="field"><span>Вкусы и стиль <em>для этого рецепта</em></span><input value={preferences} onChange={(event) => setPreferences(event.target.value)} placeholder="Например: острое, без жарки" /></label>}
-
+              <div className="edition-option-bar" role="group" aria-label="Дополнить запрос">
+                <button type="button" aria-expanded={requestPanel === "restrictions"} aria-controls="request-panel-restrictions" onClick={() => toggleRequestPanel("restrictions")}>
+                  Аллергии и ограничения{(requestExclusions.trim() || token && profileExclusions.trim()) && <small>указаны</small>}
+                </button>
+                <button type="button" aria-expanded={requestPanel === "options"} aria-controls="request-panel-options" onClick={() => toggleRequestPanel("options")}>
+                  <span>{mode === "from_products" ? "Пожелания и настройки" : "Настройки"}</span><small>Сложность: {activeDifficulty.toLowerCase()}</small>
+                </button>
+                {mode === "preferences" && <button type="button" aria-expanded={requestPanel === "products"} aria-controls="request-panel-products" onClick={() => toggleRequestPanel("products")}>
+                  Продукты дома{products.trim() && <small>указаны</small>}
+                </button>}
+              </div>
+              <div className="edition-option-panel" id="request-panel-restrictions" hidden={requestPanel !== "restrictions"}>
+                <RequestRestrictions value={requestExclusions} onChange={setRequestExclusions} embedded>
+                  {token && <p className="profile-exclusion-note"><strong>Из профиля:</strong> {profileExclusions || "ничего не указано"}. <Link href="/profile">Изменить профиль</Link></p>}
+                </RequestRestrictions>
+                <p className="edition-restriction-notice">Ограниченный словарь не выявляет скрытые ингредиенты и следы аллергенов.</p>
+              </div>
+              {mode === "preferences" && <div className="edition-option-panel" id="request-panel-products" hidden={requestPanel !== "products"}>
+                <label className="field"><span>Что уже есть <em>необязательно</em></span><textarea value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Например: рис, томаты, зелень" rows={2} maxLength={4000} /><small>{PRODUCT_INPUT_HINT}</small></label>
+              </div>}
+              <div className="edition-option-panel edition-options-body" id="request-panel-options" hidden={requestPanel !== "options"}>
+                {token && profilePreferences && <p className="profile-exclusion-note"><strong>Вкусы из профиля:</strong> {profilePreferences}</p>}
+                {mode === "from_products" && <div className="edition-secondary-wishes">
+                  <label className="field"><span>Пожелания к рецепту <em>необязательно</em></span>
+                    <textarea id="cooking-wishes" value={cookingWishes} maxLength={REQUEST_WISHES_LIMIT} onChange={(event) => editCookingWishes(event.target.value)}
+                      placeholder="Например: на двоих, без жарки, соус отдельно" rows={2} />
+                  </label>
+                  <div className="edition-examples" role="group" aria-label="Добавить пожелание">
+                    {REQUEST_WISH_PRESETS.map((preset) => <button key={preset} type="button" onClick={() => appendCookingWish(preset)}>{preset}</button>)}
+                  </div>
+                </div>}
+                <div className="edition-setting-grid">
                   <div className="field range-field"><div className="field-title"><span>Сложность</span><strong>{activeDifficulty}</strong></div><DifficultyRange minimum={difficultyMin} maximum={difficultyMax} onChange={(minimum, maximum) => { setDifficultyMin(minimum); setDifficultyMax(maximum); }} /><div className="range-ends"><span>Легко</span><span>Сложно</span></div></div>
-
-                  <CookingOptions key={token || "anonymous"} selected={equipment} onChange={setEquipment} />
-
-                  {mode === "from_products" && <label className="field context-field"><span>Что ещё учесть? <em>необязательно</em></span><textarea value={context} maxLength={900} onChange={(event) => setContext(event.target.value)} placeholder="Например: на двоих, хочу хрустящую корочку, соус подать отдельно. Можно описать пожелания своими словами." rows={4} /><small>{context.length}/900 · Только для этого рецепта.</small></label>}
                   <div className="field"><label htmlFor="request-provider">Генератор</label><select id="request-provider" value={provider} onChange={(event) => setProvider(event.target.value as ProviderName)}>{providers.map((value) => <option key={value.id} value={value.id} disabled={!value.available}>{value.name}{value.available ? "" : " — не подключён"}</option>)}</select></div>
-                  <label className="profile-toggle request-review"><input type="checkbox" checked={aiReview} onChange={(event) => setAiReview(event.target.checked)} /><span><strong>Дополнительная ИИ-проверка</strong><small>Проверить рецепт отдельным запросом модели перед показом. Это займёт больше времени.</small></span></label>
                 </div>
-              </details>
+                <CookingOptions key={token || "anonymous"} selected={equipment} onChange={setEquipment} />
+                <label className="profile-toggle request-review">
+                  <span><strong>Дополнительная ИИ-проверка</strong><small>Модель ещё раз проверит рецепт перед показом.</small></span>
+                  <input type="checkbox" role="switch" checked={aiReview} onChange={(event) => setAiReview(event.target.checked)} />
+                </label>
+              </div>
             </div>
             {view === "form" && error && !accountOpen && <div className="error-box" role="alert">{error}<small>Ваш запрос остался в форме.</small><button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
             <button className="button button-primary submit-button" type="submit" disabled={loading || recipeAction}>{loading ? <><span className="spinner" aria-hidden="true" /> Готовим идею…</> : <>Подобрать рецепт <span aria-hidden="true">→</span></>}</button>
-            <div className="safety-note"><span aria-hidden="true">i</span><p>Проверка учитывает только названия из ограниченного словаря. Она не выявляет скрытые компоненты и следы перекрёстного загрязнения и не является медицинской гарантией.</p></div>
+          </form>
+          <div className="edition-request-notes">
             <p className="account-hint">Ввод и результат проверки сохраняются в закрытом журнале диагностики до 7 дней. Не указывайте пароли и коды доступа.</p>
             <p className="account-hint">{token ? profileData.save_history ? `История сохранится в аккаунте ${email}` : "История отключена: результат можно сохранить вручную." : <>Можно попробовать без входа. <button type="button" onClick={() => setAccountOpen(true)}>Войдите</button>, чтобы сохранять историю и отзывы.</>}</p>
-          </form>
+          </div>
         </section>
       </div> : <div className="content-grid journal-grid edition-single show-recipe" id="top">
         {recipe && recipeMatchesRoute ? <section className="result-panel" aria-labelledby="recipe-title">
@@ -982,9 +1028,14 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
               </div>
               <h1 id="recipe-title" tabIndex={-1}>{recipe.title}</h1>
             </div>
-            {token && <div className="recipe-actions"><button className="button button-secondary" type="button" onClick={saveRecipe} disabled={recipe.is_saved || recipeAction || loading}>{recipe.is_saved ? "В книге рецептов ✓" : visibleDeletedImport ? "Сохранить новую копию" : "Сохранить в книгу"}</button>{recipe.id && <>{recipe.is_saved && <button className="text-button" type="button" onClick={removeFromFavorites} disabled={recipeAction || loading}>Убрать из избранного</button>}<button className="text-button" type="button" onClick={shareRecipe} disabled={recipeAction || loading}>↗ Поделиться</button><button className="text-button recipe-delete" type="button" onClick={deleteRecipe} disabled={recipeAction || loading}>Удалить рецепт</button></>}</div>}
+            {token && <div className="recipe-actions">
+              <button className="button button-secondary" type="button" onClick={saveRecipe} disabled={recipe.is_saved || recipeAction || loading}>{recipe.is_saved ? "В книге рецептов ✓" : visibleDeletedImport ? "Сохранить новую копию" : "Сохранить в книгу"}</button>
+              {recipe.id && <>
+                <button className="button button-outline recipe-share" type="button" onClick={shareRecipe} disabled={recipeAction || loading}>↗ Поделиться</button>
+                {recipe.is_saved && <button className="text-button" type="button" onClick={removeFromFavorites} disabled={recipeAction || loading}>Убрать из избранного</button>}
+              </>}
+            </div>}
             {token && recipe.id && shareMessage && <div className="share-row"><small role="status">{shareMessage}</small>{shareLink && <a className="share-link" href={shareLink}>{shareLink}</a>}</div>}
-            <p className="recipe-warning">{recipe.warning}</p>
             <div className="edition-recipe-layout">
               <div className="edition-recipe-index" role="group" aria-label="Разделы рецепта">
                 {RECIPE_SECTIONS.map(([section, title]) => <button key={section} type="button" aria-pressed={recipeSection === section}
@@ -1026,6 +1077,10 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
                 </div>
               </div>
             </div>
+            <footer className="edition-recipe-footer">
+              {recipe.warning && <p className="recipe-warning">{recipe.warning}</p>}
+              {token && recipe.id && <button className="text-button recipe-delete" type="button" onClick={deleteRecipe} disabled={recipeAction || loading}>Удалить рецепт</button>}
+            </footer>
           </article>
         </section> : loading || !authReady ? <p role="status">Открываем рецепт…</p> : !error ? <section className="edition-unavailable"><h1>Рецепт недоступен</h1><p>Подберите новый рецепт или откройте сохранённый из книги.</p><Link className="button button-primary" href="/">К подбору</Link></section> : null}
       </div>}
@@ -1033,7 +1088,10 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       {token && view === "form" && <section className="history-section"><div className="history-heading"><div><p className="section-overline">ВАШИ ИДЕИ</p><h2>Недавние рецепты</h2></div><button className="text-button" type="button" onClick={() => router.push("/history")}>Вся история →</button></div>{historyError && <div className="error-box" role="alert">{historyError}<button type="button" className="text-button" onClick={() => setAccountRefresh((value) => value + 1)}>Повторить загрузку</button></div>}{historyLoading ? <p role="status">Загружаем историю…</p> : history.length ? <div className="history-list">{history.slice(0, 6).map((item) => <button className="history-item" disabled={loading} type="button" key={item.id} onClick={() => openHistory(item)}><span className="history-bullet">✳</span><span><strong>{item.title}</strong><small>{item.mode === "from_products" ? "Из продуктов дома" : "По пожеланиям"}</small></span><span className="history-arrow">↗</span></button>)}</div> : !historyError && <p className="history-empty">Сгенерируйте первый рецепт — он появится здесь.</p>}</section>}
 
       </main>
-      <footer className="footer"><Link className="brand footer-brand" href="/"><span className="brand-name">SmartBite</span></Link><Link href="/help" aria-current={view === "help" ? "page" : undefined}>Как это работает</Link><span>Рецепты требуют проверки перед приготовлением.</span></footer>
+      <footer>
+        {view === "form" && <p className="edition-safety-footer">{EXCLUSION_NOTICE}</p>}
+        <div className="footer"><Link className="brand footer-brand" href="/"><span className="brand-name">SmartBite</span></Link><Link href="/help" aria-current={view === "help" ? "page" : undefined}>Как это работает</Link><span>Рецепты требуют проверки перед приготовлением.</span></div>
+      </footer>
 
       {notice && <div className="toast" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Закрыть уведомление">×</button></div>}
       {children}

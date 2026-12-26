@@ -279,6 +279,35 @@ test("Пример заполняет только пустое поле нуж�
   h.unmount();
 });
 
+test("Настройки раскрываются рядом, сохраняют черновик и отправляют пожелания один раз", async () => {
+  const h = await ready();
+  await h.navigate("/");
+  const find = (id) => walk(h.render()).find((node) => node.props.id === id);
+  const optionPanel = "request-panel-options";
+  const restrictionPanel = "request-panel-restrictions";
+  assert.equal(find(optionPanel).props.hidden, true);
+  const optionButton = walk(h.render()).find((node) => node.props["aria-controls"] === optionPanel);
+  const restrictionButton = walk(h.render()).find((node) => node.props["aria-controls"] === restrictionPanel);
+  optionButton.props.onClick(); await h.settle();
+  assert.equal(find(optionPanel).props.hidden, false);
+  assert.equal(find("cooking-wishes").props.value, "неострое\nСоус отдельно");
+  await h.click("Без жарки");
+  await h.click("Без жарки");
+  restrictionButton.props.onClick(); await h.settle();
+  assert.equal(find(optionPanel).props.hidden, true);
+  assert.equal(find(restrictionPanel).props.hidden, false);
+  assert.equal(find("cooking-wishes").props.value, "неострое\nСоус отдельно\nБез жарки");
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const call = h.calls.findLast((call) => call.url === "/api/recipes/generate");
+  const body = JSON.parse(call.init.body);
+  assert.equal(body.request_context, "неострое\nСоус отдельно\nБез жарки");
+  assert.deepEqual(body.preferences, []);
+  assert.deepEqual(body.exclusions, source.exclusions);
+  assert.deepEqual(body.equipment, source.equipment);
+  assert.equal(body.difficulty_max, source.difficulty_max);
+  await h.resolve(call, { ...recipe }); h.unmount();
+});
+
 test("Transient сохраняет замороженные source/recipe и UUID без второго токена в кеше", async () => {
   const h = await ready(); await h.click("Сохранить в книгу");
   const call = imports(h)[0]; assert.match(key(call), UUID);

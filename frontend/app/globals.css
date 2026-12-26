@@ -779,7 +779,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 }
 .journal-shell .topbar > .main-nav {
   grid-area: 1 / 2;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
   column-gap: clamp(12px, 1.7vw, 25px);
   row-gap: 0;
@@ -788,17 +788,19 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .journal-shell .topbar > .top-actions {
   grid-area: 1 / 3;
   gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .journal-shell :is(.button, .theme-toggle) { min-height: 44px; border-radius: 6px; }
-.journal-shell :is(.main-nav a, .main-nav .feedback-open, .account-chip, .button, .text-button) {
+.journal-shell :is(.main-nav a, .account-chip, .button, .text-button) {
   font-size: .9375rem;
   line-height: 1.35;
 }
 .journal-shell .main-nav a { border-bottom: 2px solid transparent; }
 .journal-shell .main-nav a[aria-current="page"] { border-color: var(--olive); }
 .journal-shell :is(.top-actions, .main-nav, .form-panel, .result-panel) { min-width: 0; }
-.journal-shell .main-nav .feedback-open { border-bottom: 0; color: var(--ink-muted); }
-.journal-shell .main-nav .feedback-open:hover { text-decoration: underline; }
+.journal-shell .top-actions .feedback-open { min-height: 44px; color: var(--ink-muted); }
+.journal-shell .top-actions .feedback-open:hover { text-decoration: underline; }
 .journal-shell :is(.field > span, .field > label, .field em, .field-title, .equipment-field legend, .mode-tab strong) { font-size: 1rem; }
 .journal-shell :is(.field input:not([type="range"]), .field textarea, .field select, .library-search input) {
   min-height: 44px;
@@ -830,10 +832,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 }
 .journal-shell .journal-grid.edition-cover { max-width: 46rem; margin-inline: auto; }
 .journal-shell .journal-grid .edition-request-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(4.5rem, 17vw, 9.5rem);
-  gap: clamp(.75rem, 3vw, 2rem);
+  display: flex;
+  flex-direction: column;
   align-items: center;
+  gap: 5px;
+  text-align: center;
   margin-bottom: clamp(1rem, 2.5vw, 1.65rem);
 }
 .journal-shell .journal-grid #request-title {
@@ -844,15 +847,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   line-height: 1.05;
   letter-spacing: -.045em;
 }
-.edition-intro { margin: 8px 0 0; max-width: 38ch; color: var(--muted); line-height: 1.5; }
+.edition-intro { margin: 3px 0 0; max-width: 38ch; color: var(--muted); line-height: 1.5; }
 .journal-shell .journal-grid .mode-switch {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  background: var(--surface-deep);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  padding: 3px;
-  gap: 3px;
-  margin-bottom: 12px;
+  max-width: 25rem;
+  gap: 4px;
+  margin-bottom: 14px;
 }
 .journal-shell .journal-grid .mode-tab {
   display: flex;
@@ -860,16 +860,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   min-height: 44px;
   justify-content: center;
   text-align: center;
-  border: 1px solid transparent;
-  border-radius: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   padding: 8px 10px;
   background: transparent;
 }
 .journal-shell .journal-grid .mode-tab strong { margin: 0; line-height: 1.3; }
 .journal-shell .journal-grid .mode-tab.active {
-  border-color: var(--line);
-  box-shadow: inset 0 -2px var(--olive);
-  background: var(--surface);
+  border-color: var(--olive);
+  background: var(--selected-bg);
   color: var(--olive-dark);
 }
 .journal-shell .edition-request-form {
@@ -882,6 +881,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .journal-shell .edition-primary-field textarea {
   display: block;
   background: var(--surface);
+  field-sizing: content;
+  min-block-size: 3rem;
+  max-block-size: 10rem;
 }
 .edition-examples {
   display: flex;
@@ -902,55 +904,127 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   cursor: pointer;
 }
 .edition-examples > button:hover { background: var(--selected-bg); }
-.journal-shell .edition-request-options { margin-block: 10px 12px; }
+.journal-shell .edition-request-options { margin-block: 12px 14px; }
 .journal-shell .edition-request-options .profile-exclusion-note { margin: 0 0 10px; }
-.journal-shell :is(.edition-options, .edition-ingredients-details, .edition-request-options .request-restrictions) {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-top: 1px solid var(--line);
-  background: transparent;
+.edition-option-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.journal-shell .edition-request-options .request-restrictions { padding-inline: 0; }
-.journal-shell .edition-options { border-bottom: 1px solid var(--line); }
-.journal-shell :is(.edition-options, .edition-ingredients-details, .request-restrictions) > summary {
-  display: list-item;
+.edition-option-bar > button {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 8px;
   min-height: 44px;
-  margin: 0;
-  padding-block: 9px;
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
   color: var(--olive-dark);
-  font-size: 1.0625rem;
-  line-height: 1.5;
+  font-size: 1rem;
+  line-height: 1.35;
   font-weight: 650;
+  text-align: left;
   cursor: pointer;
 }
-.journal-shell :is(.edition-ingredients-details, .request-restrictions) > summary span,
-.journal-shell .edition-options-caption {
-  margin-inline-start: .45em;
+.edition-option-bar > button:hover,
+.edition-option-bar > button[aria-expanded="true"] { background: var(--selected-bg); }
+.edition-option-bar > button[aria-expanded="true"] { border-color: var(--olive); }
+.edition-option-bar > button small {
   color: var(--ink-muted);
-  font-size: 1rem;
+  font-size: .9375rem;
   font-weight: 400;
 }
-.journal-shell .edition-ingredients-details > label { margin-block: 6px 14px; }
-.edition-options-body { padding-block: 8px 16px; }
+.edition-option-panel {
+  margin-top: 10px;
+  padding: clamp(12px, 2.4vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-warm);
+}
+.edition-option-panel > .field:last-child,
+.edition-restriction-notice { margin-bottom: 0; }
+.edition-restriction-notice { color: var(--ink-muted); font-size: .9375rem; }
+.edition-secondary-wishes { margin-bottom: 14px; }
+.edition-secondary-wishes > .field { margin-bottom: 4px; }
+.edition-secondary-wishes textarea { display: block; }
+.edition-setting-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; margin-bottom: 12px; }
+.edition-setting-grid > .field { min-width: 0; margin: 0; }
+.edition-setting-grid .field > label { display: block; margin-bottom: 6px; font-weight: 650; }
+.edition-options-body .equipment-field { margin-bottom: 12px; }
+.edition-options-body .equipment-field legend { margin-bottom: 6px; font-weight: 650; }
+.edition-options-body .equipment-choice {
+  position: relative;
+  padding: 0 10px;
+  border-color: var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: .9375rem;
+  line-height: 1.35;
+}
+.edition-options-body .equipment-choice:hover { background: var(--selected-bg); }
+.edition-options-body .equipment-choice.selected { color: var(--olive-dark); border-color: var(--olive); background: var(--selected-bg); font-weight: 650; }
+.edition-options-body .equipment-choice:has(input:focus-visible) { outline: 3px solid var(--olive); outline-offset: 3px; }
+.edition-options-body .equipment-choice:has(input:disabled) { cursor: default; opacity: .7; }
+.edition-equipment-search { margin: 9px 0 5px; }
+.edition-equipment-search > label { display: block; margin-bottom: 5px; }
+.edition-equipment-search .equipment-custom-row .button { min-height: 44px; }
+.journal-shell .edition-options-body .request-review {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.edition-options-body .request-review small { margin-top: 2px; }
+.journal-shell .edition-options-body .request-review input {
+  position: relative;
+  appearance: none;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 24px;
+  margin: 0;
+  border: 1px solid var(--input-border);
+  border-radius: 24px;
+  background: var(--surface-deep);
+  cursor: pointer;
+}
+.edition-options-body .request-review input::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+}
+.journal-shell .edition-options-body .request-review input:checked { background: var(--olive); border-color: var(--olive); }
+.edition-options-body .request-review input:checked::before { left: 23px; background: var(--paper); }
 .journal-shell .journal-grid :is(.equipment-choice, .equipment-more, .problem-report, .refine-option) { min-height: 44px; }
 .journal-shell .journal-grid .range-ends { font-size: .9375rem; }
-.journal-shell .journal-grid .safety-note {
-  padding: 0;
-  margin: 14px 0 10px;
-  background: transparent;
-}
-.journal-shell .journal-grid .safety-note > span { margin-top: 4px; }
-.journal-shell .journal-grid .account-hint { text-align: left; }
+.edition-request-notes { margin-top: 10px; }
+.journal-shell .edition-request-notes .account-hint { margin: 4px 0; text-align: left; }
+.edition-safety-footer { max-width: 70ch; margin: 0 0 12px; color: var(--ink-muted); font-size: .9375rem; line-height: 1.55; }
 .journal-shell .journal-grid .submit-button { min-height: 50px; padding-inline: 16px; font-size: 1rem; }
-.journal-shell .edition-current-link { min-height: 44px; margin-bottom: 13px; }
-.journal-shell .edition-art {
-  width: 100%;
-  aspect-ratio: 1.35;
-  border-radius: 6px;
-  background: var(--surface-deep) url("/art/journal-table.svg") center / cover no-repeat;
+.journal-shell .edition-current-link {
+  min-height: 44px;
+  margin-bottom: 3px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface-panel);
 }
-.journal-shell[data-theme="night"] .edition-art { filter: brightness(.79) saturate(.8); }
+.journal-shell .edition-art {
+  width: clamp(50px, 7vw, 74px);
+  aspect-ratio: 512 / 528;
+  background: url("/art/journal-plate.svg") center / contain no-repeat;
+}
+.journal-shell[data-theme="night"] .edition-art { filter: brightness(.85) saturate(.9); }
 
 .journal-shell .journal-grid .result-panel {
   min-height: 0;
@@ -1023,7 +1097,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .journal-shell .recipe-result .steps-section li small { text-align: left; max-width: none; }
 .journal-shell .recipe-actions { gap: 6px 16px; margin-block: 4px 18px; }
 .journal-shell .recipe-actions > button { min-height: 44px; }
-.journal-shell .recipe-actions > .recipe-delete { margin-inline-start: auto; }
+.journal-shell .recipe-actions > .recipe-share { color: var(--olive-dark); }
+.edition-recipe-footer { display: grid; gap: 10px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.edition-recipe-footer:empty { display: none; }
+.edition-recipe-footer .recipe-warning { max-width: 68ch; margin: 0; }
+.journal-shell .edition-recipe-footer .recipe-delete { min-height: 44px; margin: 0; justify-self: end; color: var(--ink-muted); }
+.journal-shell .edition-recipe-footer .recipe-delete:is(:hover, :focus-visible) { color: var(--error-ink); }
 .journal-shell .nutrition-row > * { min-width: 0; }
 .journal-shell .nutrition-row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 .edition-unavailable { padding-block: 24px; }
@@ -1042,14 +1121,16 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .journal-shell .journal-grid { max-width: 680px; margin-inline: auto; }
 }
 @media (max-width: 760px) {
-  .journal-shell .topbar { grid-template-columns: minmax(0, 1fr); gap: 6px; padding-block: 14px; }
-  .journal-shell .topbar > .main-nav { grid-area: 2 / 1; justify-content: flex-start; }
-  .journal-shell .topbar > .top-actions { grid-area: 3 / 1; justify-self: start; justify-content: flex-start; }
+  .journal-shell .topbar { grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; padding-block: 12px 5px; }
+  .journal-shell .topbar > .main-nav { grid-area: 2 / 1 / 3 / -1; }
+  .journal-shell .topbar > .top-actions { grid-area: 1 / 2; justify-self: end; width: auto; gap: 0 7px; }
   .journal-shell .nutrition-row { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 510px) {
+  .edition-setting-grid { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 420px) {
-  .journal-shell .recipe-actions > .recipe-delete { margin-inline-start: 0; }
-  .journal-shell .recipe-actions > .button { width: 100%; }
+  .journal-shell .recipe-actions > .button { flex: 1 1 8rem; }
 }
 
 /* Рецепт занимает собственную страницу, а поиск остаётся компактным. */
