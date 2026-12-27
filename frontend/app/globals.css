@@ -1164,10 +1164,32 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .workspace-sidebar { position: static; align-self: stretch; }
 }
 @media (min-width: 1120px) {
+  .journal-shell.workspace-shell:has(.edition-with-recent) { max-width: 1640px; }
+  .workspace-content:has(.edition-cover) {
+    display: flex;
+    flex-direction: column;
+  }
+  .workspace-content:has(.edition-cover) > footer { margin-block-start: auto; }
+  .journal-shell .journal-grid.edition-cover {
+    --request-text: clamp(1.0625rem, 1.16vw, 1.25rem);
+    --request-note: clamp(1rem, 1.04vw, 1.125rem);
+  }
+  .journal-shell .edition-cover #request-title {
+    font-size: clamp(3.125rem, 4.65vw, 4.75rem);
+  }
+  .edition-cover .edition-intro { font-size: var(--request-text); }
+  .journal-shell .edition-cover .edition-request-form { padding: clamp(1.375rem, 1.75vw, 1.875rem); }
+  .journal-shell .edition-cover .mode-switch { max-width: 33rem; }
+  .journal-shell .edition-cover :is(.mode-tab, .edition-option-bar > button, .edition-examples > button) { min-height: 48px; }
+  .journal-shell .edition-cover :is(.mode-tab strong, .edition-primary-field > span, .edition-primary-field textarea, .edition-option-bar > button) {
+    font-size: var(--request-text);
+  }
+  .journal-shell .edition-cover :is(.edition-option-bar small, .edition-examples, .edition-request-notes .account-hint) { font-size: var(--request-note); }
+  .journal-shell .edition-cover .submit-button { min-height: 54px; font-size: var(--request-text); }
   .journal-shell .journal-grid.edition-with-recent {
-    max-width: 72rem;
-    grid-template-columns: minmax(0, 1.75fr) minmax(15rem, 1fr);
-    gap: clamp(20px, 3vw, 42px);
+    max-width: none;
+    grid-template-columns: minmax(0, 1.8fr) minmax(16rem, 1fr);
+    gap: clamp(24px, 2.4vw, 40px);
   }
   .journal-shell .edition-with-recent .edition-request-heading {
     display: grid;
@@ -1182,6 +1204,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .journal-shell .edition-with-recent .edition-art { grid-area: art; width: clamp(42px, 4vw, 64px); }
   .edition-with-recent .edition-current-link { grid-area: back; }
   .journal-shell .edition-recent { padding: 12px 0 4px clamp(14px, 2vw, 26px); border-top: 0; border-left: 1px solid var(--line); }
+  .edition-recent .history-heading h2 { font-size: clamp(1.875rem, 2.35vw, 2.5rem); }
+  .journal-shell .edition-recent .history-heading a { border-bottom: 0; font-size: var(--request-note); }
+  .edition-recent .history-item { min-height: 78px; padding-block: 14px; gap: 12px; }
+  .edition-recent .history-item strong { font-size: var(--request-text); }
+  .edition-recent .history-item small { font-size: var(--request-note); }
+  .edition-recent .history-bullet { width: 42px; height: 42px; }
 }
 
 .journal-shell .journal-grid .result-panel {
