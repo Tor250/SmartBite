@@ -9,16 +9,25 @@ from threading import Lock
 from time import monotonic
 from urllib.request import Request, urlopen
 
+from .regional_catalog_search import regional_candidates
+
 CATALOG = json.loads((Path(__file__).parent / "data/nutrition.json").read_text())["products"]
 BY_ID = {item["id"]: item for item in CATALOG}
+
+def _russian_products(filename: str) -> list[dict]:
+    return [
+        {**item, "per_100g": {key: item[key] for key in ("kcal", "protein", "fat", "carbs")}, "kind": "label"}
+        for item in json.loads((Path(__file__).parent / "data" / filename).read_text())["products"]
+    ]
+
+
+REGIONAL_CATALOG = _russian_products("russian-regional-nutrition.json")
 RUSSIAN_CATALOG = [
-    {**item, "per_100g": {key: item[key] for key in ("kcal", "protein", "fat", "carbs")}, "kind": "label"}
-    for filename in (
+    item for filename in (
         "russian-nutrition.json", "russian-retail-nutrition.json", "russian-manufacturer-nutrition.json",
-        "russian-vegetable-nutrition.json", "russian-fish-nutrition.json", "russian-regional-nutrition.json",
-    )
-    for item in json.loads((Path(__file__).parent / "data" / filename).read_text())["products"]
-]
+        "russian-vegetable-nutrition.json", "russian-fish-nutrition.json",
+    ) for item in _russian_products(filename)
+] + REGIONAL_CATALOG
 RUSSIAN_BY_ID = {item["id"]: item for item in RUSSIAN_CATALOG}
 REFERENCE_IDS = {item["id"] for item in CATALOG}
 KEYS = ("kcal", "protein", "fat", "carbs")
@@ -60,6 +69,10 @@ def resolve_product(name: str, prefer_russian: bool = False) -> dict:
         if value in map(normalized, item.get("search_terms", []))
         or set(reference_ids) & set(item.get("reference_ids", []))]
     if not candidates:
+        regional = regional_candidates(value, REGIONAL_CATALOG) if reference["match_status"] == "unknown" else []
+        if regional:
+            return dict(product=None, match_status="needs_choice", candidate_ids=[item["id"] for item in regional],
+                        match_message="Выберите подходящую карточку или введите данные с этикетки.")
         return reference
     ids = list(dict.fromkeys([*[item["id"] for item in candidates], *reference_ids,
         *[food_id for item in candidates for food_id in item.get("reference_ids", []) if food_id in REFERENCE_IDS]]))
@@ -110,6 +123,8 @@ def search_catalog(query: str, include_russian: bool = False) -> list[dict]:
     if group:
         russian = list({product["id"]: product for product in [*russian, *[
             item for item in RUSSIAN_CATALOG if set(item.get("reference_ids", [])) & set(group["ids"])]]}.values())
+    regional_ids = set(resolution["candidate_ids"]) - {product["id"] for product in russian}
+    russian.extend(product for product in REGIONAL_CATALOG if product["id"] in regional_ids)
     return [catalog_product(product, prefer_russian=True) for product in [*russian, *by_reference.values()]]
 
 
