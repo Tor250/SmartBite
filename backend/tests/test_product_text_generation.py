@@ -68,10 +68,21 @@ def test_raw_products_are_forwarded_once_with_recipe_conditions():
     assert sent["preferences"] == ["без жарки"]
     assert "На одного" in sent["description"] and "Плита" in sent["description"]
     assert "из source_products" in instruction
-    assert "каждый ингредиент должен присутствовать в source_products" in instruction
-    assert "каждый ингредиент должен присутствовать в products." not in instruction
+    assert "каждый ингредиент, кроме обычной воды, должен присутствовать в source_products" in instruction
+    assert "каждый ингредиент, кроме обычной воды, должен присутствовать в products." not in instruction
     assert result.input_products == ["риса", "помидоры"]
     assert [item.name for item in result.ingredients] == ["рис", "томат"]
+
+
+def test_raw_inventory_accepts_plain_water_without_changing_user_products():
+    provider = Provider(payload(steps=[{"instruction": "Залейте кипятком."}]))
+    result = generate_recipe(command(exclusions=["молоко"]), StructuredRecipeGenerator(provider))
+
+    assert len(provider.calls) == 1
+    assert result.input_products == ["риса", "помидоры"]
+    assert [item.name for item in result.ingredients] == ["рис", "томат", "вода"]
+    assert result.ingredients[-1].quantity is None
+    assert result.missing_products == []
 
 
 def test_raw_input_has_no_pre_generation_dictionary_barrier():
