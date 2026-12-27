@@ -146,7 +146,7 @@ test("Код обращения берётся из безопасного се�
     headers: { get: () => "server-request-42" } }));
   await assert.rejects(api.api("/api/v1/recipes/generate"), (error) => {
     assert.equal(error.requestId, "server-request-42");
-    assert.match(api.generationErrorMessage(error, "Ошибка"), /Код обращения: server-request-42/);
+    assert.equal(api.generationErrorMessage(error, "Ошибка"), "Не удалось получить рецепт.");
     return true;
   });
 });
@@ -162,7 +162,7 @@ test("При отсутствии или плохом ID остаётся кор
 });
 test("Локальная ошибка не получает выдуманный код обращения", () => {
   const api = client(async () => response({}));
-  assert.equal(api.generationErrorMessage(new Error("Локальная проверка."), "Запасной текст"), "Локальная проверка.");
+  assert.equal(api.generationErrorMessage(new Error("Локальная проверка."), "Запасной текст"), "Запасной текст");
 });
 
 test("При гонке отмены и deadline сохраняется первая причина", async () => {
@@ -251,7 +251,7 @@ for (const endpoint of ["/api/recipes/generate", "/api/v1/recipes/generate", "/a
       assert.equal(error.status, 422); assert.equal(error.requestId, "server-validation-42");
       assert.match(error.message, /«Пожелания к рецепту»: сократите текст/);
       assert.doesNotMatch(error.message, /PRIVATE_|description|body|422|Traceback/);
-      assert.match(api.generationErrorMessage(error, "Ошибка"), /Код обращения: server-validation-42/);
+      assert.equal(api.generationErrorMessage(error, "Ошибка"), error.message);
       return true;
     });
     assert.equal(attempts, 1); assert.equal(api.clock.active, false);

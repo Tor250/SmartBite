@@ -1,10 +1,14 @@
-"""Буквальные случаи использования воды как среды приготовления."""
+"""Буквальные случаи использования обычной воды при приготовлении."""
 
 import re
 import unicodedata
 
 
-_WATER = re.compile(r"\bвод(?:а|ы|е|у|ой|ою)\b")
+_WATER = re.compile(r"\b(?:вод(?:а|ы|е|у|ой|ою)|кипят(?:ок|ка|ку|ком|ке))\b")
+_PLAIN_POUR = re.compile(
+    r"(?:залейте|залить|заливаем)\s+(?:(?:рис|плов|крупу|смесь|все|содержимое)\s+)?"
+    r"(?:(?:горячей|холодной|кипящей)\s+)?(?:водой|водою|кипятком)"
+)
 _CLAUSES = re.compile(r"[.!?;,\n]+|\b(?:и|затем|далее|после чего)\b")
 _RINSE = re.compile(
     r"\b(?:промойте|промой|промыть|промывайте|промываем|промывают|"
@@ -26,29 +30,38 @@ _INCORPORATE = re.compile(
 )
 
 
-def only_cooking_water(title: str, instructions: list[str]) -> bool:
-    """Разрешает только явное промывание, варку в воде и слив воды.
+def _normalized(value: str) -> str:
+    return unicodedata.normalize("NFKC", value).casefold().replace("ё", "е").strip()
 
-    Не выводит назначение воды из названия блюда. Неоднозначное употребление
-    требует записи в ингредиентах, как и вода в тесте, соусе или напитке.
-    Каждое упоминание проверяется отдельно, включая соседние предложения.
+
+def is_plain_water(name: str) -> bool:
+    """Не относит к бесплатному ресурсу напитки, отвары и воду с добавками."""
+    return _WATER.fullmatch(_normalized(name)) is not None
+
+
+def unlisted_water_use(title: str, instructions: list[str]) -> str | None:
+    """Возвращает среду приготовления, явную заливку или неопределённый случай.
+
+    В названии и неоднозначных шагах по-прежнему требуется явный ингредиент.
+    Только буквальная заливка обычной водой допускает восстановление состава.
     """
-    def normalized(value: str) -> str:
-        return unicodedata.normalize("NFKC", value).casefold().replace("ё", "е")
-
-    if _WATER.search(normalized(title)):
-        return False
+    if _WATER.search(_normalized(title)):
+        return None
+    incorporated = False
     for instruction in instructions:
-        clauses = [part for part in _CLAUSES.split(normalized(instruction)) if part.strip()]
+        clauses = [part.strip() for part in _CLAUSES.split(_normalized(instruction)) if part.strip()]
         for index, clause in enumerate(clauses):
             mentions = list(_WATER.finditer(clause))
             if not mentions:
                 continue
             if len(mentions) != 1 or _INCORPORATE.search(clause):
-                return False
+                return None
+            if _PLAIN_POUR.fullmatch(clause):
+                incorporated = True
+                continue
             immersed_for_boiling = (_IMMERSE.search(clause) and _INTO_WATER.search(clause)
                                     and index + 1 < len(clauses) and _BOIL.search(clauses[index + 1]))
             if not (_RINSE.search(clause) or _DRAIN.search(clause) or immersed_for_boiling
                     or (_BOIL.search(clause) and _IN_WATER.search(clause))):
-                return False
-    return True
+                return None
+    return "ingredient" if incorporated else "medium"

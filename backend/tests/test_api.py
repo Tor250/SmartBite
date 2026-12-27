@@ -692,3 +692,21 @@ def test_successful_response_does_not_write_legacy_recipe_shown_event(api_client
     assert len(operations) == 2
     assert all(event.user_id == account["user_id"] and event.presented_at is None for event in operations)
     assert all(not hasattr(event, "products") and not hasattr(event, "description") for event in operations)
+
+
+@pytest.mark.parametrize("endpoint", ["/api/v1/recipes/generate", "/api/recipes/generate"])
+def test_generation_distinguishes_model_refusal_from_a_provider_failure(api_client, monkeypatch, endpoint):
+    from app.generator import RecipeRefusedError
+
+    headers = auth(register(api_client)["access_token"]) if endpoint == "/api/recipes/generate" else {}
+
+    async def refuse(*_args):
+        raise RecipeRefusedError()
+
+    monkeypatch.setattr(main.generation_runner, "run", refuse)
+    response = api_client.post(endpoint, headers=headers, json={"mode": "from_products", "products": ["рис"]})
+    assert response.status_code == 422
+    body = response.json().get("detail", response.json())
+    assert body["code"] == "RECIPE_REFUSED"
+    assert "Попробуйте" in body["message"]
+    assert response.headers["x-request-id"]

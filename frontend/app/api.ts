@@ -143,10 +143,11 @@ export async function api<T>(path: string, init: RequestInit = {}, token?: strin
 }
 
 
-// Код обращения связывает жалобу с закрытым журналом, не даёт доступ к данным.
+// Идентификатор уже хранится в ApiError для диагностического контекста обращения.
 export function generationErrorMessage(error: unknown, fallback: string): string {
-  const message = error instanceof Error ? error.message : fallback;
-  return error instanceof ApiError && /^[A-Za-z0-9._-]{1,64}$/.test(error.requestId)
-    ? message + " Код обращения: " + error.requestId + "."
-    : message;
+  if (!(error instanceof ApiError)) return fallback;
+  if (error.status === 504) return "Сервис подбора не ответил вовремя. Попробуйте ещё раз.";
+  if (error.status === 429) return "Слишком много запросов. Подождите немного и попробуйте ещё раз.";
+  if (error.status >= 500 && error.message === "Не удалось выполнить запрос. Попробуйте ещё раз.") return fallback;
+  return error.message;
 }

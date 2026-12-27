@@ -228,7 +228,7 @@ def test_mvp_generation_returns_model_refusal_as_request_error(api_client, monke
     )
 
     assert response.status_code == 422
-    assert response.json()["code"] == "RECIPE_REJECTED"
+    assert response.json()["code"] == "RECIPE_REFUSED"
     assert "продукты и условия" in response.json()["message"]
 
 
@@ -376,7 +376,9 @@ def test_provider_recipe_is_blocked_when_step_adds_an_unlisted_known_ingredient(
     )
 
     assert response.status_code == 422
+    assert response.json()["code"] == "RECIPE_REJECTED"
     assert "нет в списке ингредиентов" in response.json()["message"]
+    assert "Попробуйте подобрать рецепт ещё раз" in response.json()["message"]
     assert "Рис с томатами" not in response.text
 
 
@@ -393,6 +395,6 @@ def test_model_refusal_for_no_heat_is_actionable_without_calling_food_inedible(a
         json={"products": ["мясо", "рис"], "equipment": ["Без нагрева"]},
     )
     assert response.status_code == 422
-    assert response.json()["code"] == "RECIPE_REJECTED"
+    assert response.json()["code"] == "RECIPE_REFUSED"
     assert "способ приготовления" in response.json()["message"]
     assert "съедобные" not in response.json()["message"]

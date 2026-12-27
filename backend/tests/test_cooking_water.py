@@ -107,18 +107,54 @@ def test_exclusion_check_precedes_the_cooking_medium_exception(mode):
     assert caught.value.reason_code == "excluded_ingredient"
 
 
-def test_water_as_ingredient_preserves_quantity_and_shopping_list():
+def test_water_as_ingredient_preserves_quantity_without_buying_it():
     value = draft("Добавьте воду.", ingredients=[
         RecipeIngredient("рис", "100 г"), RecipeIngredient("вода", "200 мл"),
     ])
     result = generate_recipe(request(), FixedGenerator(value))
     assert result.ingredients == value.ingredients
-    assert result.missing_products == ["вода"]
-    with pytest.raises(RecipeRequestError) as caught:
-        generate_recipe(request("from_products"), FixedGenerator(value))
-    assert caught.value.reason_code == "inventory_mismatch"
+    assert result.missing_products == []
+    assert generate_recipe(request("from_products"), FixedGenerator(value)).ingredients == value.ingredients
     assert generate_recipe(request("from_products", products=["рис", "вода"]),
                            FixedGenerator(value)).ingredients == value.ingredients
+
+
+@pytest.mark.parametrize("mode", ["preferences", "from_products"])
+@pytest.mark.parametrize("step", ["Залейте водой.", "Залейте рис кипятком, затем готовьте под крышкой."])
+def test_plain_water_missing_from_plov_is_restored_without_guessing_quantity(mode, step):
+    ingredients = [RecipeIngredient(name, "100 г") for name in ("рис", "морковь", "лук", "куриное филе")]
+    value = draft("Промойте рис водой.", step, title="Плов с курицей", ingredients=ingredients)
+    command = request(mode, products=[item.name for item in ingredients], exclusions=["молоко"])
+    generator = FixedGenerator(value)
+    result = generate_recipe(command, generator)
+    assert result.ingredients == [*ingredients, RecipeIngredient("вода", None)]
+    assert result.missing_products == []
+    assert "вода" not in result.input_products
+    assert generator.calls == 1
+    assert value.ingredients == ingredients
+
+
+def test_water_repair_does_not_allow_excluded_water_or_another_missing_product():
+    for step, exclusions, reason in [
+        ("Залейте кипятком.", ["вода"], "excluded_ingredient"),
+        ("Залейте водой и добавьте молоко.", [], "ingredient_consistency"),
+        ("Залейте кокосовой водой.", [], "ingredient_consistency"),
+    ]:
+        with pytest.raises(RecipeRequestError) as caught:
+            generate_recipe(request("from_products", exclusions=exclusions), FixedGenerator(draft(step)))
+        assert caught.value.reason_code == reason
+
+
+@pytest.mark.parametrize("scope", ["replace", "adjust", "clarify"])
+def test_refinement_preserves_the_composition_contract_when_water_is_needed(scope):
+    source = draft("Приготовьте рис.")
+    command = RefineRecipeCommand(source, request("from_products"), scope, "Готовить в кастрюле")
+    if scope == "clarify":
+        with pytest.raises(RecipeRequestError, match="изменился состав"):
+            refine_recipe(command, FixedGenerator(draft("Залейте кипятком.")))
+    else:
+        result = refine_recipe(command, FixedGenerator(draft("Залейте кипятком.")))
+        assert result.ingredients == [*source.ingredients, RecipeIngredient("вода", None)]
 
 
 @pytest.mark.parametrize("scope", ["replace", "adjust", "clarify"])

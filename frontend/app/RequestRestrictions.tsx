@@ -11,11 +11,10 @@ type Props = {
 export default function RequestRestrictions({ value, onChange, id = "request-exclusions", embedded = false, children }: Props) {
   const fields = <>
     {children}
-    <p>Если есть пищевые ограничения, укажите продукты, которые нужно исключить. Они дополнят ограничения профиля.</p>
-    <label className="field" htmlFor={id}><span>Исключить продукты</span><textarea
-      id={id} value={value} onChange={(event) => onChange(event.target.value)}
-      maxLength={1000} rows={2} placeholder="Например: молоко, арахис"
-    /><small>Разделяйте названия запятыми или переносами строк.</small></label>
+    <label className="field" htmlFor={id}><span>Что не добавлять в этот рецепт</span><textarea
+      id={id} rows={1} value={value} onChange={(event) => onChange(event.target.value)}
+      maxLength={1000} placeholder="Например: огурцы, лук, кинза"
+    /><small>Перечислите продукты через запятую или с новой строки. Они дополнят исключения из профиля.</small></label>
     <p><a href="/help#food-exclusions" target="_blank" rel="noopener noreferrer">Какие пищевые исключения поддерживаются? (новая вкладка)</a></p>
   </>;
   if (embedded) return <div className="edition-restriction-fields">{fields}</div>;
