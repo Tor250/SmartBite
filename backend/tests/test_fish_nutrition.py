@@ -46,8 +46,8 @@ def test_catalog_addition_has_exact_ids_without_duplicates_or_replacing_referenc
     for filename in ("russian-nutrition.json", "russian-retail-nutrition.json",
                      "russian-manufacturer-nutrition.json", "russian-vegetable-nutrition.json"):
         prior.extend(json.loads((root / filename).read_text())["products"])
-    assert len(prior) == 23 and len(nutrition.RUSSIAN_CATALOG) == 26 and len(nutrition.CATALOG) == 46
-    assert set(nutrition.RUSSIAN_BY_ID) == {row["id"] for row in prior} | set(EXPECTED)
+    assert len(prior) == 23 and len(nutrition.RUSSIAN_CATALOG) == 31 and len(nutrition.CATALOG) == 46
+    assert {row["id"] for row in nutrition.RUSSIAN_CATALOG[:26]} == {row["id"] for row in prior} | set(EXPECTED)
     assert len({row["id"] for row in nutrition.RUSSIAN_CATALOG}) == len(nutrition.RUSSIAN_CATALOG)
     for row in prior:
         assert all(nutrition.RUSSIAN_BY_ID[row["id"]][key] == value for key, value in row.items())

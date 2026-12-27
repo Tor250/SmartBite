@@ -52,8 +52,9 @@ def no_network():
 
 def test_russian_sources_values_and_reference_catalog_are_preserved():
     assert len(nutrition.CATALOG) == 46
-    assert {item["id"] for item in nutrition.RUSSIAN_CATALOG} == set(EXPECTED)
-    for product in nutrition.RUSSIAN_CATALOG:
+    legacy = nutrition.RUSSIAN_CATALOG[:len(EXPECTED)]
+    assert {item["id"] for item in legacy} == set(EXPECTED)
+    for product in legacy:
         assert product["kind"] == "label"
         assert tuple(product["per_100g"][key] for key in nutrition.KEYS) == EXPECTED[product["id"]]
         source = urlsplit(product["source_url"])
@@ -86,8 +87,9 @@ def test_russian_sources_values_and_reference_catalog_are_preserved():
     values = nutrition.search_catalog("", include_russian=True)
     count = len(EXPECTED)
     assert [item["id"] for item in values[:count]] == list(EXPECTED)
-    assert [item["id"] for item in values[count:]] == [item["id"] for item in old]
-    assert all("запасной" in item["source"] for item in values[count:])
+    reference = values[len(nutrition.RUSSIAN_CATALOG):]
+    assert [item["id"] for item in reference] == [item["id"] for item in old]
+    assert all("запасной" in item["source"] for item in reference)
     assert nutrition.CATALOG == old
 
 
@@ -158,7 +160,7 @@ def test_public_api_catalog_header_is_optional_validated_and_controls_resolution
     assert len(api_client.get("/api/nutrition/catalog").json()) == 46
     headers = {"X-Nutrition-Catalog": "russian"}
     values = api_client.get("/api/nutrition/catalog", headers=headers)
-    assert values.status_code == 200 and len(values.json()) == 72
+    assert values.status_code == 200 and len(values.json()) == 77
     assert values.json()[0]["id"] == RICE
     payload = {"items": [{"name": "рис", "grams": 100.0}], "servings": 1}
     selected = api_client.post("/api/nutrition/estimate", headers=headers, json=payload)

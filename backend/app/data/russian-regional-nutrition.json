@@ -1,0 +1,190 @@
+{
+  "products": [
+    {
+      "aliases": [
+        "гречневая крупа в варочных пакетах гудвилл 400 г"
+      ],
+      "brand": "Гудвилл",
+      "carbs": 68,
+      "category": "grain",
+      "facts_sha256": "34fad524e07c13d53fd7d4894621de6ae37758f1bc3d0cadee1a763a26326160",
+      "fat": 2.6,
+      "id": "ru:goodwill-buckwheat-bags-400g",
+      "kcal": 346,
+      "manufacturer": "АО «Алтайская крупа»",
+      "name": "Гречневая крупа в варочных пакетах «Гудвилл», 400 г",
+      "nutrient_basis": "per_100g",
+      "package_grams": 400,
+      "page_sha256": "491e8a649afc9d4cb4022100acff09241c8d27b557976579d9c2f10eca4fe950",
+      "product": "Гречневая крупа в варочных пакетах",
+      "protein": 12.6,
+      "reference_ids": [
+        "usda:170685"
+      ],
+      "region": "Алтайский край",
+      "region_source_url": "https://altkrupa.ru/contacts/",
+      "search_terms": [
+        "гречка",
+        "гречневая крупа",
+        "гречневая крупа сухая",
+        "гречка гудвилл",
+        "гудвилл",
+        "гречневая крупа в варочных пакетах",
+        "гречневая крупа в варочных пакетах гудвилл"
+      ],
+      "source": "Карточка производителя · АО «Алтайская крупа» · Алтайский край · 27.12.2026",
+      "source_kind": "manufacturer_product_card",
+      "source_url": "https://altkrupa.ru/product/%d0%b3%d1%80%d0%b5%d1%87%d0%bd%d0%b5%d0%b2%d0%b0%d1%8f-%d0%ba%d1%80%d1%83%d0%bf%d0%b0-%d0%b2-%d0%b2%d0%b0%d1%80%d0%be%d1%87%d0%bd%d1%8b%d1%85-%d0%bf%d0%b0%d0%ba%d0%b5%d1%82%d0%b0%d1%85-400-%d0%b3/",
+      "state": "dry",
+      "verified_at": "2026-12-27"
+    },
+    {
+      "aliases": [
+        "перловая крупа в варочных пакетах гудвилл 400 г"
+      ],
+      "brand": "Гудвилл",
+      "carbs": 74,
+      "category": "grain",
+      "facts_sha256": "35fef38b19d4565d810c14571314665c72895f0592446523f2fe4b1dde3333c8",
+      "fat": 1,
+      "id": "ru:goodwill-pearl-barley-bags-400g",
+      "kcal": 340,
+      "manufacturer": "АО «Алтайская крупа»",
+      "name": "Перловая крупа в варочных пакетах «Гудвилл», 400 г",
+      "nutrient_basis": "per_100g",
+      "package_grams": 400,
+      "page_sha256": "85fa7cb87bdbfa26034155bac70c8d42710fdb4e9796bfc47dce8fdfc6718d79",
+      "product": "Перловая крупа в варочных пакетах",
+      "protein": 9,
+      "reference_ids": [],
+      "region": "Алтайский край",
+      "region_source_url": "https://altkrupa.ru/contacts/",
+      "search_terms": [
+        "перловка",
+        "перловая крупа",
+        "крупа перловая",
+        "перловка гудвилл",
+        "гудвилл",
+        "перловая крупа в варочных пакетах",
+        "перловая крупа в варочных пакетах гудвилл"
+      ],
+      "source": "Карточка производителя · АО «Алтайская крупа» · Алтайский край · 27.12.2026",
+      "source_kind": "manufacturer_product_card",
+      "source_url": "https://altkrupa.ru/product/%d0%ba%d1%80%d1%83%d0%bf%d0%b0-%d0%bf%d0%b5%d1%80%d0%bb%d0%be%d0%b2%d0%b0%d1%8f-%d0%b2-%d0%b2%d0%b0%d1%80%d0%be%d1%87%d0%bd%d1%8b%d1%85-%d0%bf%d0%b0%d0%ba%d0%b5%d1%82%d0%b0%d1%85-400-%d0%b3/",
+      "state": "dry",
+      "verified_at": "2026-12-27"
+    },
+    {
+      "aliases": [
+        "хлеб дарницкий формовой сормовский хлеб 600 г"
+      ],
+      "brand": "Сормовский хлеб",
+      "carbs": 41,
+      "category": "bread",
+      "facts_sha256": "0e8efaf3a4e0cec65a7ce61f4fa1db985117f193933b518c40dace91b694e004",
+      "fat": 1,
+      "id": "ru:sormovo-darnitsky-bread-600g",
+      "kcal": 200,
+      "manufacturer": "АО «Хлеб»",
+      "name": "Хлеб Дарницкий формовой «Сормовский хлеб», 600 г",
+      "nutrient_basis": "per_100g",
+      "package_grams": 600,
+      "page_sha256": "85ac194b8f1087ae4e2550ac7420923f9e62fbb51f199fd1f87ce754f512110e",
+      "product": "Хлеб Дарницкий формовой",
+      "protein": 7,
+      "reference_ids": [],
+      "region": "Нижегородская область",
+      "region_source_url": "https://www.sormovo-hleb.ru/contacts/",
+      "search_terms": [
+        "хлеб",
+        "дарницкий хлеб",
+        "хлеб дарницкий",
+        "ржано-пшеничный хлеб",
+        "сормовский хлеб",
+        "хлеб дарницкий формовой",
+        "хлеб дарницкий формовой сормовский хлеб"
+      ],
+      "source": "Карточка производителя · АО «Хлеб» · Нижегородская область · 27.12.2026",
+      "source_kind": "manufacturer_product_card",
+      "source_url": "https://www.sormovo-hleb.ru/catalogue/bread/khleb-darnitskiy-formovoy/",
+      "state": "baked",
+      "verified_at": "2026-12-27"
+    },
+    {
+      "aliases": [
+        "хлеб пшеничный из муки первого сорта, нарезка сормовский хлеб 510 г"
+      ],
+      "brand": "Сормовский хлеб",
+      "carbs": 48.5,
+      "category": "bread",
+      "facts_sha256": "c94eb99969190b50195f18917d2b27e47b6ae450140ad3377007c87cda3ebdc9",
+      "fat": 1,
+      "id": "ru:sormovo-wheat-bread-first-510g",
+      "kcal": 232,
+      "manufacturer": "АО «Хлеб»",
+      "name": "Хлеб пшеничный из муки первого сорта, нарезка «Сормовский хлеб», 510 г",
+      "nutrient_basis": "per_100g",
+      "package_grams": 510,
+      "page_sha256": "33629df0065e4a54a447f6bd4e99091067b699e36b63116f1244eadc4ae68f0b",
+      "product": "Хлеб пшеничный из муки первого сорта, нарезка",
+      "protein": 7.5,
+      "reference_ids": [
+        "usda:172686"
+      ],
+      "region": "Нижегородская область",
+      "region_source_url": "https://www.sormovo-hleb.ru/contacts/",
+      "search_terms": [
+        "хлеб",
+        "пшеничный хлеб",
+        "хлеб пшеничный",
+        "хлеб из муки первого сорта",
+        "сормовский хлеб",
+        "хлеб пшеничный из муки первого сорта, нарезка",
+        "хлеб пшеничный из муки первого сорта, нарезка сормовский хлеб"
+      ],
+      "source": "Карточка производителя · АО «Хлеб» · Нижегородская область · 27.12.2026",
+      "source_kind": "manufacturer_product_card",
+      "source_url": "https://www.sormovo-hleb.ru/catalogue/pshenichnie/khleb-pshenichnyy-iz-muki-pervogo-sorta/",
+      "state": "baked",
+      "verified_at": "2026-12-27"
+    },
+    {
+      "aliases": [
+        "творог 9% во флоу-паке вятушка 200 г"
+      ],
+      "brand": "Вятушка",
+      "carbs": 2.3,
+      "category": "dairy",
+      "facts_sha256": "ea1fdb7f0fc534539bccf00316ba881c1fe5b2f79a46d343109860aa197199ec",
+      "fat": 9,
+      "fat_percent": 9,
+      "id": "ru:vyatushka-curd-9-flowpack-200g",
+      "kcal": 160,
+      "manufacturer": "ЗАО «Кировский молочный комбинат»",
+      "name": "Творог 9% во флоу-паке «Вятушка», 200 г",
+      "nutrient_basis": "per_100g",
+      "package_grams": 200,
+      "product": "Творог 9% во флоу-паке",
+      "protein": 16,
+      "reference_ids": [],
+      "region": "Кировская область",
+      "region_source_url": "https://vyatushka43.ru/about",
+      "search_terms": [
+        "творог",
+        "творог вятушка",
+        "творог вятушка 9%",
+        "творог вятушка 9% 200 г",
+        "творог 9%",
+        "вятушка",
+        "творог 9% во флоу-паке",
+        "творог 9% во флоу-паке вятушка"
+      ],
+      "source": "Карточка магазина · ЗАО «Кировский молочный комбинат» · Кировская область · 27.12.2026",
+      "source_kind": "retailer_product_card",
+      "source_url": "https://online.metro-cc.ru/products/vyatushka-fasovannyj-9-02-kg",
+      "state": "chilled",
+      "verified_at": "2026-12-27"
+    }
+  ],
+  "schema_version": 1
+}

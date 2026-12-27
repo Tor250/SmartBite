@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "id": "ru:vyatushka-curd-9-flowpack-200g",
+      "product": "Творог 9% во флоу-паке",
+      "brand": "Вятушка",
+      "manufacturer": "ЗАО «Кировский молочный комбинат»",
+      "region": "Кировская область",
+      "region_source_url": "https://vyatushka43.ru/about",
+      "category": "dairy",
+      "state": "chilled",
+      "package_grams": 200,
+      "fat_percent": 9,
+      "search_terms": ["творог", "творог вятушка", "творог вятушка 9%", "творог вятушка 9% 200 г", "творог 9%"],
+      "reference_ids": [],
+      "sources": [
+        {
+          "url": "https://lenta.com/product/tvorog-9-bez-zmzh-rossiya-200g-471294/",
+          "kind": "retailer_product_card",
+          "checked_on": "2026-12-27",
+          "basis": "per_100g",
+          "facts": {"kcal": 160, "protein": 16, "fat": 9, "carbs": 2.3},
+          "confirmed": false
+        },
+        {
+          "url": "https://online.metro-cc.ru/products/vyatushka-fasovannyj-9-02-kg",
+          "kind": "retailer_product_card",
+          "checked_on": "2026-12-27",
+          "basis": "per_100g",
+          "facts": {"kcal": 160, "protein": 16, "fat": 9, "carbs": 2.3},
+          "confirmed": true
+        }
+      ]
+    },
+    {
+      "id": "ru:vyatushka-curd-3-200g",
+      "product": "Творог 3%",
+      "brand": "Вятушка",
+      "manufacturer": "ЗАО «Кировский молочный комбинат»",
+      "region": "Кировская область",
+      "region_source_url": "https://vyatushka43.ru/about",
+      "category": "dairy",
+      "state": "chilled",
+      "package_grams": 200,
+      "fat_percent": 3,
+      "search_terms": ["творог", "творог вятушка", "творог 3%"],
+      "reference_ids": [],
+      "hold_reason": "У марки 18,3 г белка без явной базы, у магазина 18 г на 100 г. Нужна этикетка этой упаковки.",
+      "sources": [
+        {
+          "url": "https://vyatushka43.ru/tvorog-vyatushka-22/tvorog-vyatushka-3",
+          "kind": "retailer_product_card",
+          "checked_on": "2026-12-27",
+          "basis": "unknown",
+          "facts": {"kcal": 110, "protein": 18.3, "fat": 3, "carbs": 1.7},
+          "confirmed": false,
+          "page_sha256": "773c84a6fbf1ced7d3f263fd36cc93c693e417f1f62938e653113254d2cdb0a4"
+        },
+        {
+          "url": "https://www.perekrestok.ru/cat/117/p/tvorog-vatuska-3-200g-3673332",
+          "kind": "retailer_product_card",
+          "checked_on": "2026-12-27",
+          "basis": "per_100g",
+          "facts": {"kcal": 110, "protein": 18, "fat": 3, "carbs": 1.7},
+          "confirmed": true
+        }
+      ]
+    },
+    {
+      "id": "ru:sormovo-wheat-bread-first-510g",
+      "product": "Хлеб пшеничный из муки первого сорта, нарезка",
+      "brand": "Сормовский хлеб",
+      "manufacturer": "АО «Хлеб»",
+      "region": "Нижегородская область",
+      "region_source_url": "https://www.sormovo-hleb.ru/contacts/",
+      "category": "bread",
+      "state": "baked",
+      "package_grams": 510,
+      "search_terms": ["хлеб", "пшеничный хлеб", "хлеб пшеничный", "хлеб из муки первого сорта"],
+      "reference_ids": ["usda:172686"],
+      "sources": [
+        {
+          "url": "https://www.sormovo-hleb.ru/catalogue/pshenichnie/khleb-pshenichnyy-iz-muki-pervogo-sorta/",
+          "kind": "manufacturer_product_card",
+          "checked_on": "2026-12-27",
+          "basis": "per_100g",
+          "facts": {"kcal": 232, "protein": 7.5, "fat": 1, "carbs": 48.5},
+          "confirmed": true,
+          "page_sha256": "33629df0065e4a54a447f6bd4e99091067b699e36b63116f1244eadc4ae68f0b"
+        }
+      ]
+    },
+    {
+      "id": "ru:sormovo-darnitsky-bread-600g",
+      "product": "Хлеб Дарницкий формовой",
+      "brand": "Сормовский хлеб",
+      "manufacturer": "АО «Хлеб»",
+      "region": "Нижегородская область",
+      "region_source_url": "https://www.sormovo-hleb.ru/contacts/",
+      "category": "bread",
+      "state": "baked",
+      "package_grams": 600,
+      "search_terms": ["хлеб", "дарницкий хлеб", "хлеб дарницкий", "ржано-пшеничный хлеб"],
+      "reference_ids": [],
+      "sources": [
+        {
+          "url": "https://www.sormovo-hleb.ru/catalogue/bread/khleb-darnitskiy-formovoy/",
+          "kind": "manufacturer_product_card",
+          "checked_on": "2026-12-27",
+          "basis": "per_100g",
+          "facts": {"kcal": 200, "protein": 7, "fat": 1, "carbs": 41},
+          "confirmed": true,
+          "page_sha256": "85ac194b8f1087ae4e2550ac7420923f9e62fbb51f199fd1f87ce754f512110e"
+        }
+      ]
+    },
+    {
+      "id": "ru:goodwill-buckwheat-bags-400g",
+      "product": "Гречневая крупа в варочных пакетах",
+      "brand": "Гудвилл",
+      "manufacturer": "АО «Алтайская крупа»",
+      "region": "Алтайский край",
+      "region_source_url": "https://altkrupa.ru/contacts/",
+      "category": "grain",
+      "state": "dry",
+      "package_grams": 400,
+      "search_terms": ["гречка", "гречневая крупа", "гречневая крупа сухая", "гречка гудвилл"],
+      "reference_ids": ["usda:170685"],
+      "sources": [
+        {
+          "url": "https://altkrupa.ru/product/%d0%b3%d1%80%d0%b5%d1%87%d0%bd%d0%b5%d0%b2%d0%b0%d1%8f-%d0%ba%d1%80%d1%83%d0%bf%d0%b0-%d0%b2-%d0%b2%d0%b0%d1%80%d0%be%d1%87%d0%bd%d1%8b%d1%85-%d0%bf%d0%b0%d0%ba%d0%b5%d1%82%d0%b0%d1%85-400-%d0%b3/",
+          "kind": "manufacturer_product_card",
+          "checked_on": "2026-12-27",
+          "basis": "per_100g",
+          "facts": {"kcal": 346, "protein": 12.6, "fat": 2.6, "carbs": 68},
+          "confirmed": true,
+          "page_sha256": "491e8a649afc9d4cb4022100acff09241c8d27b557976579d9c2f10eca4fe950"
+        }
+      ]
+    },
+    {
+      "id": "ru:goodwill-pearl-barley-bags-400g",
+      "product": "Перловая крупа в варочных пакетах",
+      "brand": "Гудвилл",
+      "manufacturer": "АО «Алтайская крупа»",
+      "region": "Алтайский край",
+      "region_source_url": "https://altkrupa.ru/contacts/",
+      "category": "grain",
+      "state": "dry",
+      "package_grams": 400,
+      "search_terms": ["перловка", "перловая крупа", "крупа перловая", "перловка гудвилл"],
+      "reference_ids": [],
+      "sources": [
+        {
+          "url": "https://altkrupa.ru/product/%d0%ba%d1%80%d1%83%d0%bf%d0%b0-%d0%bf%d0%b5%d1%80%d0%bb%d0%be%d0%b2%d0%b0%d1%8f-%d0%b2-%d0%b2%d0%b0%d1%80%d0%be%d1%87%d0%bd%d1%8b%d1%85-%d0%bf%d0%b0%d0%ba%d0%b5%d1%82%d0%b0%d1%85-400-%d0%b3/",
+          "kind": "manufacturer_product_card",
+          "checked_on": "2026-12-27",
+          "basis": "per_100g",
+          "facts": {"kcal": 340, "protein": 9, "fat": 1, "carbs": 74},
+          "confirmed": true,
+          "page_sha256": "85fa7cb87bdbfa26034155bac70c8d42710fdb4e9796bfc47dce8fdfc6718d79"
+        }
+      ]
+    }
+  ]
+}
