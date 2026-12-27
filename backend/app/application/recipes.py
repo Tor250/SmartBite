@@ -4,7 +4,7 @@ from ..recipe_review import RecipeReviewer, ReviewRejected
 
 from ..generator import RecipeDraft, RecipeGenerator, RecipeIngredient, RecipeStep, RecipeGenerationError, is_valid_quantity
 from ..product_source import interpreted_products
-from ..cooking_water import only_cooking_water
+from ..cooking_water import is_plain_water, unlisted_water_use
 from ..safety import (
     canonical_name,
     check_ingredients,
@@ -214,11 +214,13 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
     for generic, specific in {"мука": {"пшеница"}, "хлеб": {"ржаной хлеб"}, "рыба": {"лосось"}}.items():
         if listed_ingredients & specific:
             unlisted_mentions.discard(generic)
-    if "вода" in unlisted_mentions and only_cooking_water(
-        draft.title, [step.instruction for step in steps],
-    ):
-        # Назначение воды проверяется одинаково в обоих режимах.
-        unlisted_mentions.discard("вода")
+    if "вода" in unlisted_mentions:
+        water_use = unlisted_water_use(draft.title, [step.instruction for step in steps])
+        if water_use is not None:
+            unlisted_mentions.discard("вода")
+        if water_use == "ingredient":
+            # Шаг уже проверен на исключения; количество не восстанавливаем из текста.
+            ingredients.append(RecipeIngredient(name="вода", quantity=None))
     if unlisted_mentions:
         raise RecipeRequestError(
             "В названии или шагах упомянут продукт, которого нет в списке ингредиентов: "
@@ -233,7 +235,8 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         outside_inventory = [
             item.name
             for item in ingredients
-            if (canonical_name(item.name) or normalize_ingredient_name(item.name)) not in inventory
+            if not is_plain_water(item.name)
+            and (canonical_name(item.name) or normalize_ingredient_name(item.name)) not in inventory
         ]
         if outside_inventory:
             raise RecipeRequestError("В рецепте появились продукты, которых нет в вашем списке.", reason_code="inventory_mismatch")
@@ -246,7 +249,7 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         steps=[RecipeStep(step.instruction.strip(), step.duration_minutes) for step in steps],
         missing_products=list(dict.fromkeys(
             item.name for item in ingredients
-            if command.mode == "preferences" and products
+            if command.mode == "preferences" and products and not is_plain_water(item.name)
             and (canonical_name(item.name) or normalize_ingredient_name(item.name)) not in inventory
         )),
         difficulty=command.difficulty,

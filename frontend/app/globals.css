@@ -191,6 +191,8 @@ button:disabled { cursor: wait; opacity: .58; }
 .text-button { padding: 0; border: 0; border-bottom: 1px solid #8c9883; background: transparent; color: var(--olive-dark); cursor: pointer; font-size: 14px; }
 .share-row small { color: var(--muted); font-size: 14px; line-height: 1.45; }
 .error-box { margin: 0 0 12px; padding: 10px; border-left: 2px solid #b8563c; background: var(--error-bg); color: var(--error-ink); font-size: 14px; line-height: 1.5; }
+.request-note { margin: 0 0 12px; padding: 10px 12px; border-left: 2px solid var(--input-border); background: var(--surface-panel); color: var(--ink); font-size: 15px; line-height: 1.5; }
+.request-note small { display: block; margin-top: 3px; color: var(--muted); font-size: 14px; }
 .error-box small { display: block; margin-top: 3px; color: var(--muted); font-size: 14px; }
 
 .history-section { padding: 26px 0 35px; border-top: 1px solid var(--line); }

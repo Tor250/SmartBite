@@ -24,9 +24,8 @@ const recipe = {
   missing_products: [], estimated_difficulty: 2, warning: "Проверка состава ограничена.", generator: "ai",
   input_products: ["рис"], is_saved: false,
 };
-class ApiError extends Error {
-  constructor(message, status, code = "", requestId = "") { super(message); this.status = status; this.code = code; this.requestId = requestId; }
-}
+const apiModule = load("api.ts", {}, { process: { env: { NEXT_PUBLIC_API_URL: "" } } });
+const { ApiError, generationErrorMessage } = apiModule;
 const Empty = () => null;
 const Account = () => null;
 const Difficulty = () => null;
@@ -119,7 +118,7 @@ function harness(options = {}) {
     "next/navigation": { useRouter: () => ({ push: (href) => navigations.push(href) }),
       usePathname: () => pathname, useSearchParams: () => new URLSearchParams(query) },
     "./api": { ApiError,
-      generationErrorMessage: load("api.ts", {}, {process:{env:{NEXT_PUBLIC_API_URL:""}}}).generationErrorMessage,
+      generationErrorMessage,
       api(url, init = {}, token) {
       const call = { url, init, token };
       calls.push(call);
@@ -238,25 +237,21 @@ const saves = (h) => h.calls.filter((call) => call.url.endsWith("/save") && call
 const key = (call) => call.init.headers["Idempotency-Key"];
 const saved = (id = 41, is_saved = true) => ({ ...recipe, id, is_saved });
 
-test("Рецепт сначала показывает приготовление; КБЖУ открывается по запросу и остаётся смонтированным при переключении", async () => {
+test("Рецепт открывает приготовление; отзыв и доработка доступны, КБЖУ не рендерится", async () => {
   const h = await ready();
   assert.equal(h.panel("cooking").props.hidden, false);
   assert.equal(h.button("Приготовление").props["aria-pressed"], true);
-  assert.equal(h.panel("nutrition").props.hidden, true);
+  assert.equal(h.panel("nutrition"), undefined);
+  assert.doesNotMatch(h.html(), />КБЖУ</);
   assert.equal(h.nutrition(), undefined);
-  await h.click("КБЖУ");
-  assert.equal(h.button("КБЖУ").props["aria-controls"], h.panel("nutrition").props.id);
-  assert.equal(h.button("КБЖУ").props["aria-pressed"], true);
-  assert.equal(h.panel("nutrition").props.hidden, false);
-  assert.equal(h.panel("cooking").props.hidden, true);
-  assert.equal(h.nutrition().props.recipe.title, recipe.title);
   await h.click("Отзыв");
   assert.equal(h.panel("review").props.hidden, false);
-  assert.equal(h.panel("nutrition").props.hidden, true);
-  assert.ok(h.nutrition());
+  assert.equal(h.panel("cooking").props.hidden, true);
   await h.click("Сохранить в книгу");
   await h.resolve(imports(h)[0], saved());
   assert.equal(h.panel("review").props.hidden, false);
+  await h.click("Доработка");
+  assert.equal(h.panel("refine").props.hidden, false);
   await h.generateAgain();
   assert.equal(h.panel("cooking").props.hidden, false);
   assert.equal(h.nutrition(), undefined);
@@ -608,42 +603,49 @@ for (const flow of ["изменить запрос", "сгенерировать
   });
 }
 
-test("Другой вариант переводит к доработке, сохраняет CSS-прокрутку и фокус без нового запроса", async () => {
-  const h = await ready();
-  const callsBefore = h.calls.length;
-  await h.click("Другой рецепт по тем же вводным");
-  assert.equal(h.calls.length, callsBefore);
-  assert.equal(h.panel("refine").props.hidden, false);
-  assert.deepEqual(h.scrolls, []);
-  assert.deepEqual(h.elementScrolls, [{ id: "recipe-refinement", behavior: "auto", block: "center" }]);
-  assert.deepEqual(h.focuses, [{ id: "refinement-comment", preventScroll: true }]);
-  const modes = h.refinementModes();
-  assert.deepEqual(modes.map((node) => node.props["aria-pressed"]), [false, false, true]);
-  assert.equal(h.refinement().props.value, "");
+for (const owner of [null, OWNER]) test("Замена одним нажатием сохраняет условия, не передаёт черновик доработки: " + !!owner, async () => {
+  const h = await ready({ owner });
+  h.refinement().props.onChange({ target: { value: "Личный черновик уточнения" } }); await h.settle();
+  const button = h.button("Другой рецепт по тем же вводным");
+  void button.props.onClick();
+  void button.props.onClick();
+  await h.settle();
+  const calls = h.calls.filter((call) => call.url.includes("refine"));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, owner ? "/api/recipes/refine-transient" : "/api/v1/recipes/refine");
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.scope, "replace");
+  assert.match(body.instruction, /сохранив исходные условия/);
+  assert.doesNotMatch(body.instruction, /Личный черновик/);
+  assert.deepEqual(body.source, source);
+  assert.equal(h.panel("refine").props.hidden, true);
+  assert.deepEqual(h.elementScrolls, []);
+  assert.deepEqual(h.focuses, []);
+  await h.resolve(calls[0], { ...recipe, title: "Новый вариант" });
+  assert.match(h.html(), /Новый вариант/);
   h.unmount();
 });
 
 const refinementChoices = [
-  ["Задать вопрос", "clarify"],
   ["Немного изменить", "adjust"],
-  ["Заменить рецепт", "replace"],
+  ["Задать вопрос", "clarify"],
 ];
 for (const [label, scope] of refinementChoices) {
   test(label + ": выбранное состояние и настоящий запрос согласованы после переключения", async () => {
     const h = await ready();
-    assert.deepEqual(h.refinementModes().map((node) => node.props["aria-pressed"]), [false, true, false]);
+    assert.deepEqual(h.refinementModes().map((node) => node.props["aria-pressed"]), [true, false]);
     const instruction = "Поясните шаг и оставьте соус отдельно";
     h.refinement().props.onChange({ target: { value: instruction } }); await h.settle();
-    await h.click(scope === "replace" ? "Немного изменить" : "Заменить рецепт");
+    await h.click(scope === "adjust" ? "Задать вопрос" : "Немного изменить");
     await h.click(label);
     const modes = h.refinementModes();
-    assert.equal(modes.length, 3);
+    assert.equal(modes.length, 2);
     for (const [index, node] of modes.entries()) {
       assert.equal(node.props.type, "button");
       assert.equal(node.props["aria-pressed"], refinementChoices[index][1] === scope);
     }
     assert.equal(h.refinement().props.value, instruction);
-    await h.click(scope === "replace" ? "Предложить другой рецепт →" : "Отправить пожелание →");
+    await h.click(scope === "clarify" ? "Отправить вопрос →" : "Отправить пожелание →");
     const call = h.calls.findLast((call) => call.url === "/api/recipes/refine-transient");
     assert.ok(call);
     const body = JSON.parse(call.init.body);
@@ -813,15 +815,14 @@ for (const owner of [null, OWNER]) test(`Понятная HTTP 422 сохран�
 
 for (const owner of [null, OWNER]) test("Ошибка замены показана один раз, рецепт и ввод остаются: " + !!owner, async () => {
   const h = await ready({ owner });
-  await h.click("Заменить рецепт");
   const instruction = "Другой способ приготовления";
   h.refinement().props.onChange({ target: { value: instruction } }); await h.settle();
   const cacheBefore = h.storage.get(CACHE);
-  await h.click("Предложить другой рецепт →");
+  await h.click("Другой рецепт по тем же вводным");
   const call = h.calls.findLast((call) => call.url.includes("refine")); assert.ok(call);
-  await h.reject(call, new ApiError("Синтетическая ошибка состава: вода.", 422, "INVALID_INPUT", "synthetic-water-check"));
+  await h.reject(call, new ApiError("Сервис не ответил вовремя.", 0, "CLIENT_TIMEOUT", "synthetic-water-check"));
   const html = h.html();
-  assert.equal((html.match(/Синтетическая ошибка состава: вода\./g) || []).length, 1);
+  assert.equal((html.match(/Сервис не ответил вовремя\./g) || []).length, 1);
   assert.equal((html.match(/role="alert"/g) || []).length, 1);
   assert.match(html, /Текущий рецепт остался на экране/);
   assert.match(html, /Рис с томатом/);
@@ -830,15 +831,15 @@ for (const owner of [null, OWNER]) test("Ошибка замены показа�
   assert.equal(h.personalDifficulty().props.busy, false);
   await h.click("Сообщить о проблеме");
   assert.equal(h.feedback().props.context.requestId, "synthetic-water-check");
-  assert.equal(h.feedback().props.context.input.instruction, instruction);
+  assert.equal(h.feedback().props.context.input.instruction, JSON.parse(call.init.body).instruction);
   h.feedback().props.onClose(); await h.settle();
   const callsBefore = h.calls.filter((call) => call.url.includes("refine")).length;
-  await h.click("Предложить другой рецепт →");
+  await h.click("Другой рецепт по тем же вводным");
   const retry = h.calls.findLast((call) => call.url.includes("refine"));
   assert.notEqual(retry, call);
   assert.equal(h.calls.filter((call) => call.url.includes("refine")).length, callsBefore + 1);
   await h.resolve(retry, { ...recipe });
-  assert.doesNotMatch(h.html(), /Синтетическая ошибка состава/);
+  assert.doesNotMatch(h.html(), /Сервис не ответил вовремя/);
   h.unmount();
 });
 
@@ -847,11 +848,12 @@ test("Ошибка подбора остаётся в форме без скры
   await h.navigate("/");
   void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
   const call = h.calls.findLast((call) => call.url === "/api/recipes/generate"); assert.ok(call);
-  await h.reject(call, new ApiError("Синтетическая ошибка формы.", 422));
+  await h.reject(call, new ApiError("Не получилось подобрать рецепт под этот запрос.", 422, "RECIPE_REFUSED", "synthetic-refused-id"));
   const html = h.html();
-  assert.equal((html.match(/Синтетическая ошибка формы\./g) || []).length, 1);
+  assert.equal((html.match(/Не получилось подобрать рецепт под этот запрос\./g) || []).length, 1);
   assert.match(html, /Ваш запрос остался в форме/);
-  assert.doesNotMatch(html, /Текущий рецепт остался на экране/);
+  assert.doesNotMatch(html, /Текущий рецепт остался на экране|synthetic-refused-id|Сообщить о проблеме/);
+  assert.match(html, /class="request-note" role="status"/);
   h.unmount();
 });
 

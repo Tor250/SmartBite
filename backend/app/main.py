@@ -576,6 +576,17 @@ async def recipe_presented(request: PresentationAcknowledgement, db: Session = D
     acknowledge_presentation(db, stats_user, request.receipt)
 
 
+def _recipe_request_message(error: RecipeRequestError) -> str:
+    messages = {
+        "ingredient_consistency": "В полученном рецепте состав и шаги не совпали. Попробуйте подобрать рецепт ещё раз.",
+        "inventory_mismatch": "Полученный рецепт требует продуктов, которых нет в вашем списке. Повторите подбор или добавьте продукты, которые готовы использовать.",
+        "invalid_quantity": "В полученном рецепте не удалось проверить количество одного из ингредиентов. Попробуйте подобрать рецепт ещё раз.",
+        "response_structure": "Рецепт пришёл не полностью или с неверными данными. Попробуйте подобрать рецепт ещё раз.",
+        "review_rejected": "Не удалось подтвердить, что рецепт соответствует вашим условиям. Попробуйте уточнить запрос или подобрать рецепт ещё раз.",
+    }
+    return messages.get(error.reason_code, str(error))
+
+
 @app.post("/api/v1/recipes/generate", response_model=MvpRecipeResponse)
 async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request,
                               db: Session = Depends(get_db),
@@ -630,7 +641,7 @@ async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request
             status_code=422,
             content={
                 "code": "RECIPE_REJECTED",
-                "message": str(error),
+                "message": _recipe_request_message(error),
                 "request_id": http_request.state.request_id,
             },
         )
@@ -638,7 +649,7 @@ async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request
         return JSONResponse(
             status_code=422,
             content={
-                "code": "RECIPE_REJECTED",
+                "code": "RECIPE_REFUSED",
                 "message": str(error),
                 "request_id": http_request.state.request_id,
             },
@@ -773,11 +784,11 @@ async def generate_recipe(
     except RecipeSafetyCheckError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     except RecipeRequestError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+        raise HTTPException(status_code=422, detail=_recipe_request_message(error)) from error
     except RecipeRefusedError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+        raise HTTPException(status_code=422, detail={"code": "RECIPE_REFUSED", "message": str(error)}) from error
     except RecipeGenerationError as error:
-        raise HTTPException(status_code=503, detail="Не удалось получить рецепт. Попробуйте ещё раз.") from error
+        raise HTTPException(status_code=503, detail="Сервис подбора временно недоступен. Попробуйте ещё раз чуть позже.") from error
     except GenerationBusy as error:
         raise HTTPException(
             status_code=503,
@@ -1078,10 +1089,12 @@ async def _run_refinement(command: RefineRecipeCommand, db: Session, user: User 
         return await measured_run(db, user, generation_runner, refine_recipe_use_case, command, chosen_generator, chosen_reviewer, receipt=receipt, diagnostic_input=diagnostic_input)
     except RecipeSafetyCheckError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
-    except (RecipeRequestError, RecipeRefusedError) as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+    except RecipeRequestError as error:
+        raise HTTPException(status_code=422, detail=_recipe_request_message(error)) from error
+    except RecipeRefusedError as error:
+        raise HTTPException(status_code=422, detail={"code": "RECIPE_REFUSED", "message": str(error)}) from error
     except RecipeGenerationError as error:
-        raise HTTPException(status_code=503, detail="Не удалось изменить рецепт. Попробуйте ещё раз.") from error
+        raise HTTPException(status_code=503, detail="Сервис доработки временно недоступен. Попробуйте ещё раз чуть позже.") from error
     except GenerationBusy as error:
         raise HTTPException(status_code=503, detail="Сервис генерации занят. Попробуйте позже.") from error
     except GenerationTimedOut as error:

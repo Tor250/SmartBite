@@ -139,3 +139,5 @@ def test_refinement_translates_runtime_failures_without_partial_recipe(api_clien
     response = api_client.post("/api/v1/recipes/refine", json=anonymous_request())
     assert response.status_code == status
     assert "ingredients" not in response.json()
+    if isinstance(failure, RecipeRefusedError):
+        assert response.json()["detail"]["code"] == "RECIPE_REFUSED"

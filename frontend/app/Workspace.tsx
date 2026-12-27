@@ -12,7 +12,6 @@ import FeedbackReports from "./FeedbackReports";
 import RecipeLibrary from "./RecipeLibrary";
 import BookSuggestions from "./BookSuggestions";
 import CookingOptions from "./CookingOptions";
-import NutritionPanel from "./NutritionPanel";
 import RecipeFeedback from "./RecipeFeedback";
 import RecipeDifficulty from "./RecipeDifficulty";
 import DifficultyRange from "./DifficultyRange";
@@ -29,7 +28,7 @@ import { HistoryItem, Recipe, RecipeRequest, effectiveDifficulty, requestFromRec
 import { DIFFICULTY, readRecipeContext, refinementInstruction, combineRecipeWishes, personalRecipeIdeaWishes } from "./recipe-context";
 
 type Mode = Recipe["mode"];
-type Refinement = "clarify" | "adjust" | "replace";
+type Refinement = "clarify" | "adjust";
 type ColorTheme = "day" | "night";
 type RequestPanel = "restrictions" | "options" | "products";
 const REQUEST_WISHES_LIMIT = 1000;
@@ -77,7 +76,6 @@ function storedRecipeFlightOwner(scope: RecipeFlightScope): boolean {
 
 const RECIPE_SECTIONS = [
   ["cooking", "Приготовление"],
-  ["nutrition", "КБЖУ"],
   ["review", "Отзыв"],
   ["refine", "Доработка"],
 ] as const;
@@ -171,14 +169,20 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [recipe, setRecipe] = useState<Recipe | null>(null);
   const [recipeRequest, setRecipeRequest] = useState<RecipeRequest | null>(null);
   const [recipeSection, setRecipeSection] = useState<RecipeSection>("cooking");
-  const [nutritionOpened, setNutritionOpened] = useState(false);
-  const refinementFocus = useRef(false);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [accountRefresh, setAccountRefresh] = useState(0);
   const [recipeAction, setRecipeAction] = useState(false);
-  const [error, setError] = useState("");
+  const [{ message: error, reportable: reportableError }, setErrorState] = useState({ message: "", reportable: true });
+  function setError(message: string, reportable = true) {
+    setErrorState((previous) => previous.message === message && previous.reportable === reportable
+      ? previous : { message, reportable });
+  }
+  function showGenerationError(caught: unknown, fallback: string) {
+    const rejection = caught instanceof ApiError && caught.status >= 400 && caught.status < 500 && caught.status !== 429;
+    setError(generationErrorMessage(caught, fallback), !rejection);
+  }
   const [recipeOpenError, setRecipeOpenError] = useState<{ scope: RecipeFlightScope; message: string } | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState<"feedback" | "problem" | null>(null);
   const lastGeneration = useRef<{ owner: string; context: FeedbackContext } | null>(null);
@@ -463,8 +467,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       feedbackFlight = { owner: token, context: { input: { ...payload }, occurredAt: new Date().toISOString() } };
       lastGeneration.current = feedbackFlight;
       flight.feedback = feedbackFlight;
-      if (mode === "from_products" && !products.trim()) throw new Error("Добавьте хотя бы один продукт.");
-      if ((payload.description?.length ?? 0) > 1000) throw new Error("Сократите пожелания до 1000 символов. Текст остался в форме.");
+      if (mode === "from_products" && !products.trim()) { setError("Добавьте хотя бы один продукт.", false); return; }
+      if ((payload.description?.length ?? 0) > 1000) { setError("Сократите пожелания до 1000 символов.", false); return; }
       const result = await api<Recipe>(endpoint, {
         method: "POST",
         body: JSON.stringify(payload), signal: flight.controller.signal,
@@ -489,7 +493,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         lastGeneration.current.context = { ...lastGeneration.current.context,
           requestId: caught.requestId, errorCode: caught.code || undefined, status: caught.status };
       }
-      setError(generationErrorMessage(caught, "Не удалось получить рецепт."));
+      showGenerationError(caught, "Не удалось получить ответ от сервиса подбора. Попробуйте ещё раз.");
     } finally {
       finishRecipeFlight(flight);
     }
@@ -501,36 +505,13 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   function resetRecipeSections() {
-    refinementFocus.current = false;
     setRecipeSection("cooking");
-    setNutritionOpened(false);
+    setRefinement("adjust");
   }
 
   function selectRecipeSection(section: RecipeSection) {
     setRecipeSection(section);
-    if (section === "nutrition") setNutritionOpened(true);
   }
-
-  function focusRefinement() {
-    document.getElementById("recipe-refinement")?.scrollIntoView({ behavior: "auto", block: "center" });
-    document.getElementById("refinement-comment")?.focus({ preventScroll: true });
-  }
-
-  function regenerateRecipe() {
-    setRefinement("replace");
-    if (recipeSection === "refine") {
-      focusRefinement();
-    } else {
-      refinementFocus.current = true;
-      selectRecipeSection("refine");
-    }
-  }
-
-  useEffect(() => {
-    if (recipeSection !== "refine" || !refinementFocus.current) return;
-    refinementFocus.current = false;
-    focusRefinement();
-  }, [recipeSection]);
 
   async function completeAuthentication(result: { access_token: string; email: string }) {
     cancelRecipeFlight();
@@ -650,8 +631,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     finally { setRecipeAction(false); }
   }
 
-  async function refineRecipe() {
-    const comment = refinementInstruction(refinement, instruction);
+  async function refineRecipe(scope: Refinement | "replace") {
+    const comment = refinementInstruction(scope, scope === "replace" ? "" : instruction);
     if (!recipe || !recipeRequest || !comment) return;
     const flight = beginRecipeFlight();
     if (!flight) return;
@@ -661,17 +642,19 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     flight.feedback = feedbackFlight;
     invalidateRecipeSave();
     setError("");
+    setNotice("");
     setLoading(true);
+    const reviewEnabled = scope === "replace" ? recipeRequest.ai_review_enabled ?? aiReview : aiReview;
     try {
       const updated = recipe.id && token
         ? await api<Recipe>(`/api/recipes/${recipe.id}/refine`, {
           method: "POST", signal: flight.controller.signal,
-          body: JSON.stringify({ scope: refinement, instruction: comment, difficulty: recipeRequest.difficulty, difficulty_min: recipeRequest.difficulty_min, difficulty_max: recipeRequest.difficulty_max, equipment: recipeRequest.equipment, request_context: recipeRequest.request_context, provider: recipeRequest.provider, ai_review_enabled: aiReview }),
+          body: JSON.stringify({ scope, instruction: comment, difficulty: recipeRequest.difficulty, difficulty_min: recipeRequest.difficulty_min, difficulty_max: recipeRequest.difficulty_max, equipment: recipeRequest.equipment, request_context: recipeRequest.request_context, provider: recipeRequest.provider, ai_review_enabled: reviewEnabled }),
         }, token)
         : await api<Recipe>(token ? "/api/recipes/refine-transient" : "/api/v1/recipes/refine", {
           method: "POST", signal: flight.controller.signal,
           body: JSON.stringify({
-            scope: refinement, instruction: comment, source: { ...recipeRequest, ai_review_enabled: aiReview },
+            scope, instruction: comment, source: { ...recipeRequest, ai_review_enabled: reviewEnabled },
             recipe: {
               title: recipe.title, ingredients: recipe.ingredients, steps: recipe.steps,
               preparation_time_minutes: recipe.preparation_time_minutes,
@@ -699,7 +682,9 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         feedbackFlight.context = { ...feedbackFlight.context, requestId: caught.requestId,
           errorCode: caught.code || undefined, status: caught.status };
       }
-      setError(generationErrorMessage(caught, "Не удалось обработать уточнение."));
+      showGenerationError(caught, scope === "replace"
+        ? "Не удалось получить другой вариант. Попробуйте ещё раз."
+        : "Не удалось получить ответ на уточнение. Попробуйте ещё раз.");
     }
     finally { finishRecipeFlight(flight); }
   }
@@ -1103,7 +1088,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
                 </label>
               </div>
             </div>
-            {view === "form" && error && !accountOpen && <div className="error-box" role="alert">{error}<small>Ваш запрос остался в форме.</small><button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
+            {view === "form" && error && !accountOpen && <div className={reportableError ? "error-box" : "request-note"} role={reportableError ? "alert" : "status"}>{error}<small>Ваш запрос остался в форме.</small>{reportableError && <button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button>}</div>}
             <button className="button button-primary submit-button" type="submit" disabled={loading || recipeAction}>{loading ? <><span className="spinner" aria-hidden="true" /> Готовим идею…</> : <>Подобрать рецепт <span aria-hidden="true">→</span></>}</button>
           </form>
           <div className="edition-request-notes">
@@ -1132,8 +1117,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
           <article className="recipe-result" id="recipe-result">
             <RecipePresented receipt={recipe.presentation_receipt} token={token || undefined} elementId="recipe-result" />
             {returnToLibrary && <button className="text-button recipe-library-back" type="button" onClick={() => router.push(returnToLibrary)}>{returnToLibrary === "/recommendations" ? "← К идеям из книги" : "← К списку с фильтрами"}</button>}
-            <div className="recipe-navigation"><button className="text-button" type="button" disabled={loading || recipeAction} onClick={editRequest}>← Изменить запрос</button><button className="button button-outline" type="button" onClick={regenerateRecipe} disabled={loading || recipeAction}>{loading ? "Готовим…" : "Другой рецепт по тем же вводным"}</button></div>
-            {view === "recipe" && error && !accountOpen && <div className="error-box" role="alert">{error}<small>Текущий рецепт остался на экране.</small><button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
+            <div className="recipe-navigation"><button className="text-button" type="button" disabled={loading || recipeAction} onClick={editRequest}>← Изменить запрос</button><button className="button button-outline" type="button" onClick={() => void refineRecipe("replace")} disabled={!recipeRequest || loading || recipeAction}>{loading ? "Готовим…" : "Другой рецепт по тем же вводным"}</button></div>
+            {view === "recipe" && error && !accountOpen && <div className={reportableError ? "error-box" : "request-note"} role={reportableError ? "alert" : "status"}>{error}<small>Текущий рецепт остался на экране.</small>{reportableError && <button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button>}</div>}
             <div className="edition-recipe-heading">
               <div className="result-topline">
                 {recipe.generator !== "ai" && <span className="result-label">ДЕМО-РЕЖИМ</span>}
@@ -1164,9 +1149,6 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
                   {recipe.equipment && recipe.equipment.length > 0 && <p className="recipe-footnote">Выбранные варианты приготовления: {recipe.equipment.join(", ")}</p>}
                   <p className="recipe-footnote">{recipe.review_status === "passed" ? "Проверки структуры, состава и дополнительная ИИ-проверка выполнены." : "Проверки структуры и состава выполнены. Дополнительная ИИ-проверка не запрашивалась."}</p>
                 </div>
-                <div id="recipe-panel-nutrition" hidden={recipeSection !== "nutrition"}>
-                  {nutritionOpened && <NutritionPanel recipe={recipe} token={token} />}
-                </div>
                 <div id="recipe-panel-review" hidden={recipeSection !== "review"}>
                   <RecipeDifficulty recipe={recipe} token={token} busy={loading || recipeAction} onSave={saveDifficulty} />
                   <RecipeFeedback values={{ liked, suitable, tasteScore, clarityScore, review }}
@@ -1185,8 +1167,16 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
                 <div id="recipe-panel-refine" hidden={recipeSection !== "refine"}>
                   <div className="refine-box" id="recipe-refinement"><div className="feedback-heading"><div><h2>Что изменить или уточнить?</h2></div></div>
-                    <div className="refine-options" role="group" aria-label="Способ доработки рецепта"><button aria-pressed={refinement === "clarify"} className={refinement === "clarify" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("clarify")} type="button">Задать вопрос</button><button aria-pressed={refinement === "adjust"} className={refinement === "adjust" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("adjust")} type="button">Немного изменить</button><button aria-pressed={refinement === "replace"} className={refinement === "replace" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("replace")} type="button">Заменить рецепт</button></div>
-                    <label className="field refinement-comment"><span>{refinement === "replace" ? "Что учесть в новом рецепте?" : "Комментарий к рецепту"}<em>{refinement === "replace" ? "необязательно" : "своими словами"}</em></span><div className="refine-input"><textarea id="refinement-comment" value={instruction} maxLength={1000} onChange={(event) => setInstruction(event.target.value)} placeholder={refinement === "clarify" ? "Что объяснить подробнее?" : refinement === "replace" ? "Например: хочу суп вместо запеканки. Или оставьте поле пустым — предложим другой вариант." : recipe.mode === "from_products" ? "Например: измени способ приготовления, сохрани имеющиеся продукты; сделай соус менее острым" : "Например: замени рис на булгур; сделай соус менее острым"} rows={4} /><button className="button button-dark" onClick={refineRecipe} disabled={loading || recipeAction || !refinementInstruction(refinement, instruction)} type="button">{loading ? "Отправляем…" : refinement === "replace" ? "Предложить другой рецепт →" : "Отправить пожелание →"}</button></div></label>
+                    <div className="refine-options" role="group" aria-label="Способ доработки рецепта">
+                      <button aria-pressed={refinement === "adjust"} className={refinement === "adjust" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("adjust")} type="button">Немного изменить</button>
+                      <button aria-pressed={refinement === "clarify"} className={refinement === "clarify" ? "refine-option active" : "refine-option"} onClick={() => setRefinement("clarify")} type="button">Задать вопрос</button>
+                    </div>
+                    <label className="field refinement-comment"><span>{refinement === "clarify" ? "Вопрос о рецепте" : "Пожелание к рецепту"}</span>
+                      <div className="refine-input">
+                        <textarea id="refinement-comment" value={instruction} maxLength={1000} onChange={(event) => setInstruction(event.target.value)} placeholder={refinement === "clarify" ? "Что объяснить подробнее?" : recipe.mode === "from_products" ? "Например: сделай соус менее острым" : "Например: замени рис на булгур"} rows={4} />
+                        <button className="button button-dark" onClick={() => void refineRecipe(refinement)} disabled={loading || recipeAction || !instruction.trim()} type="button">{loading ? "Отправляем…" : refinement === "clarify" ? "Отправить вопрос →" : "Отправить пожелание →"}</button>
+                      </div>
+                    </label>
                   </div>
                 </div>
               </div>
