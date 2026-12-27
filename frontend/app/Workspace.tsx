@@ -61,6 +61,7 @@ function storedRecipeSaveOwner(scope: RecipeSaveScope): boolean {
 
 type RecipeFlightScope = Pick<RecipeSaveScope, "token" | "owner" | "route">;
 type RecipeFlight = {
+  kind: "generation" | "open";
   scope: RecipeFlightScope; controller: AbortController;
   feedback: { owner: string; context: FeedbackContext } | null;
 };
@@ -127,6 +128,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const editingRequest = view === "form" && searchParams.get("edit") === "request" && !!editReturnHref;
   function setView(next: "form" | "library") {
     invalidateRecipeSave();
+    cancelRecipeOpen();
     setEditReturnHref(null);
     router.push(next === "form" ? "/" : "/favorites");
   }
@@ -177,6 +179,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [accountRefresh, setAccountRefresh] = useState(0);
   const [recipeAction, setRecipeAction] = useState(false);
   const [error, setError] = useState("");
+  const [recipeOpenError, setRecipeOpenError] = useState<{ scope: RecipeFlightScope; message: string } | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState<"feedback" | "problem" | null>(null);
   const lastGeneration = useRef<{ owner: string; context: FeedbackContext } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -248,6 +251,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const currentRecipeFlightScope: RecipeFlightScope = {
     token, owner: recipeOwner(email), route: pathname + "?" + searchParams.toString(),
   };
+  const visibleRecipeOpenError = recipeOpenError && sameRecipeFlightScope(recipeOpenError.scope, currentRecipeFlightScope)
+    ? recipeOpenError.message : null;
   const recipeFlightScope = useRef(currentRecipeFlightScope);
   recipeFlightScope.current = currentRecipeFlightScope;
 
@@ -266,14 +271,17 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     flight.controller.abort();
     if (recipeFlightAlive.current) setLoading(false);
   }
-  function beginRecipeFlight(): RecipeFlight | null {
+  function cancelRecipeOpen() {
+    if (recipeFlight.current?.kind === "open") cancelRecipeFlight();
+  }
+  function beginRecipeFlight(kind: RecipeFlight["kind"] = "generation"): RecipeFlight | null {
     if (!authReady || !recipeFlightAlive.current || recipeFlight.current || loading || recipeAction
       || !sameRecipeFlightScope(recipeFlightScope.current, currentRecipeFlightScope)) return null;
     if (!storedRecipeFlightOwner(currentRecipeFlightScope)) {
       setError("Сессия изменилась или недоступна. Обновите страницу перед новым запросом.");
       return null;
     }
-    const flight = { scope: currentRecipeFlightScope, controller: new AbortController(), feedback: null };
+    const flight = { kind, scope: currentRecipeFlightScope, controller: new AbortController(), feedback: null };
     recipeFlight.current = flight;
     return flight;
   }
@@ -290,6 +298,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const flight = recipeFlight.current;
     if (flight && !sameRecipeFlightScope(flight.scope, currentRecipeFlightScope)) cancelRecipeFlight();
+    setRecipeOpenError(null);
   }, [token, email, currentRecipeFlightScope.route]);
 
   const activeDifficulty = useMemo(() => difficultyMin === 1 && difficultyMax === 5
@@ -617,6 +626,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   async function logout() {
+    cancelRecipeOpen();
     invalidateRecipeSave();
     try { await api<void>("/api/auth/logout", { method: "POST" }, token); } catch { /* Локальная сессия всё равно удаляется. */ }
     clearAccount(true);
@@ -828,18 +838,25 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   async function openHistory(item: HistoryItem, returnTo?: string) {
+    const flight = token ? beginRecipeFlight("open") : null;
+    if (!flight) return;
     setError("");
+    setRecipeOpenError(null);
     setLoading(true);
-    let current: HistoryItem;
     try {
-      current = await api<HistoryItem>(`/api/recipes/${item.id}`, {}, token);
+      const current = await api<HistoryItem>(`/api/recipes/${item.id}`, { signal: flight.controller.signal }, flight.scope.token);
+      if (!recipeFlightCurrent(flight)) return;
+      loadRecipe(current);
+      editionFocus.current = "recipe";
+      rememberResult(current, requestFromRecipe(current), libraryReturn(returnTo ?? null));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Не удалось открыть рецепт.");
-      return;
-    } finally { setLoading(false); }
-    loadRecipe(current);
-    editionFocus.current = "recipe";
-    rememberResult(current, requestFromRecipe(current), libraryReturn(returnTo ?? null));
+      if (recipeFlightCurrent(flight)) {
+        setRecipeOpenError({
+          scope: flight.scope,
+          message: caught instanceof Error ? caught.message : "Не удалось открыть рецепт.",
+        });
+      }
+    } finally { finishRecipeFlight(flight); }
   }
 
   function restoreForm(current: Recipe, source: RecipeRequest) {
@@ -957,7 +974,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       <header className="workspace-sidebar" data-mobile-open={mobileMenuOpen}
         onKeyDown={(event) => { if (event.key === "Escape" && mobileMenuOpen) closeMobileMenu(); }}>
         <div className="workspace-sidebar-heading">
-          <Link className="brand workspace-brand" href="/" aria-label="SmartBite — главная" onClick={openRequestFromMenu}>
+          <Link className="brand workspace-brand" href="/" aria-label="SmartBite — главная" onClick={openRequestFromMenu} onNavigate={cancelRecipeOpen}>
             <span className="workspace-brand-short" aria-hidden="true">SB</span>
             <span className="brand-name workspace-brand-full" aria-hidden="true">SmartBite</span>
           </Link>
@@ -973,14 +990,14 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         </div>
         <div className="workspace-menu" id="workspace-menu">
           <nav className="workspace-nav" aria-label="Основные разделы">
-            <Link className="workspace-nav-item" href="/" aria-current={view === "form" ? "page" : undefined} onClick={openRequestFromMenu}
+            <Link className="workspace-nav-item" href="/" aria-current={view === "form" ? "page" : undefined} onClick={openRequestFromMenu} onNavigate={cancelRecipeOpen}
               aria-label="Подобрать" data-tip="Подобрать"><WorkspaceIcon name="cook" /><span>Подобрать</span></Link>
             {token && <>
-              <Link className="workspace-nav-item" href={favoritesHref} aria-current={pathname === "/favorites" ? "page" : undefined} onClick={closeMobileMenu}
+              <Link className="workspace-nav-item" href={favoritesHref} aria-current={pathname === "/favorites" ? "page" : undefined} onClick={closeMobileMenu} onNavigate={cancelRecipeOpen}
                 aria-label="Избранное" data-tip="Избранное"><WorkspaceIcon name="book" /><span>Избранное</span></Link>
-              <Link className="workspace-nav-item" href={historyHref} aria-current={pathname === "/history" ? "page" : undefined} onClick={closeMobileMenu}
+              <Link className="workspace-nav-item" href={historyHref} aria-current={pathname === "/history" ? "page" : undefined} onClick={closeMobileMenu} onNavigate={cancelRecipeOpen}
                 aria-label="История" data-tip="История"><WorkspaceIcon name="history" /><span>История</span></Link>
-              <Link className="workspace-nav-item" href="/profile" aria-current={view === "profile" ? "page" : undefined} onClick={closeMobileMenu}
+              <Link className="workspace-nav-item" href="/profile" aria-current={view === "profile" ? "page" : undefined} onClick={closeMobileMenu} onNavigate={cancelRecipeOpen}
                 aria-label="Мой профиль" data-tip="Мой профиль"><WorkspaceIcon name="profile" /><span>Мой профиль</span></Link>
             </>}
             {!token && <button className="workspace-nav-item" type="button" disabled={loading}
@@ -1012,6 +1029,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         <OperationsReport token={token} />
       </section>}
 
+      {visibleRecipeOpenError && <div className="error-box" role="alert">{visibleRecipeOpenError}</div>}
       {view === "recipe" && error && !accountOpen && !recipeMatchesRoute && <div className="error-box" role="alert">{error}<button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
       {view === "help" ? <HelpPage /> : view === "profile" || view === "library" || view === "feedback" || view === "recommendations" || (view === "recipe" && pathname !== "/recipes/current") && !token ? (
         !authReady || historyLoading ? <p role="status">Загружаем личные данные…</p> : !token ? <section className="library-empty"><h1>Войдите в аккаунт</h1><p>Профиль, история, избранное и обращения доступны после входа.</p><button className="button button-primary" onClick={() => setAccountOpen(true)}>Войти</button></section> : view === "feedback" ? <FeedbackReports token={token} onNew={newFeedbackFromHistory} onLogin={repeatFeedbackLogin} /> : view === "profile" ? <ProfilePage profile={profileData} providers={providers} healthContextAvailable={healthContextAvailable} onSave={saveFullProfile} onDelete={deleteFullAccount} onLogout={logout} onViewFeedback={openMyFeedback} loading={loading || profileData.email !== email} /> : view === "recommendations" ? (
@@ -1096,7 +1114,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         {showRecent && <aside className="history-section edition-recent" aria-labelledby="recent-recipes-title">
           <div className="history-heading">
             <div><p className="section-overline">ВАШИ ИДЕИ</p><h2 id="recent-recipes-title">Недавние рецепты</h2></div>
-            <Link className="text-button" href="/history">Вся история →</Link>
+            <Link className="text-button" href="/history" onNavigate={cancelRecipeOpen}>Вся история →</Link>
           </div>
           {historyError && <div className="error-box" role="alert">{historyError}<button type="button" className="text-button" onClick={() => setAccountRefresh((value) => value + 1)}>Повторить загрузку</button></div>}
           {historyLoading ? <p role="status">Загружаем историю…</p> : history.length > 0 && <ul className="history-list">

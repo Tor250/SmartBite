@@ -115,7 +115,7 @@ function harness(options = {}) {
     "./library-filters": load("library-filters.ts"), "./recipe-context": load("recipe-context.ts"),
     "./product-input": { PRODUCT_INPUT_HINT: "Укажите продукты через запятую." }, "./ProfilePage": { default: Profile, EMPTY_PROFILE: PROFILE },
     "./AccountDialog": { default: ({ children }) => children },
-    "./AccountAccess": { default: Account }, "next/link": { default: ({ children, ...props }) => React.createElement("a", props, children) },
+    "./AccountAccess": { default: Account }, "next/link": { default: ({ children, onNavigate, ...props }) => React.createElement("a", props, children) },
     "next/navigation": { useRouter: () => ({ push: (href) => navigations.push(href) }),
       usePathname: () => pathname, useSearchParams: () => new URLSearchParams(query) },
     "./api": { ApiError,
@@ -1193,5 +1193,85 @@ test("Из избранного рецепт открывается отдель
   assert.equal(back.searchParams.get("q"), "рис");
   assert.equal(back.searchParams.get("page"), "2");
   assert.equal(back.searchParams.get("kcal_max"), "500");
+  h.unmount();
+});
+
+test("Явный переход к подбору отменяет ожидающий рецепт из недавних даже на той же странице", async () => {
+  const item = { ...saved(41), title: "Задержанный рецепт" };
+  const h = await ready({ history: [item] });
+  await h.navigate("/");
+  await h.click("Задержанный рецептИз продуктов дома↗");
+  const read = h.calls.findLast((entry) => entry.url === "/api/recipes/41");
+  const choose = walk(h.render()).find((node) => node.props["aria-label"] === "Подобрать");
+  choose.props.onNavigate();
+  await h.settle();
+  await h.resolve(read, item);
+  assert.deepEqual(h.navigations, []);
+  assert.equal(JSON.parse(h.storage.get(CACHE)).recipe.id, null);
+  assert.equal(read.init.signal.aborted, true);
+  assert.equal(h.submitBusy(), false);
+  h.unmount();
+});
+
+for (const [from, to, result] of [
+  ["/favorites?q=рис", "/favorites?q=курица", "success"],
+  ["/history", "/profile", "error"],
+]) {
+  test("Поздний ответ открытия " + from + " не меняет другой экран или фильтр", async () => {
+    const h = await ready();
+    await h.navigate(from);
+    const library = walk(h.render()).find((node) => typeof node.props.onOpen === "function" && node.props.kind);
+    void library.props.onOpen(saved(41), from);
+    await h.settle();
+    const read = h.calls.findLast((entry) => entry.url === "/api/recipes/41");
+    const cache = h.storage.get(CACHE);
+    await h.navigate(to);
+    if (result === "success") await h.resolve(read, { ...saved(41), title: "Поздний результат" });
+    else await h.reject(read, new ApiError("Поздняя ошибка", 404));
+    assert.deepEqual(h.navigations, []);
+    assert.equal(h.storage.get(CACHE), cache);
+    assert.equal(read.init.signal.aborted, true);
+    assert.doesNotMatch(h.html(), /Поздний результат|Поздняя ошибка/);
+    h.unmount();
+  });
+}
+
+test("Ответ истории прежней сессии не записывается в кэш новой", async () => {
+  const h = await ready();
+  await h.navigate("/history");
+  const library = walk(h.render()).find((node) => node.props.kind === "history");
+  void library.props.onOpen(saved(41), "/history");
+  await h.settle();
+  const read = h.calls.findLast((entry) => entry.url === "/api/recipes/41");
+  const before = h.storage.get(CACHE);
+  h.storage.set("smartbite-token", OTHER.token);
+  h.storage.set("smartbite-email", OTHER.email);
+  await h.resolve(read, saved(41));
+  assert.equal(read.token, OWNER.token);
+  assert.equal(h.storage.get(CACHE), before);
+  assert.deepEqual(h.navigations, []);
+  h.unmount();
+});
+
+test("Ошибка открытия видна в избранном; после неё можно заново выбрать рецепт", async () => {
+  const h = await ready();
+  const address = "/favorites?q=рис";
+  await h.navigate(address);
+  const open = walk(h.render()).find((node) => node.props.kind === "saved").props.onOpen;
+  void open(saved(41), address);
+  void open(saved(41), address);
+  await h.settle();
+  const reads = () => h.calls.filter((entry) => entry.url === "/api/recipes/41");
+  assert.equal(reads().length, 1);
+  await h.reject(reads()[0], new ApiError("Рецепт недоступен сейчас.", 404));
+  assert.match(h.html(), /role="alert">Рецепт недоступен сейчас\./);
+  assert.doesNotMatch(h.html(), /Ваш запрос остался в форме/);
+  assert.deepEqual(h.navigations, []);
+  void walk(h.render()).find((node) => node.props.kind === "saved").props.onOpen(saved(41), address);
+  await h.settle();
+  assert.equal(reads().length, 2);
+  assert.doesNotMatch(h.html(), /Рецепт недоступен сейчас/);
+  await h.resolve(reads()[1], saved(41));
+  assert.equal(new URL(h.navigations.at(-1), "https://synthetic.example.test").pathname, "/recipes/41");
   h.unmount();
 });
