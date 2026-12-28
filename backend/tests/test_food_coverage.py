@@ -120,6 +120,23 @@ def test_user_or_model_cannot_whitelist_an_opaque_composition(item):
     assert check_ingredients([item], ["алкоголь"]).reason_code == "unverified_ingredient"
 
 
+@pytest.mark.parametrize("item, exclusion", [
+    ("сухих овсяных хлопьев", "овёс"),
+    ("сухого гороха", "бобовые"),
+    ("овсяные хлопья сухие", "овсяные хлопья"),
+])
+def test_reviewed_dry_product_is_checked_as_a_whole(item, exclusion):
+    assert check_ingredients([item], ["молоко"]).allowed
+    assert check_ingredients([item], [exclusion]).reason_code == "excluded_ingredient"
+
+
+@pytest.mark.parametrize("item", ["сухие макароны", "макарон сухих", "сухое молоко"])
+def test_unlisted_dry_product_does_not_inherit_the_base_composition(item):
+    assert check_ingredients([item], []).allowed
+    assert check_ingredients([item], ["цитрусовые"]).reason_code == "unverified_ingredient"
+    assert check_ingredients([item], ["макароны", "молоко"]).reason_code == "excluded_ingredient"
+
+
 @pytest.mark.parametrize("signed_in", [False, True])
 def test_raw_generation_and_reopening_use_same_groups(api_client, monkeypatch, signed_in):
     headers, endpoint = {}, "/api/v1/recipes/generate"
