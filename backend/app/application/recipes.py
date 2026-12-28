@@ -2,7 +2,10 @@ from dataclasses import dataclass, replace
 import json
 from ..recipe_review import RecipeReviewer, ReviewRejected
 
-from ..generator import RecipeDraft, RecipeGenerator, RecipeIngredient, RecipeStep, RecipeGenerationError, is_valid_quantity
+from ..generator import (
+    IngredientCorrection, RecipeDraft, RecipeGenerator, RecipeIngredient, RecipeStep,
+    RecipeGenerationError, is_valid_quantity, recipe_call,
+)
 from ..product_source import interpreted_products
 from ..cooking_water import is_plain_water, unlisted_water_use
 from ..food_terms import NUTS
@@ -24,6 +27,18 @@ class RecipeRequestError(ValueError):
     def __init__(self, message, *, reason_code="invalid_input"):
         super().__init__(message)
         self.reason_code = reason_code
+
+
+class IngredientMismatch(RecipeRequestError):
+    """Только расхождение состава после остальных обязательных проверок."""
+
+    def __init__(self, correction: IngredientCorrection):
+        self.correction = correction
+        names = sorted((*correction.include, *correction.remove))
+        super().__init__(
+            "В названии или шагах упомянут продукт, которого нет в списке ингредиентов: "
+            + ", ".join(names) + ".", reason_code="ingredient_consistency",
+        )
 
 
 class RecipeSafetyCheckError(RuntimeError):
@@ -82,79 +97,9 @@ class GeneratedRecipe:
     input_products: list[str] | None = None
 
 
-def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, reviewer: RecipeReviewer | None = None) -> GeneratedRecipe:
-    products = [item.strip() for item in command.products if item.strip()]
-    products_text = command.products_text.strip() if command.products_text else None
-    if products_text and (products or len(products_text) > 4000):
-        raise RecipeRequestError("Укажите либо список продуктов, либо исходный текст длиной до 4000 символов.")
-    preferences = [item.strip() for item in command.preferences if item.strip()]
-    description_parts = [command.description.strip()] if command.description and command.description.strip() else []
-    minimum, maximum = requested_difficulty_range(command.difficulty, command.difficulty_min, command.difficulty_max)
-    if command.difficulty_min is not None:
-        labels = {1: "легко", 2: "скорее легко", 3: "средне", 4: "скорее сложно", 5: "сложно"}
-        description_parts.append(f"Желаемая сложность готовки: от {labels[minimum]} до {labels[maximum]} "
-                                 f"({minimum}–{maximum} из 5, где 1 — легко, 5 — сложно).")
-    elif command.difficulty is not None:
-        difficulty_labels = {1: "сложно", 2: "скорее сложно", 3: "средне", 4: "скорее легко", 5: "легко"}
-        if isinstance(command.difficulty, bool) or command.difficulty not in difficulty_labels:
-            raise RecipeRequestError("Уровень сложности должен быть от 1 до 5.")
-        description_parts.append(
-            f"Желаемая сложность готовки: {difficulty_labels[command.difficulty]} "
-            f"({6 - command.difficulty} из 5, где 1 — легко, 5 — сложно)."
-        )
-    equipment = [item.strip() for item in (command.equipment or []) if item.strip()]
-    if any(len(item) > 80 for item in equipment):
-        raise RecipeRequestError("Название техники слишком длинное.")
-    if equipment:
-        description_parts.append(
-            "Для этого рецепта пользователь выбрал способы и кухонные принадлежности: " + ", ".join(equipment)
-            + ". Выбери подходящий вариант из списка; использовать все сразу не нужно. "
-            "Не требуй другую специальную технику. Кастрюля или сковорода на плите подразумевает использование плиты. Формы, коврики и другая посуда уточняют приготовление и не являются приборами нагрева."
-        )
-    request_context = command.request_context.strip() if command.request_context else None
-    if request_context:
-        description_parts.append("Дополнительный контекст пользователя: " + request_context)
-    description = "\n".join(description_parts) or None
-
-    if command.mode == "from_products" and not products and not products_text:
-        raise RecipeRequestError("Укажите продукты, которые есть дома.")
-    if command.mode == "preferences" and not (description or preferences):
-        raise RecipeRequestError("Опишите пожелания или выберите предпочтения в профиле.")
-    if command.mode not in {"from_products", "preferences"}:
-        raise RecipeRequestError("Выберите поддерживаемый тип запроса.")
-
-    supported = check_exclusions(command.exclusions)
-    if not supported.allowed:
-        raise RecipeRequestError(supported.reason, reason_code="unsupported_exclusion")
-    rules = resolve_exclusions(command.exclusions)
-    if rules.names:
-        # Внешнему адаптеру нужны только продукты, без исходной фразы об аллергии.
-        description = "\n".join(filter(None, [description,
-            "Пищевые исключения: " + json.dumps(sorted(rules.blocked), ensure_ascii=False)
-            + ". Не используй эти продукты; подбери допустимую альтернативу."]))
-        if command.mode == "preferences":
-            # Для свободного выбора сразу даём модели подходящие названия.
-            # Запас в режиме «из продуктов» этим списком не дополняется.
-            description += ("\nДля выбора новых продуктов предпочитай эти названия, "
-                            "если они подходят запросу. Не считай их запасом пользователя. "
-                            + json.dumps(suggested_ingredients(rules), ensure_ascii=False))
-        elif choices := preferred_stock(products, products_text, rules):
-            description += ("\nЕсли не хватает сведений о составе части продуктов, "
-                            "постарайся приготовить из этих позиций исходного списка. "
-                            "Сохрани весь исходный запас в source_products. "
-                            + json.dumps(choices, ensure_ascii=False))
-
-    if products_text:
-        generate_from_text = getattr(generator, "generate_from_text", None)
-        if not callable(generate_from_text):
-            raise RecipeGenerationError("Генератор не поддерживает свободный ввод продуктов.")
-        draft = generate_from_text(command.mode, products_text, preferences, description)
-        try:
-            products = interpreted_products(products_text, draft.source_products)
-        except ValueError as error:
-            raise RecipeRequestError("Не удалось подтвердить, как разобран список продуктов. Уточните названия или разделите их запятыми; запрос сохранён.", reason_code="source_parse_mismatch") from error
-    else:
-        draft = generator.generate(command.mode, products, preferences, description)
+def _checked_draft(draft: RecipeDraft, command: GenerateRecipeCommand,
+                   inventory: set[str]) -> tuple[list[RecipeIngredient], list[RecipeStep]]:
+    """Один и тот же контроль первичного и исправленного варианта."""
     if not draft.title.strip() or not draft.steps:
         raise RecipeRequestError("Генератор вернул неполный рецепт.", reason_code="response_structure")
     if draft.preparation_time_minutes is not None and (
@@ -239,16 +184,6 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         if water_use == "ingredient":
             # Шаг уже проверен на исключения; количество не восстанавливаем из текста.
             ingredients.append(RecipeIngredient(name="вода", quantity=None))
-    if unlisted_mentions:
-        raise RecipeRequestError(
-            "В названии или шагах упомянут продукт, которого нет в списке ингредиентов: "
-            + ", ".join(sorted(unlisted_mentions)) + ".", reason_code="ingredient_consistency"
-        )
-    inventory = {
-        canonical_name(item) or normalize_ingredient_name(item)
-        for item in products
-        if normalize_ingredient_name(item)
-    }
     if command.mode == "from_products":
         outside_inventory = [
             item.name
@@ -258,6 +193,112 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         ]
         if outside_inventory:
             raise RecipeRequestError("В рецепте появились продукты, которых нет в вашем списке.", reason_code="inventory_mismatch")
+    if unlisted_mentions:
+        unavailable = (unlisted_mentions - inventory - {"вода"}
+                       if command.mode == "from_products" else set())
+        raise IngredientMismatch(IngredientCorrection(
+            include=tuple(sorted(unlisted_mentions - unavailable)), remove=tuple(sorted(unavailable)),
+        ))
+    return ingredients, steps
+
+
+def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, reviewer: RecipeReviewer | None = None) -> GeneratedRecipe:
+    products = [item.strip() for item in command.products if item.strip()]
+    products_text = command.products_text.strip() if command.products_text else None
+    if products_text and (products or len(products_text) > 4000):
+        raise RecipeRequestError("Укажите либо список продуктов, либо исходный текст длиной до 4000 символов.")
+    preferences = [item.strip() for item in command.preferences if item.strip()]
+    description_parts = [command.description.strip()] if command.description and command.description.strip() else []
+    minimum, maximum = requested_difficulty_range(command.difficulty, command.difficulty_min, command.difficulty_max)
+    if command.difficulty_min is not None:
+        labels = {1: "легко", 2: "скорее легко", 3: "средне", 4: "скорее сложно", 5: "сложно"}
+        description_parts.append(f"Желаемая сложность готовки: от {labels[minimum]} до {labels[maximum]} "
+                                 f"({minimum}–{maximum} из 5, где 1 — легко, 5 — сложно).")
+    elif command.difficulty is not None:
+        difficulty_labels = {1: "сложно", 2: "скорее сложно", 3: "средне", 4: "скорее легко", 5: "легко"}
+        if isinstance(command.difficulty, bool) or command.difficulty not in difficulty_labels:
+            raise RecipeRequestError("Уровень сложности должен быть от 1 до 5.")
+        description_parts.append(
+            f"Желаемая сложность готовки: {difficulty_labels[command.difficulty]} "
+            f"({6 - command.difficulty} из 5, где 1 — легко, 5 — сложно)."
+        )
+    equipment = [item.strip() for item in (command.equipment or []) if item.strip()]
+    if any(len(item) > 80 for item in equipment):
+        raise RecipeRequestError("Название техники слишком длинное.")
+    if equipment:
+        description_parts.append(
+            "Для этого рецепта пользователь выбрал способы и кухонные принадлежности: " + ", ".join(equipment)
+            + ". Выбери подходящий вариант из списка; использовать все сразу не нужно. "
+            "Не требуй другую специальную технику. Кастрюля или сковорода на плите подразумевает использование плиты. Формы, коврики и другая посуда уточняют приготовление и не являются приборами нагрева."
+        )
+    request_context = command.request_context.strip() if command.request_context else None
+    if request_context:
+        description_parts.append("Дополнительный контекст пользователя: " + request_context)
+    description = "\n".join(description_parts) or None
+
+    if command.mode == "from_products" and not products and not products_text:
+        raise RecipeRequestError("Укажите продукты, которые есть дома.")
+    if command.mode == "preferences" and not (description or preferences):
+        raise RecipeRequestError("Опишите пожелания или выберите предпочтения в профиле.")
+    if command.mode not in {"from_products", "preferences"}:
+        raise RecipeRequestError("Выберите поддерживаемый тип запроса.")
+
+    supported = check_exclusions(command.exclusions)
+    if not supported.allowed:
+        raise RecipeRequestError(supported.reason, reason_code="unsupported_exclusion")
+    rules = resolve_exclusions(command.exclusions)
+    if rules.names:
+        # Внешнему адаптеру нужны только продукты, без исходной фразы об аллергии.
+        description = "\n".join(filter(None, [description,
+            "Пищевые исключения: " + json.dumps(sorted(rules.blocked), ensure_ascii=False)
+            + ". Не используй эти продукты; подбери допустимую альтернативу."]))
+        if command.mode == "preferences":
+            # Для свободного выбора сразу даём модели подходящие названия.
+            # Запас в режиме «из продуктов» этим списком не дополняется.
+            description += ("\nДля выбора новых продуктов предпочитай эти названия, "
+                            "если они подходят запросу. Не считай их запасом пользователя. "
+                            + json.dumps(suggested_ingredients(rules), ensure_ascii=False))
+        elif choices := preferred_stock(products, products_text, rules):
+            description += ("\nЕсли не хватает сведений о составе части продуктов, "
+                            "постарайся приготовить из этих позиций исходного списка. "
+                            "Сохрани весь исходный запас в source_products. "
+                            + json.dumps(choices, ensure_ascii=False))
+
+    with recipe_call(generator) as (active, correct):
+        if products_text:
+            generate_from_text = getattr(active, "generate_from_text", None)
+            if not callable(generate_from_text):
+                raise RecipeGenerationError("Генератор не поддерживает свободный ввод продуктов.")
+            draft = generate_from_text(command.mode, products_text, preferences, description)
+            try:
+                products = interpreted_products(products_text, draft.source_products)
+            except ValueError as error:
+                raise RecipeRequestError("Не удалось подтвердить, как разобран список продуктов. Уточните названия или разделите их запятыми; запрос сохранён.", reason_code="source_parse_mismatch") from error
+        else:
+            draft = active.generate(command.mode, products, preferences, description)
+
+        inventory = {
+            canonical_name(item) or normalize_ingredient_name(item)
+            for item in products
+            if normalize_ingredient_name(item)
+        }
+        try:
+            ingredients, steps = _checked_draft(draft, command, inventory)
+        except IngredientMismatch as error:
+            if correct is None or len(error.correction.include) + len(error.correction.remove) > 40:
+                raise
+            # Первый разбор запаса уже подтверждён. Не даём повторно разобрать
+            # свободный ввод или считать новый список модели источником продуктов.
+            revised = correct(command.mode, products, preferences, description, error.correction)
+            if revised is None:
+                raise
+            if (products_text or revised.source_products is not None) and revised.source_products != products:
+                raise RecipeRequestError(
+                    "Не удалось подтвердить исходный список продуктов. Уточните названия и повторите подбор.",
+                    reason_code="source_parse_mismatch",
+                )
+            draft = revised
+            ingredients, steps = _checked_draft(draft, command, inventory)
 
     candidate = GeneratedRecipe(
         input_products=products,

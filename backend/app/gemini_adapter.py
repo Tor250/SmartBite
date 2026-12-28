@@ -1,4 +1,5 @@
 """REST-адаптер Google Gemini для общего интерфейса генерации рецептов."""
+from contextlib import contextmanager
 import json
 import os
 import random
@@ -7,6 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+from .generation_runner import remaining_generation_seconds
 from .recipe_schema import RECIPE_RESPONSE_SCHEMA
 from .operation_metrics import provider_call, provider_attempt, provider_usage
 from .provider_http import proxy_opener
@@ -158,16 +160,62 @@ class GeminiRecipeJsonClient:
         )
 
     def request_json(self, system_instruction: str, input_json: str) -> str:
-        """Не более двух HTTP-попыток на 503 или повреждённый JSON за общий deadline."""
-        provider_call()
-        request = self._request(system_instruction, input_json)
-        deadline = time.monotonic() + REQUEST_TIMEOUT_SECONDS
-        timeout = REQUEST_TIMEOUT_SECONDS
-        usage = []
+        with self.recipe_session() as call:
+            return call.request_json(system_instruction, input_json)
+
+    @contextmanager
+    def recipe_session(self):
+        """Бюджет и учёт принадлежат конкретному вызову, не общему клиенту."""
+        call = _GeminiCall(self)
         try:
-            for attempt in range(2):
+            yield call
+        finally:
+            call.closed = True
+            _record_response_usage(call.usage)
+
+
+class _GeminiCall:
+    """503, незавершённый JSON и исправление состава делят вторую попытку."""
+
+    def __init__(self, client: GeminiRecipeJsonClient):
+        self.client = client
+        self.attempts = 0
+        self.deadline = 0.0
+        self.usage = []
+        self.ready = False
+        self.closed = False
+
+    def _remaining(self) -> float:
+        return min(self.deadline - time.monotonic(), remaining_generation_seconds())
+
+    def can_correct(self) -> bool:
+        return not self.closed and self.ready and self.attempts == 1 and self._remaining() > 0
+
+    def request_json(self, system_instruction: str, input_json: str) -> str:
+        if self.closed or (self.attempts and not self.can_correct()):
+            raise RuntimeError("Gemini request attempts exhausted")
+        request = self.client._request(system_instruction, input_json)
+        if not self.attempts:
+            provider_call()
+            self.deadline = time.monotonic() + REQUEST_TIMEOUT_SECONDS
+        else:
+            generator_logger.info(json.dumps({
+                "event": "gemini_response_retry",
+                "request_id": request_id_context.get(),
+                "provider_reason": "ingredient_consistency",
+                "attempt": 2,
+            }, separators=(",", ":")))
+        self.ready = False
+        usage = self.usage
+        try:
+            while self.attempts < 2:
+                attempt = self.attempts
+                timeout = self._remaining() if attempt else min(REQUEST_TIMEOUT_SECONDS, remaining_generation_seconds())
+                if timeout <= 0:
+                    raise TimeoutError("Generation window closed")
+                self.attempts += 1
                 try:
-                    raw_response = self._read_response(request, timeout)
+                    raw_response = self.client._read_response(request, timeout)
                 except HTTPError as error:
                     error.close()
                     if attempt != 0 or error.code != 503:
@@ -179,7 +227,7 @@ class GeminiRecipeJsonClient:
                         if not retry_after.isascii() or not retry_after.isdigit():
                             raise
                         delay = max(delay, int(retry_after))
-                    if deadline - time.monotonic() <= delay:
+                    if self._remaining() <= delay:
                         raise
                     generator_logger.info(json.dumps({
                         "event": "gemini_request_retry",
@@ -188,9 +236,10 @@ class GeminiRecipeJsonClient:
                         "attempt": 2,
                         "delay_ms": round(delay * 1000),
                     }, separators=(",", ":")))
+                    if self._remaining() <= delay:
+                        raise
                     time.sleep(delay)
-                    timeout = deadline - time.monotonic()
-                    if timeout <= 0:
+                    if self._remaining() <= 0:
                         raise
                     continue
 
@@ -204,6 +253,9 @@ class GeminiRecipeJsonClient:
                 try:
                     text = _response_text(payload)
                     json.loads(text)
+                    if attempt and self._remaining() <= 0:
+                        raise TimeoutError("Generation window closed")
+                    self.ready = True
                     return text
                 except (ProviderResponseError, json.JSONDecodeError) as error:
                     if isinstance(error, ProviderResponseError):
@@ -212,23 +264,20 @@ class GeminiRecipeJsonClient:
                         reason = error.reason_code
                     else:
                         reason = "invalid_json"
-                    if attempt != 0 or deadline - time.monotonic() <= 0:
+                    if attempt != 0 or self._remaining() <= 0:
                         raise
-                    request = self._request(system_instruction + _RESPONSE_RECOVERY_INSTRUCTION, input_json)
+                    request = self.client._request(system_instruction + _RESPONSE_RECOVERY_INSTRUCTION, input_json)
                     generator_logger.info(json.dumps({
                         "event": "gemini_response_retry",
                         "request_id": request_id_context.get(),
                         "provider_reason": reason,
                         "attempt": 2,
                     }, separators=(",", ":")))
-                    timeout = deadline - time.monotonic()
-                    if timeout <= 0:
+                    if self._remaining() <= 0:
                         raise
             raise RuntimeError("Gemini request attempts exhausted")
         except (HTTPError, URLError, TimeoutError, OSError, ValueError) as error:
             raise RuntimeError("Gemini API request failed") from error
-        finally:
-            _record_response_usage(usage)
 
 
 def create_client() -> GeminiRecipeJsonClient:

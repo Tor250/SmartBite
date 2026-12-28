@@ -19,6 +19,7 @@ from .account_api import router as account_router
 from .application.recipes import (
     GenerateRecipeCommand,
     requested_difficulty_range,
+    IngredientMismatch,
     RecipeRequestError,
     RecipeSafetyCheckError,
     generate_recipe as generate_recipe_use_case,
@@ -584,6 +585,13 @@ async def recipe_presented(request: PresentationAcknowledgement, db: Session = D
 
 
 def _recipe_request_message(error: RecipeRequestError) -> str:
+    if isinstance(error, IngredientMismatch):
+        names = error.correction.remove or error.correction.include
+        shown = ", ".join(f"«{name}»" for name in names[:3])
+        mismatch = "продукт, которого" if len(names) == 1 else "продукты, которых"
+        hint = " или уточните свой список продуктов" if error.correction.remove else ""
+        return (f"В описании блюда есть {mismatch} нет в списке ингредиентов: {shown}. "
+                f"Попробуйте подобрать рецепт ещё раз{hint}.")
     messages = {
         "ingredient_consistency": "В названии или шагах есть продукт, которого нет в списке ингредиентов. Попробуйте подобрать рецепт ещё раз.",
         "inventory_mismatch": "Полученный рецепт требует продуктов, которых нет в вашем списке. Повторите подбор или добавьте продукты, которые готовы использовать.",

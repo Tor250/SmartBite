@@ -1,8 +1,8 @@
 """Выполнение блокирующих генераторов с ограничением времени и параллельности."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
-from threading import BoundedSemaphore
+from contextvars import ContextVar, copy_context
+from threading import BoundedSemaphore, Event
 from time import monotonic
 from typing import Callable, TypeVar
 
@@ -17,6 +17,19 @@ class GenerationBusy(RuntimeError):
 
 class GenerationTimedOut(TimeoutError):
     """Генератор превысил общий лимит времени запроса."""
+
+
+# Отдельный сигнал у каждого вызова. Работающий поток нельзя прервать,
+# но после отмены ожидания он не должен начинать следующую попытку.
+_window: ContextVar[tuple[float, Event] | None] = ContextVar("recipe_window", default=None)
+
+
+def remaining_generation_seconds() -> float:
+    window = _window.get()
+    if window is None:
+        return float("inf")
+    deadline, cancelled = window
+    return 0.0 if cancelled.is_set() else max(0.0, deadline - monotonic())
 
 
 class GenerationRunner:
@@ -37,9 +50,22 @@ class GenerationRunner:
         if not self._slots.acquire(blocking=False):
             raise GenerationBusy
 
+        deadline = monotonic() + self._timeout_seconds
+        cancelled = Event()
         context = copy_context()
+        context.run(_window.set, (deadline, cancelled))
+
+        def invoke():
+            if remaining_generation_seconds() <= 0:
+                raise GenerationTimedOut
+            result = function(*args)
+            # Учитываем время завершения работы, а не следующего опроса asyncio.
+            if monotonic() >= deadline:
+                raise GenerationTimedOut
+            return result
+
         try:
-            future = self._executor.submit(context.run, function, *args)
+            future = self._executor.submit(context.run, invoke)
         except BaseException:
             self._slots.release()
             raise
@@ -47,13 +73,13 @@ class GenerationRunner:
         # После тайм-аута вызывающий код не может остановить работающий поток. Освобождаем
         # его слот только после завершения задачи, чтобы тайм-ауты не создавали скрытую очередь.
         future.add_done_callback(lambda _future: self._slots.release())
-        deadline = monotonic() + self._timeout_seconds
-        while not future.done():
-            remaining = deadline - monotonic()
-            if remaining <= 0:
-                raise GenerationTimedOut
-            # Опрос не привязывает общий исполнитель к одному циклу asyncio:
-            # ASGI-приложение и тесты могут создавать новый цикл для каждого запроса.
-            await asyncio.sleep(min(0.01, remaining))
-
-        return future.result()
+        try:
+            while not future.done():
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise GenerationTimedOut
+                # Опрос не привязывает общий исполнитель к одному циклу asyncio.
+                await asyncio.sleep(min(0.01, remaining))
+            return future.result()
+        finally:
+            cancelled.set()
