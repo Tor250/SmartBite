@@ -86,10 +86,10 @@ def test_raw_inventory_accepts_plain_water_without_changing_user_products():
 
 
 def test_raw_input_has_no_pre_generation_dictionary_barrier():
-    provider = Provider(payload(source=["киноа"], names=["киноа"]))
-    result = generate_recipe(command(products_text="У меня киноа"), StructuredRecipeGenerator(provider))
+    provider = Provider(payload(source=["особый соус"], names=["особый соус"]))
+    result = generate_recipe(command(products_text="У меня особый соус"), StructuredRecipeGenerator(provider))
     assert len(provider.calls) == 1
-    assert result.input_products == ["киноа"]
+    assert result.input_products == ["особый соус"]
 
 
 def test_reviewed_spellings_work_with_literal_source_and_exclusions():
@@ -114,12 +114,12 @@ def test_model_cannot_invent_the_parsed_inventory(source):
     (payload(source=["рис", "молоко"], names=["рис", "молоко"]), ["молоко"], "пищевое исключение"),
     (payload(source=["рис"], names=["рис"],
              steps=[{"instruction": "Добавьте молоко.", "duration_minutes": 1}]), ["молоко"], "исключения"),
-    (payload(source=["киноа"], names=["киноа"]), ["молоко"], "не распознан"),
+    (payload(source=["особый соус"], names=["особый соус"]), ["молоко"], "Не удалось проверить «особый соус»"),
 ])
 def test_raw_flow_preserves_inventory_and_exclusion_checks(response, exclusions, message):
     provider = Provider(response)
     with pytest.raises(RecipeRequestError, match=message):
-        generate_recipe(command(products_text="рис молоко киноа", exclusions=exclusions),
+        generate_recipe(command(products_text="рис молоко особый соус", exclusions=exclusions),
                         StructuredRecipeGenerator(provider))
     assert len(provider.calls) == 1
 

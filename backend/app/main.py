@@ -410,13 +410,20 @@ def recipe_response(recipe: Recipe, rating: RecipeRating | None = None, *, prese
     )
 
 
+def _check_saved(recipe: Recipe, user: User | None):
+    """Для списка, карточки и ссылки учитываем также название и все шаги."""
+    profile = user.profile if user else None
+    exclusions = (profile.exclusions + profile.allergies if profile else []) + recipe.request_exclusions
+    return check_ingredients(
+        [item["name"] if isinstance(item, dict) else item for item in recipe.ingredients], exclusions,
+        (recipe.title, *(_step_response(step).instruction for step in recipe.steps)),
+    )
+
+
 def library_recipe_response(recipe: Recipe, rating: RecipeRating | None, user: User) -> RecipeResponse:
     """Повторяет проверку перед выдачей старого содержимого, сохраняя место записи в списке."""
     try:
-        exclusions = (user.profile.exclusions + user.profile.allergies if user.profile else []) + recipe.request_exclusions
-        check = check_ingredients(
-            [item["name"] if isinstance(item, dict) else item for item in recipe.ingredients], exclusions,
-        )
+        check = _check_saved(recipe, user)
         if check.allowed is True:
             return recipe_response(recipe, rating)
         availability = "blocked" if check.allowed is False else "check_unavailable"
@@ -1220,9 +1227,7 @@ async def share_recipe(
     record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id).with_for_update().execution_options(populate_existing=True))
     if record is None:
         raise HTTPException(status_code=404, detail="Рецепт не найден.")
-    exclusions = (user.profile.exclusions + user.profile.allergies if user.profile else []) + record.request_exclusions
-    check = check_ingredients([item["name"] for item in record.ingredients], exclusions)
-    if not check.allowed:
+    if _check_saved(record, user).allowed is not True:
         raise HTTPException(status_code=422, detail="Рецепт не прошёл повторную проверку и не опубликован.")
     if record.share_token is None:
         record.share_token = secrets.token_urlsafe(24)
@@ -1252,9 +1257,7 @@ async def read_shared_recipe(share_token: str, db: Session = Depends(get_db)) ->
     record = db.scalar(select(Recipe).where(Recipe.share_token == share_token))
     if record is None:
         raise HTTPException(status_code=404, detail="Ссылка недействительна или отозвана.")
-    exclusions = (record.user.profile.exclusions + record.user.profile.allergies if record.user and record.user.profile else []) + record.request_exclusions
-    check = check_ingredients([item["name"] for item in record.ingredients], exclusions)
-    if not check.allowed:
+    if _check_saved(record, record.user).allowed is not True:
         raise HTTPException(status_code=404, detail="Рецепт больше недоступен по этой ссылке.")
     return SharedRecipeResponse(
         title=record.title,
@@ -1277,9 +1280,7 @@ async def save_recipe(
     record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id).with_for_update().execution_options(populate_existing=True))
     if record is None:
         raise HTTPException(status_code=404, detail="Рецепт не найден.")
-    exclusions = (user.profile.exclusions + user.profile.allergies if user.profile else []) + record.request_exclusions
-    check = check_ingredients([item["name"] if isinstance(item, dict) else item for item in record.ingredients], exclusions)
-    if not check.allowed:
+    if _check_saved(record, user).allowed is not True:
         raise HTTPException(status_code=422, detail="Рецепт не прошёл повторную проверку и не сохранён.")
     changed = not record.is_saved
     record.is_saved = True
@@ -1296,9 +1297,7 @@ async def update_recipe_difficulty(recipe_id: int, request: DifficultyUpdate,
     record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id))
     if record is None:
         raise HTTPException(404, detail="Рецепт не найден.")
-    exclusions = (user.profile.exclusions + user.profile.allergies if user.profile else []) + record.request_exclusions
-    check = check_ingredients([item["name"] for item in record.ingredients], exclusions)
-    if not check.allowed:
+    if _check_saved(record, user).allowed is not True:
         raise HTTPException(422, detail="Сохранённый рецепт не прошёл повторную проверку.")
     record.personal_difficulty = request.personal_difficulty
     db.commit()
@@ -1338,9 +1337,7 @@ async def get_recipe(
     record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id))
     if record is None:
         raise HTTPException(status_code=404, detail="Рецепт не найден.")
-    exclusions = (user.profile.exclusions + user.profile.allergies if user.profile else []) + record.request_exclusions
-    check = check_ingredients([item["name"] if isinstance(item, dict) else item for item in record.ingredients], exclusions)
-    if not check.allowed:
+    if _check_saved(record, user).allowed is not True:
         raise HTTPException(status_code=422, detail="Сохранённый рецепт не прошёл повторную проверку.")
     return recipe_response(record, record.rating)
 

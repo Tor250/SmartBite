@@ -5,11 +5,14 @@ from ..recipe_review import RecipeReviewer, ReviewRejected
 from ..generator import RecipeDraft, RecipeGenerator, RecipeIngredient, RecipeStep, RecipeGenerationError, is_valid_quantity
 from ..product_source import interpreted_products
 from ..cooking_water import is_plain_water, unlisted_water_use
+from ..food_terms import NUTS
 from ..safety import (
     canonical_name,
     check_ingredients,
     check_exclusions,
-    contains_excluded_name,
+    preferred_stock,
+    resolve_exclusions,
+    suggested_ingredients,
     mentioned_known_ingredients,
     normalize_ingredient_name,
 )
@@ -123,10 +126,23 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
     supported = check_exclusions(command.exclusions)
     if not supported.allowed:
         raise RecipeRequestError(supported.reason, reason_code="unsupported_exclusion")
-    if command.exclusions:
+    rules = resolve_exclusions(command.exclusions)
+    if rules.names:
+        # Внешнему адаптеру нужны только продукты, без исходной фразы об аллергии.
         description = "\n".join(filter(None, [description,
-            "Пищевые исключения: " + json.dumps(command.exclusions, ensure_ascii=False)
+            "Пищевые исключения: " + json.dumps(sorted(rules.blocked), ensure_ascii=False)
             + ". Не используй эти продукты; подбери допустимую альтернативу."]))
+        if command.mode == "preferences":
+            # Для свободного выбора сразу даём модели подходящие названия.
+            # Запас в режиме «из продуктов» этим списком не дополняется.
+            description += ("\nДля выбора новых продуктов предпочитай эти названия, "
+                            "если они подходят запросу. Не считай их запасом пользователя. "
+                            + json.dumps(suggested_ingredients(rules), ensure_ascii=False))
+        elif choices := preferred_stock(products, products_text, rules):
+            description += ("\nЕсли не хватает сведений о составе части продуктов, "
+                            "постарайся приготовить из этих позиций исходного списка. "
+                            "Сохрани весь исходный запас в source_products. "
+                            + json.dumps(choices, ensure_ascii=False))
 
     if products_text:
         generate_from_text = getattr(generator, "generate_from_text", None)
@@ -176,17 +192,15 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         raise RecipeRequestError("Генератор вернул некорректное время шага.", reason_code="response_structure")
 
     try:
-        result = check_ingredients([item.name for item in ingredients], command.exclusions)
+        result = check_ingredients([item.name for item in ingredients], command.exclusions,
+                                   (draft.title, *(step.instruction for step in steps)))
     except Exception as error:
         raise RecipeSafetyCheckError(
             "Не удалось проверить ингредиенты. Рецепт не показан; попробуйте ещё раз."
         ) from error
-    if not result.allowed:
-        raise RecipeRequestError(result.reason or "Рецепт не прошёл проверку.", reason_code="excluded_ingredient")
-    if contains_excluded_name(draft.title, command.exclusions) or any(
-        contains_excluded_name(step.instruction, command.exclusions) for step in steps
-    ):
-        raise RecipeRequestError("В шагах найдено упоминание пищевого исключения.", reason_code="excluded_ingredient")
+    if result.allowed is not True:
+        raise RecipeRequestError(result.reason or "Рецепт не прошёл проверку.",
+                                 reason_code=result.reason_code or "excluded_ingredient")
     listed_ingredients = {
         canonical_name(item.name) or normalize_ingredient_name(item.name)
         for item in ingredients
@@ -211,8 +225,12 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
     unlisted_mentions = mentioned_known_ingredients(
         " ".join([draft.title, *(step.instruction for step in steps)])
     ) - listed_mentions
-    for generic, specific in {"мука": {"пшеница"}, "хлеб": {"ржаной хлеб"}, "рыба": {"лосось"}}.items():
-        if listed_ingredients & specific:
+    for generic, specific in {
+        "мука": {"пшеница", "овсяная мука", "миндальная мука"},
+        "хлеб": {"ржаной хлеб"}, "рыба": {"лосось"},
+        "орехи": NUTS, "зелень": {"кинза", "петрушка", "укроп", "базилик"},
+    }.items():
+        if listed_mentions & specific:
             unlisted_mentions.discard(generic)
     if "вода" in unlisted_mentions:
         water_use = unlisted_water_use(draft.title, [step.instruction for step in steps])
@@ -262,7 +280,7 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         if reviewer is None:
             raise RecipeSafetyCheckError("Дополнительная ИИ-проверка не настроена. Рецепт не показан.")
         try:
-            reviewer.check(candidate, exclusions=command.exclusions, preferences=preferences,
+            reviewer.check(candidate, exclusions=sorted(rules.blocked), preferences=preferences,
                            equipment=equipment, context=request_context, health_context=command.health_context or [])
         except ReviewRejected as error:
             raise RecipeRequestError(str(error), reason_code="review_rejected") from error
