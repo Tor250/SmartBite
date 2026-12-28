@@ -27,7 +27,7 @@ OUTCOMES = frozenset({"success", "validation_rejected", "refused", "provider_htt
 STAGES = frozenset({"input", "provider", "validation", "review", "execution", "success", "unknown"})
 REASONS = frozenset({
     "unknown", "none", "invalid_input", "unsupported_exclusion", "source_parse_mismatch", "response_structure",
-    "invalid_quantity", "excluded_ingredient", "ingredient_consistency", "inventory_mismatch",
+    "invalid_quantity", "excluded_ingredient", "unverified_ingredient", "ingredient_consistency", "inventory_mismatch",
     "review_rejected", "model_refusal", "provider_http", "network", "timeout",
     "invalid_json", "invalid_response", "provider_response", "busy", "cancelled",
     "internal_error", "check_unavailable",

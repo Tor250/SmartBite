@@ -8,14 +8,15 @@ import re
 import unicodedata
 
 from .exclusion_suggestions import exclusion_spelling_suggestions
+from .food_terms import ADJECTIVES, FOODS, NUTS
 
 # Здесь объединены только явно заданные варианты написания. Проверка не выявляет
 # скрытые ингредиенты, производные продуктов, перекрёстное загрязнение и медицинскую совместимость.
 ALIASES: dict[str, set[str]] = {
-    "молоко": {"молоко", "молока", "молоком", "молоке", "коровье молоко", "молочный продукт"},
-    "яйцо": {"яйцо", "яйца", "яйцом", "яйцами", "куриное яйцо", "яичный продукт"},
+    "молоко": {"молоко", "молока", "молоком", "молоке", "молоку", "коровье молоко", "молочный продукт"},
+    "яйцо": {"яйцо", "яйца", "яйцом", "яйцами", "яйцу", "яйцам", "яйцах", "яйце", "куриное яйцо", "яичный продукт"},
     "пшеница": {"пшеница", "пшеницы", "пшеницу", "пшеничная мука", "пшеничной муки", "мука пшеничная"},
-    "арахис": {"арахис", "арахиса", "арахисом", "арахисе", "земляной орех"},
+    "арахис": {"арахис", "арахиса", "арахисом", "арахисе", "арахису", "земляной орех", "земляные орехи", "земляного ореха", "земляных орехов"},
     "соя": {"соя", "сои", "сою", "соей", "соевые бобы", "соевых бобов"},
     "кунжут": {"кунжут", "кунжута", "кунжутом", "семена кунжута", "семенами кунжута"},
     "рыба": {"рыба", "рыбы", "рыбу", "рыбой", "рыбное филе", "рыбного филе"},
@@ -52,8 +53,8 @@ ALIASES.update({
     "подсолнечное масло": {"подсолнечное масло", "подсолнечного масла", "подсолнечным маслом"},
     "оливковое масло": {"оливковое масло", "оливкового масла", "оливковым маслом"},
     "сахар": {"сахар", "сахара", "сахаром", "сахарный песок"},
-    "мука": {"мука", "муки", "мукой"},
-    "овсяная крупа": {"овес", "овёс", "овсяная крупа", "овсяной крупы"},
+    "мука": {"мука", "муки", "мукой", "муку", "муке"},
+    "овсяная крупа": {"овсяная крупа", "овсяной крупы", "овсяную крупу", "овсяной крупой", "овсяной крупе"},
     "чечевица": {"чечевица", "чечевицы", "чечевицей"},
     "макароны": {"макароны", "макарон", "макаронами"},
     "банан": {"банан", "банана", "бананы", "бананов"},
@@ -105,7 +106,14 @@ for canonical, variants in {
 }.items():
     ALIASES[canonical].update(variants)
 
+ALIASES.update({name: forms | {name} for name, forms in FOODS.items()})
+
 EXCLUSION_GROUPS = {
+    "овёс": {"овёс", "овсяная крупа", "овсяная мука", "овсяные хлопья"},
+    "мука": {"мука", "овсяная мука", "миндальная мука"},
+    "миндаль": {"миндаль", "миндальная мука"},
+    "орехи": {"орехи", "миндальная мука", *NUTS},
+    "зелень": {"зелень", "кинза", "петрушка", "укроп", "базилик"},
     "алкоголь": {"алкоголь", "вино", "пиво", "спирт", "водка", "ром", "коньяк", "виски", "ликер"},
     "молоко": {"молоко", "йогурт", "греческий йогурт", "кефир", "сыр", "творог", "сметана", "сливочное масло"},
     "йогурт": {"йогурт", "греческий йогурт"},
@@ -114,72 +122,129 @@ EXCLUSION_GROUPS = {
     "зелёный горошек": {"зелёный горошек", "консервированный горошек"},
 }
 
+
+def _fold(value: str) -> str:
+    return unicodedata.normalize("NFKC", value).casefold().replace("ё", "е").replace("\u0301", "").strip()
+
+
 def normalize_ingredient_name(value: str) -> str:
-    value = unicodedata.normalize("NFKC", value).casefold().strip()
+    value = _fold(value)
     value = re.sub(r"\([^)]*\)", " ", value)
     value = re.sub(r"[^\w\s-]", " ", value)
     return re.sub(r"\s+", " ", value).strip()
 
 
-_ALIAS_TO_CANONICAL = {
-    normalize_ingredient_name(alias): canonical
-    for canonical, aliases in ALIASES.items()
-    for alias in aliases
-}
+def _alias_index() -> dict[str, str]:
+    index = {}
+    for name, forms in ALIASES.items():
+        for form in forms:
+            key = normalize_ingredient_name(form)
+            if not key or index.setdefault(key, name) != name:
+                raise ValueError("Одно написание не может означать два разных продукта.")
+    return index
+
+
+_ALIAS_TO_CANONICAL = _alias_index()
 _AMBIGUOUS_MARKERS = (" или ", "по выбору", "смешанный состав", "неизвестный состав")
 
 
 def canonical_name(value: str) -> str | None:
-    normalized = normalize_ingredient_name(value)
-    return _ALIAS_TO_CANONICAL.get(normalized)
+    return _ALIAS_TO_CANONICAL.get(normalize_ingredient_name(value))
+
+
+def _words(text: str) -> tuple[str, ...]:
+    return tuple(re.findall(r"\w+", _fold(text)))
+
+
+# Для шагов выбираем самое длинное название. Для запретов учитываем и
+# вложенные упоминания, включая слова в скобках и части через дефис.
+_PHRASES = {_words(alias): name for alias, name in _ALIAS_TO_CANONICAL.items()}
+_MAX_WORDS = max(map(len, _PHRASES))
+_ADJECTIVE_NAMES = {
+    stem + ending: name
+    for name, stems in ADJECTIVES.items() for stem in stems
+    for ending in ("ый", "ой", "ая", "ое", "ые", "ого", "ую", "ым", "ому", "ых", "ыми", "ом")
+}
+
+
+def _mentions(words: tuple[str, ...]):
+    for start in range(len(words)):
+        for end in range(min(start + _MAX_WORDS, len(words)), start, -1):
+            name = _PHRASES.get(words[start:end])
+            if name:
+                yield start, end, name
 
 
 def mentioned_known_ingredients(text: str) -> set[str]:
-    """Находит явные упоминания известных ингредиентов в свободном тексте.
+    """«Ржаной хлеб» и «овсяная мука» в шаге означают по одному продукту."""
+    return _distinct_names(_words(normalize_ingredient_name(text)))
 
-    Помогает обнаружить пропуски в структурированном списке ингредиентов.
-    Не определяет неизвестные словоформы, скрытые компоненты и названия вне словаря.
-    """
-    normalized_text = normalize_ingredient_name(text)
-    matches = []
-    for canonical, variants in ALIASES.items():
-        for variant in variants:
-            normalized_variant = normalize_ingredient_name(variant)
-            if not normalized_variant:
-                continue
-            phrase = r"\s+".join(re.escape(word) for word in normalized_variant.split())
-            for match in re.finditer(rf"(?<!\w){phrase}(?!\w)", normalized_text):
-                matches.append((match.start(), match.end(), canonical))
-    # "Ржаной хлеб" не должен повторно считаться отдельным пшеничным хлебом.
-    spans = []
+
+def _distinct_names(words: tuple[str, ...]) -> set[str]:
+    matches = _mentions(words)
+    used = set()
     found = set()
-    for start, end, canonical in sorted(matches, key=lambda match: match[1] - match[0], reverse=True):
-        if not any(start < other_end and end > other_start for other_start, other_end in spans):
-            found.add(canonical)
-            spans.append((start, end))
+    for start, end, name in sorted(matches, key=lambda match: match[0] - match[1]):
+        span = range(start, end)
+        if used.isdisjoint(span):
+            found.add(name)
+            used.update(span)
     return found
 
 
-def _normalize_exclusion_text(value: str) -> str:
-    """Сохраняет слова внутри скобок и кавычек для проверки явных исключений."""
-    value = unicodedata.normalize("NFKC", value).casefold().strip()
-    value = re.sub(r"[^\w\s-]", " ", value)
-    return re.sub(r"\s+", " ", value).strip()
+@dataclass(frozen=True)
+class ExclusionRules:
+    """Разбор не меняет исходный профиль и не содержит вывода модели."""
+    names: tuple[str, ...]
+    blocked: frozenset[str]
+    unknown: tuple[str, ...]
+
+
+_EXCLUSION_PREFIX = re.compile(
+    r"^(?:без |не добавля(?:ть|й) |исключи(?:ть)? |(?:у меня )?аллергия(?: на |: *))"
+)
+
+
+def resolve_exclusions(exclusions: list[str]) -> ExclusionRules:
+    """Только явный список. Союз «или», уточнения и отрицания требуют правки."""
+    names: dict[str, None] = {}
+    unknown: dict[str, None] = {}
+    for original in exclusions:
+        if not original.strip():
+            continue
+        parts = re.split(r"[,;\r\n]+|(?i:\s+и\s+)", original.strip())
+        for part in parts:
+            raw = part.strip()
+            key = " ".join(_fold(raw).split())
+            key = _EXCLUSION_PREFIX.sub("", key.removesuffix("."))
+            # У исключения нельзя отбросить скобки и тем самым потерять запрет.
+            name = _ALIAS_TO_CANONICAL.get(key)
+            if name:
+                names[name] = None
+            else:
+                unknown[raw or original.strip()] = None
+    blocked = frozenset(member for name in names for member in EXCLUSION_GROUPS.get(name, {name}))
+    return ExclusionRules(tuple(names), blocked, tuple(unknown))
+
+
+def _matches(text: str, blocked: frozenset[str]) -> bool:
+    if not blocked:
+        return False
+    words = _words(text)
+    return (any(name in blocked for _, _, name in _mentions(words))
+            or any(_ADJECTIVE_NAMES.get(word) in blocked for word in words))
 
 
 def contains_excluded_name(text: str, exclusions: list[str]) -> bool:
-    """Находит явно названное исключение во всём тексте, включая пояснения."""
-    normalized_text = _normalize_exclusion_text(text)
-    for exclusion in exclusions:
-        canonical = canonical_name(exclusion)
-        variants = set().union(*(ALIASES[name] for name in EXCLUSION_GROUPS.get(canonical, {canonical}))) if canonical else {exclusion}
-        for variant in variants:
-            normalized_variant = normalize_ingredient_name(variant)
-            if not normalized_variant:
-                continue
-            phrase = r"\s+".join(re.escape(word) for word in normalized_variant.split())
-            if re.search(rf"(?<!\w){phrase}(?!\w)", normalized_text):
-                return True
+    """Проверка всего текста, в том числе пояснений к названию."""
+    rules = resolve_exclusions(exclusions)
+    if _matches(text, rules.blocked):
+        return True
+    words = _words(text)
+    for value in rules.unknown:
+        phrase = _words(value)
+        if phrase and any(words[i:i + len(phrase)] == phrase for i in range(len(words))):
+            return True
     return False
 
 
@@ -187,11 +252,12 @@ def contains_excluded_name(text: str, exclusions: list[str]) -> bool:
 class CheckResult:
     allowed: bool
     reason: str | None = None
+    reason_code: str | None = None
 
 
 def check_exclusions(exclusions: list[str]) -> CheckResult:
     """Называет неподдерживаемые исключения и поле, где их можно исправить."""
-    unknown = list(dict.fromkeys(item for item in exclusions if item.strip() and canonical_name(item) is None))
+    unknown = resolve_exclusions(exclusions).unknown
     if not unknown:
         return CheckResult(True)
     visible = ", ".join("«" + re.sub(r"\s+", " ", value).strip()[:100] + "»" for value in unknown[:3])
@@ -206,43 +272,125 @@ def check_exclusions(exclusions: list[str]) -> CheckResult:
     if hints:
         message += (" Похожие по написанию названия: " + "; ".join(hints)
                     + ". Проверьте смысл и исправьте запись вручную.")
-    return CheckResult(False, message + " Уточните поле «Исключить продукты» в форме или исключения в профиле.")
+    message += " Перечислите продукты через запятую, например «миндаль, кешью»."
+    return CheckResult(False, message + " Уточните поле «Что не добавлять в этот рецепт» или пищевые исключения в профиле.",
+                       "unsupported_exclusion")
 
 
-def check_ingredients(ingredients: list[str], exclusions: list[str]) -> CheckResult:
-    """Разрешает показ, если все значимые названия удалось проверить.
+# Общее название в составе недостаточно точно, если исключён один из видов.
+# Не распространяем этот запрет на другой явно названный вид.
+_UNSPECIFIED = {
+    "орехи": EXCLUSION_GROUPS["орехи"],
+    "рыба": EXCLUSION_GROUPS["рыба"],
+    "овёс": EXCLUSION_GROUPS["овёс"],
+    "зелень": EXCLUSION_GROUPS["зелень"],
+    "мука": EXCLUSION_GROUPS["мука"] | {"пшеница", "овёс", "миндаль"},
+}
+# Уточнения внешнего вида допустимы только для проверки состава. Удалять их
+# при сравнении запасов нельзя. Никаких неизвестных слов между ними и продуктом.
+_APPEARANCE = re.compile(
+    r"(?:свеж|сух|цел|крупн|мелк|рублен|нарезанн|измельченн|очищенн|молот)"
+    r"(?:ый|ий|ой|ая|ее|ое|ие|ые|ого|ую|ых|ыми|им|ым)"
+)
+_PLAIN_ANNOTATION = re.compile(r"\((?:сух(?:ой|ая|ое|ие)|сыр(?:ой|ая|ое|ые)|свеж(?:ий|ая|ее|ие))\)")
 
-    Неизвестные исключения отклоняются. При активных исключениях неизвестный
-    ингредиент рецепта также блокирует показ. Медицинская совместимость не определяется.
-    """
+
+def _composition_name(item: str) -> str | None:
+    """Распознаёт описание одного продукта, даже если всей фразы нет в словаре."""
+    full = _PLAIN_ANNOTATION.sub(" ", _fold(item))
+    if re.search(r"[^а-яa-z\s-]", full):
+        return None
+    words = full.split()
+    direct = _ALIAS_TO_CANONICAL.get(" ".join(words))
+    if direct:
+        return direct
+    if len(words) >= 3 and words[0] in {"мелко", "крупно"} and _APPEARANCE.fullmatch(words[1]):
+        words.pop(0)
+    while words and _APPEARANCE.fullmatch(words[0]):
+        words.pop(0)
+    while words and _APPEARANCE.fullmatch(words[-1]):
+        words.pop()
+    return _ALIAS_TO_CANONICAL.get(" ".join(words))
+
+
+def suggested_ingredients(rules: ExclusionRules) -> list[str]:
+    """Доступные генератору примеры простых продуктов, без общих категорий."""
+    return sorted(name for name in ALIASES if name not in _UNSPECIFIED and not _matches(name, rules.blocked)
+                  and name not in EXCLUSION_GROUPS.get("алкоголь", ()) and name != "зверобой")
+
+
+def preferred_stock(products: list[str], raw: str | None, rules: ExclusionRules) -> list[str]:
+    """Подсказка модели для смешанного списка. Не заменяет разбор source_products."""
+    items = re.split(r"[,;\r\n]+", raw) if raw else products
+    items = [item.strip() for item in items if item.strip()]
+    if not 2 <= len(items) <= 40:
+        return []
+    choices = []
+    for item in items:
+        if len(item) > 100:
+            continue
+        name = _composition_name(item)
+        if (name and name not in _UNSPECIFIED and name not in rules.blocked
+                and not _matches(item, rules.blocked)):
+            choices.append(item)
+    return choices if len(choices) < len(items) else []
+
+
+def _unresolved(item: str) -> CheckResult:
+    shown = " ".join(item.split())[:100]
+    return CheckResult(False, f"Не удалось проверить «{shown}» с вашими исключениями. "
+                       "Уточните название продукта или перечислите его состав по отдельности.",
+                       "unverified_ingredient")
+
+
+def check_ingredients(ingredients: list[str], exclusions: list[str],
+                      recipe_text: tuple[str, ...] = ()) -> CheckResult:
+    """Обязательная проверка состава, названия и каждого шага без вызова модели."""
     if not ingredients:
         return CheckResult(False, "В рецепте нет списка ингредиентов.")
+    rules = resolve_exclusions(exclusions)
+    if rules.unknown:
+        return check_exclusions(exclusions)
 
-    supported = check_exclusions(exclusions)
-    if not supported.allowed:
-        return supported
+    # Явный конфликт важнее нераспознанного имени в начале списка.
+    for item in ingredients:
+        if _matches(item, rules.blocked):
+            return CheckResult(False, f"В рецепте найдено пищевое исключение: {item}.", "excluded_ingredient")
+    if any(_matches(text, rules.blocked) for text in recipe_text):
+        return CheckResult(False, "В названии или шагах найдено упоминание пищевого исключения.",
+                           "excluded_ingredient")
 
-    normalized_exclusions = {normalize_ingredient_name(item) for item in exclusions if normalize_ingredient_name(item)}
-    canonical_exclusions = {
-        canonical_name(item) for item in exclusions if canonical_name(item)
-    }
-
-    canonical_exclusions = set().union(*(EXCLUSION_GROUPS.get(name, {name}) for name in canonical_exclusions)) if canonical_exclusions else set()
-
+    identified = set()
     for item in ingredients:
         normalized = normalize_ingredient_name(item)
         if not normalized:
             return CheckResult(False, "Название одного из ингредиентов не указано.")
-        if any(marker in f" {normalized} " for marker in _AMBIGUOUS_MARKERS) or "/" in item:
-            return CheckResult(False, f"Не удалось однозначно проверить ингредиент: {item}.")
+        full = _fold(item)
+        if any(marker in f" {normalized} " for marker in _AMBIGUOUS_MARKERS) or "/" in full:
+            return CheckResult(False, f"Не удалось однозначно проверить ингредиент: {item}.",
+                               "unverified_ingredient")
+        if not rules.blocked:
+            continue
+        if canonical_name(item) in rules.blocked:
+            return CheckResult(False, f"В рецепте найдено пищевое исключение: {item}.", "excluded_ingredient")
+        name = _composition_name(item)
+        if name is None:
+            return _unresolved(item)
+        if name in rules.blocked:
+            return CheckResult(False, f"В рецепте найдено пищевое исключение: {item}.", "excluded_ingredient")
+        if rules.blocked.intersection(_UNSPECIFIED.get(name, ())):
+            return _unresolved(item)
+        identified.add(name)
 
-        if contains_excluded_name(item, exclusions):
-            return CheckResult(False, f"В рецепте найдено пищевое исключение: {item}.")
-
-        canonical = canonical_name(item)
-        if normalized in normalized_exclusions or (canonical and canonical in canonical_exclusions):
-            return CheckResult(False, f"В рецепте найдено пищевое исключение: {item}.")
-        if exclusions and canonical is None:
-            return CheckResult(False, f"Ингредиент не распознан словарём проверки: {item}.")
-
+    # В старой карточке общий термин мог остаться только в тексте шага.
+    # Разрешаем короткую ссылку «орехи» на перечисленные виды, но не догадку.
+    ambiguous = {category for category, kinds in _UNSPECIFIED.items()
+                 if rules.blocked & kinds and not identified.intersection(kinds)}
+    if ambiguous:
+        for text in recipe_text:
+            words = _words(text)
+            mentions = _distinct_names(words)
+            mentions.update(_ADJECTIVE_NAMES[word] for word in words if word in _ADJECTIVE_NAMES)
+            if unresolved := ambiguous & mentions:
+                return _unresolved(sorted(unresolved)[0])
     return CheckResult(True)

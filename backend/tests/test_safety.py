@@ -28,10 +28,11 @@ def test_allows_known_ingredients_when_they_do_not_match_exclusions():
 
 
 def test_blocks_unknown_recipe_ingredient_when_exclusions_are_active():
-    result = check_ingredients(["рис", "чеснок"], ["молоко"])
+    result = check_ingredients(["рис", "неизвестный соус"], ["молоко"])
 
     assert result.allowed is False
-    assert "не распознан" in (result.reason or "")
+    assert result.reason_code == "unverified_ingredient"
+    assert "неизвестный соус" in result.reason and "Уточните" in result.reason
 
 
 def test_blocks_exclusion_that_is_not_in_the_supported_lexicon():
@@ -63,7 +64,7 @@ def test_blocks_ingredient_with_blank_name():
 
 
 def test_allows_unknown_ingredient_only_when_no_exclusions_are_set():
-    result = check_ingredients(["чеснок"], [])
+    result = check_ingredients(["неизвестный соус"], [])
 
     assert result.allowed is True
 

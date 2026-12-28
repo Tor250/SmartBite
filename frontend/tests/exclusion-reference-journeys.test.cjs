@@ -197,6 +197,8 @@ test("Форма и профиль открывают словарь отдел�
     onSave: async () => { writes++; }, onDelete: async () => { writes++; }, onLogout() {}, loading: false,
   }));
   for (const html of [markup, profile]) {
+    assert.match(html, /«Орехи» исключат и арахис/);
+    assert.match(html, /«миндаль и кешью»/);
     assert.match(html, /href="\/help#food-exclusions"/); assert.match(html, /target="_blank"/);
     assert.match(html, /rel="noopener noreferrer"/); assert.match(html, /новая вкладка/);
   }

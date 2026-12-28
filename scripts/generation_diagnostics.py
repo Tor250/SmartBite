@@ -12,7 +12,7 @@ ROOT = Path("/opt/smartbite")
 
 # CLI запускается без backend-зависимостей; соответствие справочникам проверяет тест.
 OUTCOME_FILTERS = ('busy', 'cancelled', 'check_unavailable', 'internal_error', 'invalid_json', 'invalid_response', 'network', 'provider_http', 'provider_response', 'refused', 'success', 'timeout', 'unknown', 'validation_rejected')
-REASON_FILTERS = ('busy', 'cancelled', 'check_unavailable', 'excluded_ingredient', 'ingredient_consistency', 'internal_error', 'invalid_input', 'invalid_json', 'invalid_quantity', 'invalid_response', 'inventory_mismatch', 'model_refusal', 'network', 'none', 'output_truncated', 'provider_blocked', 'provider_empty_text', 'provider_http', 'provider_invalid_envelope', 'provider_no_candidate', 'provider_response', 'provider_status_unknown', 'response_structure', 'review_rejected', 'source_parse_mismatch', 'timeout', 'unknown', 'unsupported_exclusion')
+REASON_FILTERS = ('busy', 'cancelled', 'check_unavailable', 'excluded_ingredient', 'ingredient_consistency', 'internal_error', 'invalid_input', 'invalid_json', 'invalid_quantity', 'invalid_response', 'inventory_mismatch', 'model_refusal', 'network', 'none', 'output_truncated', 'provider_blocked', 'provider_empty_text', 'provider_http', 'provider_invalid_envelope', 'provider_no_candidate', 'provider_response', 'provider_status_unknown', 'response_structure', 'review_rejected', 'source_parse_mismatch', 'timeout', 'unknown', 'unsupported_exclusion', 'unverified_ingredient')
 SUMMARY_DIMENSIONS = {
     "operation": ("generate", "clarify", "adjust", "replace", "ai_review", "unknown"),
     "mode": ("from_products", "preferences", "unknown"),

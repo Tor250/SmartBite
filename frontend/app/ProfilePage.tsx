@@ -105,7 +105,7 @@ export default function ProfilePage({ profile, providers, healthContextAvailable
             value={texts.food_restrictions ?? ""} onChange={(event) => {
               setTexts({ ...texts, food_restrictions: event.target.value }); setSaved(false);
             }} />
-          <small id="profile-food-restrictions-hint">Укажите продукты, которые вы не едите, в том числе из-за аллергии. Разделяйте названия запятыми или переносами строк.</small>
+          <small id="profile-food-restrictions-hint">Укажите продукты, которые вы не едите, в том числе из-за аллергии. Разделяйте названия запятыми или переносами строк. «Орехи» исключат и арахис. Можно указать только нужные виды, например «миндаль и кешью».</small>
         </div>
         {lists.filter(([name]) => healthContextAvailable || (name !== "conditions" && name !== "medications")).map(([name, title, hint]) => <div className="field" key={name}><label htmlFor={`profile-${name}`}>{title}</label><textarea id={`profile-${name}`} aria-describedby={`profile-${name}-hint`} rows={3} value={texts[name] ?? ""} maxLength={3000} onChange={(event) => { setTexts({ ...texts, [name]: event.target.value }); setSaved(false); }} /><small id={`profile-${name}-hint`}>{hint}</small></div>)}
         <p><a href="/help#food-exclusions" target="_blank" rel="noopener noreferrer">Какие пищевые исключения поддерживаются? (новая вкладка)</a></p>

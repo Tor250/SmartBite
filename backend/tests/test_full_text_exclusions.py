@@ -66,7 +66,8 @@ def test_canonical_normalization_and_specific_known_names_are_unchanged():
 
 def test_state_annotation_does_not_block_known_product_or_weaken_unknown_checks():
     assert check_ingredients(["рис (сухой)"], ["молоко"]).allowed is True
-    assert check_ingredients(["киноа (сухая)"], ["молоко"]).allowed is False
+    assert check_ingredients(["киноа (сухая)"], ["молоко"]).allowed is True
+    assert check_ingredients(["особый соус (сухой)"], ["молоко"]).allowed is False
     assert check_ingredients(["рис (сухой)"], ["неподдержанное исключение"]).allowed is False
 
 

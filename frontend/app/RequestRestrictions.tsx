@@ -14,7 +14,7 @@ export default function RequestRestrictions({ value, onChange, id = "request-exc
     <label className="field" htmlFor={id}><span>Что не добавлять в этот рецепт</span><textarea
       id={id} rows={1} value={value} onChange={(event) => onChange(event.target.value)}
       maxLength={1000} placeholder="Например: огурцы, лук, кинза"
-    /><small>Перечислите продукты через запятую или с новой строки. Они дополнят исключения из профиля.</small></label>
+    /><small>Дополните запреты из профиля через запятую или с новой строки. «Орехи» исключат и арахис. Можно указать только нужные виды, например «миндаль и кешью».</small></label>
     <p><a href="/help#food-exclusions" target="_blank" rel="noopener noreferrer">Какие пищевые исключения поддерживаются? (новая вкладка)</a></p>
   </>;
   if (embedded) return <div className="edition-restriction-fields">{fields}</div>;

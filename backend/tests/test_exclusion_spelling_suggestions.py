@@ -20,7 +20,7 @@ def test_closest_known_spelling_is_suggested_without_becoming_a_valid_exclusion(
     assert not result.allowed and "Похожие по написанию" in result.reason
     assert "«" + value + "»" in result.reason
     assert all("«" + name + "»" in result.reason for name in expected)
-    assert "вручную" in result.reason and "Исключить продукты" in result.reason
+    assert "вручную" in result.reason and "Что не добавлять в этот рецепт" in result.reason
     assert canonical_name(value) is None
     assert not check_ingredients(["рис"], [value]).allowed
 
