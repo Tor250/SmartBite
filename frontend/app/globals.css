@@ -832,7 +832,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   border: 0;
   padding: 0;
 }
-.journal-shell .journal-grid.edition-cover { max-width: 46rem; margin-inline: auto; }
+.journal-shell .journal-grid.edition-cover { max-width: none; }
 .journal-shell .journal-grid .edition-request-heading {
   display: flex;
   flex-direction: column;
@@ -1029,8 +1029,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .journal-shell[data-theme="night"] .edition-art { filter: brightness(.85) saturate(.9); }
 
 /* Оглавление и рабочий разворот. На узком экране меню раскрывается над формой. */
-.journal-shell.workspace-shell { max-width: 1480px; padding-inline: 0; }
-.workspace-content { min-width: 0; padding-inline: clamp(16px, 3vw, 44px); }
+.journal-shell.workspace-shell { max-width: 1640px; padding-inline: 0; }
+.workspace-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-inline: clamp(16px, 3vw, 44px);
+  container: workspace / inline-size;
+}
+.workspace-content > footer { margin-block-start: auto; }
 .workspace-sidebar {
   position: relative;
   z-index: 2;
@@ -1117,6 +1124,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .edition-recent .history-arrow { padding-right: 4px; color: var(--olive-dark); }
 
 @media (min-width: 800px) {
+  html:has(.workspace-shell) { scrollbar-gutter: stable; }
   .journal-shell.workspace-shell {
     display: grid;
     grid-template-columns: 66px minmax(0, 1fr);
@@ -1133,6 +1141,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
     border-right: 1px solid var(--line);
   }
   .workspace-content { grid-area: 1 / 2; }
+  .journal-shell .edition-cover .edition-request-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title art" "intro art" "back back";
+    align-items: center;
+    justify-items: start;
+    text-align: left;
+  }
+  .edition-cover #request-title { grid-area: title; }
+  .edition-cover .edition-intro { grid-area: intro; }
+  .journal-shell .edition-cover .edition-art { grid-area: art; width: clamp(42px, 4vw, 64px); }
+  .edition-cover .edition-current-link { grid-area: back; }
   .workspace-sidebar-heading { flex-wrap: wrap; justify-content: center; padding: 12px 8px 8px; }
   .workspace-sidebar :is(.workspace-menu, .workspace-desktop-toggle) { display: flex; }
   .workspace-sidebar :is(.workspace-mobile-toggle, .workspace-brand-full) { display: none; }
@@ -1166,12 +1186,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .workspace-sidebar { position: static; align-self: stretch; }
 }
 @media (min-width: 1120px) {
-  .journal-shell.workspace-shell:has(.edition-with-recent) { max-width: 1640px; }
-  .workspace-content:has(.edition-cover) {
-    display: flex;
-    flex-direction: column;
-  }
-  .workspace-content:has(.edition-cover) > footer { margin-block-start: auto; }
   .journal-shell .journal-grid.edition-cover {
     --request-text: clamp(1.0625rem, 1.16vw, 1.25rem);
     --request-note: clamp(1rem, 1.04vw, 1.125rem);
@@ -1188,24 +1202,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   }
   .journal-shell .edition-cover :is(.edition-option-bar small, .edition-examples, .edition-request-notes .account-hint) { font-size: var(--request-note); }
   .journal-shell .edition-cover .submit-button { min-height: 54px; font-size: var(--request-text); }
+}
+
+/* Две колонки только при наличии списка и достаточной ширине за вычетом меню. */
+@container workspace (min-width: 62rem) {
   .journal-shell .journal-grid.edition-with-recent {
-    max-width: none;
     grid-template-columns: minmax(0, 1.8fr) minmax(16rem, 1fr);
     gap: clamp(24px, 2.4vw, 40px);
   }
-  .journal-shell .edition-with-recent .edition-request-heading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "title art" "intro art" "back back";
-    align-items: center;
-    justify-items: start;
-    text-align: left;
-  }
-  .edition-with-recent #request-title { grid-area: title; }
-  .edition-with-recent .edition-intro { grid-area: intro; }
-  .journal-shell .edition-with-recent .edition-art { grid-area: art; width: clamp(42px, 4vw, 64px); }
-  .edition-with-recent .edition-current-link { grid-area: back; }
-  .journal-shell .edition-recent { padding: 12px 0 4px clamp(14px, 2vw, 26px); border-top: 0; border-left: 1px solid var(--line); }
+  .journal-shell .edition-recent { padding: 12px 0 4px clamp(14px, 2vw, 26px); border-top: 0; border-inline-start: 1px solid var(--line); }
   .edition-recent .history-heading h2 { font-size: clamp(1.875rem, 2.35vw, 2.5rem); }
   .journal-shell .edition-recent .history-heading a { border-bottom: 0; font-size: var(--request-note); }
   .edition-recent .history-item { min-height: 78px; padding-block: 14px; gap: 12px; }
@@ -1296,13 +1301,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .edition-unavailable { padding-block: 24px; }
 
 .journal-shell .footer > a:not(.brand) { color: var(--olive-dark); text-underline-offset: .21em; padding-block: 10px; }
-@media (min-width: 850px) {
+.workspace-content .profile-columns { grid-template-columns: minmax(0, 1fr); }
+@container workspace (min-width: 48rem) {
+  .workspace-content .profile-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .edition-recipe-layout { grid-template-columns: minmax(0, 1fr) minmax(9.5rem, 19%); }
   .edition-recipe-index { grid-column: 2; grid-row: 1; grid-template-columns: minmax(0, 1fr); }
   .edition-recipe-index button { text-align: left; }
   .edition-recipe-panels { grid-column: 1; grid-row: 1; }
 }
-@media (min-width: 1250px) {
+@container workspace (min-width: 68rem) {
   .journal-shell .recipe-result .result-columns { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 26px; }
 }
 @media (max-width: 999px) {
@@ -1323,7 +1330,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 
 /* Рецепт занимает собственную страницу, а поиск остаётся компактным. */
 .journal-shell .journal-grid.edition-single { max-width: none; margin-inline: 0; }
-.journal-shell .edition-single .recipe-result { padding: clamp(18px, 4vw, 48px); }
+.journal-shell .edition-single .recipe-result { max-width: none; margin-inline: 0; padding: clamp(18px, 4vw, 48px); }
+.workspace-content .library-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(18rem, 30%)), 1fr));
+}
 .journal-shell .edition-single .recipe-library-back { min-height: 44px; margin-bottom: 12px; }
 .journal-shell .library-heading-actions {
   display: flex;
