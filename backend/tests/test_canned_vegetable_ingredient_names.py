@@ -129,12 +129,30 @@ def test_a_state_or_food_mentioned_only_in_steps_is_not_an_extra_ingredient(decl
 
 @pytest.mark.parametrize("name", [
     "кукуруза в неизвестном соусе", "горошек неизвестной марки", "кукуруза/горошек",
-    "кукурузное масло", "кукурузная мука", "горох", "горошек замороженный",
+    "кукурузное масло с травами", "кукурузная мука с добавкой", "горох в соусе", "горошек замороженный в смеси",
     "Бондюэль кукуруза консервированная 340 г", "Бондюэль зелёный горошек Нежный 200 г",
 ])
 def test_unknown_compounds_brands_and_other_states_stay_unknown(name):
     assert canonical_name(name) is None
     assert not check_ingredients([name], ["лук"]).allowed
+
+
+@pytest.mark.parametrize("name,canonical,group,other", [
+    ("кукурузное масло", "кукурузное масло", "кукуруза", "консервированная кукуруза"),
+    ("кукурузная мука", "кукурузная мука", "кукуруза", "кукуруза"),
+    ("горох", "горох", "бобовые", "зелёный горошек"),
+    ("горошек замороженный", "замороженный горошек", "зелёный горошек", "консервированный горошек"),
+])
+def test_new_distinct_products_preserve_stock_and_exclusion(name, canonical, group, other):
+    assert canonical_name(name) == canonical
+    assert check_ingredients([name], ["лук"]).allowed
+    for ban in (group, canonical):
+        assert check_ingredients([name], [ban]).reason_code == "excluded_ingredient"
+        assert not check_ingredients(["рис"], [ban], (name,)).allowed
+    for stock, invented in [(name, other), (other, name)]:
+        with pytest.raises(RecipeRequestError) as failure:
+            generate_recipe(command(stock), VegetableGenerator(invented))
+        assert failure.value.reason_code == "inventory_mismatch"
 
 
 @pytest.mark.parametrize("ingredient,exclusion,short", [

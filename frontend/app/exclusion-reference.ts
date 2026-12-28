@@ -11,7 +11,7 @@ const names = (value: unknown, min: number, max: number): value is string[] => A
 
 export function readExclusionReference(value: unknown): ExclusionReference {
   if (!record(value) || value.schema_version !== 1 || typeof value.total !== "number" || !Number.isInteger(value.total)
-      || !Array.isArray(value.items) || value.items.length < 1 || value.items.length > 200
+      || !Array.isArray(value.items) || value.items.length < 1 || value.items.length > 512
       || value.total !== value.items.length) throw new Error("Некорректный справочник исключений.");
   const items = value.items.map((row): ExclusionEntry => {
     if (!record(row) || !text(row.name) || !names(row.aliases, 1, 100)

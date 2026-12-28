@@ -54,3 +54,16 @@ test("Повреждённые версии, счётчики, имена и г�
   ]) { const input = payload(); change(input); malformed.push(input); }
   for (const input of malformed) assert.throws(() => reference.readExclusionReference(input));
 });
+
+test("Расширенный словарь доступен целиком, но размер ответа по-прежнему ограничен", () => {
+  const large = (count) => ({
+    schema_version: 1, total: count,
+    items: Array.from({ length: count }, (_, n) => ({
+      name: "Продукт " + n, aliases: ["Продукт " + n, "Вариант " + n], also_excludes: [],
+    })),
+  });
+  const result = reference.readExclusionReference(large(512));
+  assert.equal(result.items.length, 512);
+  assert.equal(reference.findExclusions(result.items, "вариант 511")[0].name, "Продукт 511");
+  assert.throws(() => reference.readExclusionReference(large(513)));
+});

@@ -20,8 +20,8 @@ class ExclusionEntryResponse(BaseModel):
 class ExclusionReferenceResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     schema_version: int = 1
-    total: int = Field(ge=1, le=200)
-    items: list[ExclusionEntryResponse] = Field(min_length=1, max_length=200)
+    total: int = Field(ge=1, le=512)
+    items: list[ExclusionEntryResponse] = Field(min_length=1, max_length=512)
 
 
 @router.get("/api/v1/food-exclusions", response_model=ExclusionReferenceResponse,
