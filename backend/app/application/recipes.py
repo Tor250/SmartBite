@@ -8,6 +8,7 @@ from ..generator import (
 )
 from ..product_source import interpreted_products
 from ..cooking_water import is_plain_water, unlisted_water_use
+from ..food_catalog import SHORT_NAMES
 from ..food_terms import NUTS
 from ..safety import (
     canonical_name,
@@ -157,13 +158,12 @@ def _checked_draft(draft: RecipeDraft, command: GenerateRecipeCommand,
     )
     if "греческий йогурт" in listed_mentions:
         listed_mentions.add("йогурт")
-    if listed_mentions & {"минтай", "треска"}:
-        listed_mentions.add("рыба")
-    # Короткое название в шаге может ссылаться на уже перечисленные консервы.
+    # Короткое название в шаге может ссылаться на уже перечисленные овощи.
     # Это не разрешает менять состояние продукта в запасе или списке ингредиентов.
     for specific, generic in {
         "консервированная кукуруза": "кукуруза",
         "консервированный горошек": "зелёный горошек",
+        "замороженный горошек": "зелёный горошек",
     }.items():
         if specific in listed_mentions:
             listed_mentions.add(generic)
@@ -171,9 +171,8 @@ def _checked_draft(draft: RecipeDraft, command: GenerateRecipeCommand,
         " ".join([draft.title, *(step.instruction for step in steps)])
     ) - listed_mentions
     for generic, specific in {
-        "мука": {"пшеница", "овсяная мука", "миндальная мука"},
-        "хлеб": {"ржаной хлеб"}, "рыба": {"лосось"},
-        "орехи": NUTS, "зелень": {"кинза", "петрушка", "укроп", "базилик"},
+        **SHORT_NAMES,
+        "хлеб": {"ржаной хлеб"}, "орехи": NUTS,
     }.items():
         if listed_mentions & specific:
             unlisted_mentions.discard(generic)

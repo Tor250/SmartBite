@@ -9,13 +9,14 @@ import unicodedata
 
 from .exclusion_suggestions import exclusion_spelling_suggestions
 from .food_terms import ADJECTIVES, FOODS, NUTS
+from .food_catalog import COLLECTION_NAMES, SHORT_NAMES, extend_catalog
 
 # Здесь объединены только явно заданные варианты написания. Проверка не выявляет
 # скрытые ингредиенты, производные продуктов, перекрёстное загрязнение и медицинскую совместимость.
 ALIASES: dict[str, set[str]] = {
     "молоко": {"молоко", "молока", "молоком", "молоке", "молоку", "коровье молоко", "молочный продукт"},
     "яйцо": {"яйцо", "яйца", "яйцом", "яйцами", "яйцу", "яйцам", "яйцах", "яйце", "куриное яйцо", "яичный продукт"},
-    "пшеница": {"пшеница", "пшеницы", "пшеницу", "пшеничная мука", "пшеничной муки", "мука пшеничная"},
+    "пшеница": {"пшеница", "пшеницы", "пшеницу", "пшеницей"},
     "арахис": {"арахис", "арахиса", "арахисом", "арахисе", "арахису", "земляной орех", "земляные орехи", "земляного ореха", "земляных орехов"},
     "соя": {"соя", "сои", "сою", "соей", "соевые бобы", "соевых бобов"},
     "кунжут": {"кунжут", "кунжута", "кунжутом", "семена кунжута", "семенами кунжута"},
@@ -122,6 +123,8 @@ EXCLUSION_GROUPS = {
     "зелёный горошек": {"зелёный горошек", "консервированный горошек"},
 }
 
+extend_catalog(ALIASES, EXCLUSION_GROUPS)
+
 
 def _fold(value: str) -> str:
     return unicodedata.normalize("NFKC", value).casefold().replace("ё", "е").replace("\u0301", "").strip()
@@ -163,7 +166,8 @@ _MAX_WORDS = max(map(len, _PHRASES))
 _ADJECTIVE_NAMES = {
     stem + ending: name
     for name, stems in ADJECTIVES.items() for stem in stems
-    for ending in ("ый", "ой", "ая", "ое", "ые", "ого", "ую", "ым", "ому", "ых", "ыми", "ом")
+    for ending in ("ый", "ой", "ая", "ое", "ые", "ого", "ую", "ым", "ому", "ых", "ыми", "ом",
+                   "ий", "ья", "ье", "ьи", "ьей", "ьего", "ьим", "ью", "ьих", "ьими")
 }
 
 
@@ -280,17 +284,27 @@ def check_exclusions(exclusions: list[str]) -> CheckResult:
 # Общее название в составе недостаточно точно, если исключён один из видов.
 # Не распространяем этот запрет на другой явно названный вид.
 _UNSPECIFIED = {
+    **SHORT_NAMES,
     "орехи": EXCLUSION_GROUPS["орехи"],
     "рыба": EXCLUSION_GROUPS["рыба"],
     "овёс": EXCLUSION_GROUPS["овёс"],
     "зелень": EXCLUSION_GROUPS["зелень"],
-    "мука": EXCLUSION_GROUPS["мука"] | {"пшеница", "овёс", "миндаль"},
+    "мука": EXCLUSION_GROUPS["мука"] | {"овёс", "миндаль"},
 }
+_GENERIC = COLLECTION_NAMES | {"орехи", "рыба", "овёс", "зелень", "мука"}
+
+
+def _specific_enough(name: str, rules: ExclusionRules) -> bool:
+    return name not in _GENERIC and not rules.blocked.intersection(_UNSPECIFIED.get(name, ()))
+
+
 # Уточнения внешнего вида допустимы только для проверки состава. Удалять их
-# при сравнении запасов нельзя. Никаких неизвестных слов между ними и продуктом.
+# при сравнении запасов нельзя. «Сухой» может обозначать отдельный продукт
+# (например, сухое молоко), поэтому вне скобок проверяем его в составе всей фразы.
 _APPEARANCE = re.compile(
-    r"(?:свеж|сух|цел|крупн|мелк|рублен|нарезанн|измельченн|очищенн|молот)"
-    r"(?:ый|ий|ой|ая|ее|ое|ие|ые|ого|ую|ых|ыми|им|ым)"
+    r"(?:свеж|цел|крупн|мелк|рублен|нарезанн|измельченн|очищенн|молот|спел|зрел|"
+    r"замороженн|свежеморожен|свежезамороженн|охлажденн|промыт|терт|натерт)"
+    r"(?:ый|ий|ой|ая|ее|ое|ие|ые|ого|ую|ых|их|ыми|ими|им|ым|ом|ей)"
 )
 _PLAIN_ANNOTATION = re.compile(r"\((?:сух(?:ой|ая|ое|ие)|сыр(?:ой|ая|ое|ые)|свеж(?:ий|ая|ее|ие))\)")
 
@@ -315,7 +329,7 @@ def _composition_name(item: str) -> str | None:
 
 def suggested_ingredients(rules: ExclusionRules) -> list[str]:
     """Доступные генератору примеры простых продуктов, без общих категорий."""
-    return sorted(name for name in ALIASES if name not in _UNSPECIFIED and not _matches(name, rules.blocked)
+    return sorted(name for name in ALIASES if _specific_enough(name, rules) and not _matches(name, rules.blocked)
                   and name not in EXCLUSION_GROUPS.get("алкоголь", ()) and name != "зверобой")
 
 
@@ -330,7 +344,7 @@ def preferred_stock(products: list[str], raw: str | None, rules: ExclusionRules)
         if len(item) > 100:
             continue
         name = _composition_name(item)
-        if (name and name not in _UNSPECIFIED and name not in rules.blocked
+        if (name and _specific_enough(name, rules) and name not in rules.blocked
                 and not _matches(item, rules.blocked)):
             choices.append(item)
     return choices if len(choices) < len(items) else []
@@ -374,7 +388,7 @@ def check_ingredients(ingredients: list[str], exclusions: list[str],
         if canonical_name(item) in rules.blocked:
             return CheckResult(False, f"В рецепте найдено пищевое исключение: {item}.", "excluded_ingredient")
         name = _composition_name(item)
-        if name is None:
+        if name is None or name in COLLECTION_NAMES:
             return _unresolved(item)
         if name in rules.blocked:
             return CheckResult(False, f"В рецепте найдено пищевое исключение: {item}.", "excluded_ingredient")
@@ -390,7 +404,12 @@ def check_ingredients(ingredients: list[str], exclusions: list[str],
         for text in recipe_text:
             words = _words(text)
             mentions = _distinct_names(words)
-            mentions.update(_ADJECTIVE_NAMES[word] for word in words if word in _ADJECTIVE_NAMES)
+            # В «рисовой муке» прилагательное уже часть конкретного названия.
+            # Запрет самого риса выше проверялся по всему тексту, в том числе
+            # по вложенным словам. Здесь ищем только неуточнённые ссылки.
+            covered = {i for start, end, _ in _mentions(words) for i in range(start, end)}
+            mentions.update(_ADJECTIVE_NAMES[word] for i, word in enumerate(words)
+                            if i not in covered and word in _ADJECTIVE_NAMES)
             if unresolved := ambiguous & mentions:
                 return _unresolved(sorted(unresolved)[0])
     return CheckResult(True)
