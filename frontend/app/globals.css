@@ -1459,3 +1459,22 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .shopping-cost :is(input, select) { color: var(--ink); background: transparent; padding: .55rem; width: 100%; min-width: 0; min-height: 44px; font: inherit; border: 1px solid var(--olive); border-radius: .55rem; }
 .shopping-cost .cost-total { display: grid; gap: .35rem; padding: 1rem; background: var(--selected-bg); border-radius: 1rem; margin: 1rem 0; }
 .shopping-cost .cost-total strong { font-size: 1.15rem; }
+
+.recipe-section .shopping-items li:has(.pantry-line) { display: flex; flex-wrap: wrap; gap: .1rem; }
+.shopping-items li:has(.pantry-line) > label { flex-basis: 100%; }
+.shopping-items .pantry-line {
+  flex: 1 1 100%; min-width: 0; display: flex; align-items: center; flex-wrap: wrap;
+  gap: .5rem; padding: 0 .4rem .8rem 1.8rem;
+}
+.shopping-items .pantry-line label {
+  display: inline-flex; gap: .5rem; align-items: center; flex-wrap: wrap; cursor: auto;
+  padding: 0; min-height: 0; flex: 0 1 auto; font-size: 1rem;
+}
+.shopping-items .pantry-line input {
+  width: 7rem; max-width: 100%; height: auto; padding: .5rem .65rem;
+  font: inherit; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--input-border); border-radius: .6rem;
+}
+.recipe-section .shopping-items .pantry-line small[role] {
+  flex: 1 1 10rem; max-width: none; text-align: left; color: var(--olive-dark); font-size: 1rem;
+}

@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import ShoppingCost from "./ShoppingCost";
-import { initialMarks, shoppingText, type Ingredient } from "./shopping-list";
+import { stockBalance, initialMarks, shoppingText, type Ingredient } from "./shopping-list";
 
 type Props = {
   ingredients: readonly Ingredient[];
@@ -18,25 +18,56 @@ export default function RecipeIngredients({ ingredients, missing, incomplete }: 
   const marks = overrides ?? defaults;
   const [copy, setCopy] = useState<"idle" | "pending" | "done" | "manual">("idle");
   const revision = useRef(0);
-  const remaining = marks.filter(mark => !mark).length;
+  const [available, setAvailable] = useState<Record<number, string>>({});
+  const [countStock, setCountStock] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const balance = stockBalance(ingredients, marks, available);
+  const need = balance.map(b => b.item);
+  const covered = balance.map(b => b.covered);
+  const remaining = covered.filter(mark => !mark).length;
+  const invalid = balance.some(b => b.invalid);
+  const summary = invalid ? "Проверьте количество дома" : remaining ? `Осталось купить: ${remaining}` : "Всё есть";
+  const listText = shoppingText(need, covered);
   const showReset = overrides && defaults.some(Boolean);
 
   function clearCopy() {
     revision.current++;
-    setCopy("idle");
+    setCopy("idle"); setSharing(false);
   }
 
   function update(next: boolean[]) {
     clearCopy();
+    setAvailable({});
     setOverrides(next.every((mark, i) => mark === defaults[i]) ? null : next);
   }
 
+  function toggle(index: number) {
+    clearCopy();
+    setAvailable(prev => ({ ...prev, [index]: "" }));
+    const next = marks.map((mark, i) => i === index ? !mark : mark);
+    setOverrides(next.every((mark, i) => mark === defaults[i]) ? null : next);
+  }
+
+  async function shareList() {
+    if (invalid || !remaining || sharing || copy === "pending") return;
+    const request = ++revision.current;
+    setCopy("idle"); setSharing(true);
+    try {
+      if (!navigator.share) { setCopy("manual"); return; }
+      await navigator.share({ text: listText });
+    } catch (error) {
+      if (request === revision.current && (error as { name?: string } | null)?.name !== "AbortError") setCopy("manual");
+    } finally {
+      if (request === revision.current) setSharing(false);
+    }
+  }
+
   async function copyList() {
-    if (!remaining || copy === "pending") return;
+    if (invalid || !remaining || sharing || copy === "pending") return;
     const request = ++revision.current;
     setCopy("pending");
     try {
-      await navigator.clipboard.writeText(shoppingText(ingredients, marks));
+      await navigator.clipboard.writeText(listText);
       if (request === revision.current) setCopy("done");
     } catch {
       if (request === revision.current) setCopy("manual");
@@ -59,36 +90,56 @@ export default function RecipeIngredients({ ingredients, missing, incomplete }: 
     <div id={panelId} hidden={!open}>
       <p className="shopping-hint">Отметьте то, что уже есть дома или в корзине.{!overrides && missing && defaults.some(Boolean) && " Проверьте отметки по вашему запросу."}</p>
       <div className="shopping-tools">
-        <strong role="status">{remaining ? `Осталось купить: ${remaining}` : "Всё есть"}</strong>
+        <strong role="status">{summary}</strong>
+        {balance.some(b => b.inputUnit) && <button type="button" aria-expanded={countStock} onClick={() => {
+          clearCopy(); setCountStock(!countStock);
+        }}>{countStock ? "Скрыть количества" : "Часть уже дома"}</button>}
+        {Object.values(available).some(Boolean) && <button type="button"
+          onClick={() => { clearCopy(); setAvailable({}); }}>Сбросить количества</button>}
         {marks.some(Boolean) && <button type="button" onClick={() => update(marks.map(() => false))}>Снять все отметки</button>}
         {showReset && <button type="button" onClick={() => update(defaults)}>Вернуть как было</button>}
       </div>
     </div>
+    {open && countStock && <p className="shopping-hint">Галочка означает, что есть всё. Для частичного запаса снимите её и укажите, сколько отложили для этой строки. Ложки и другие неточные меры отметьте вручную.</p>}
     <ul className="shopping-items">
       {ingredients.map(({ name, quantity }, index) => {
         const item = <><span>{name}</span>{quantity && <small>{quantity}</small>}</>;
         return <li key={index}>
           {open ? <label className={marks[index] ? "shopping-marked" : undefined}>
             <input type="checkbox" checked={marks[index]}
-              onChange={() => update(marks.map((mark, i) => i === index ? !mark : mark))} />
+              onChange={() => toggle(index)} />
             {item}
           </label> : item}
+          {open && !marks[index] && balance[index].inputUnit && (countStock || !!balance[index].note) && <div className="pantry-line">
+            {(countStock || balance[index].invalid) && <label>
+              <span>Дома, {balance[index].inputUnit}</span>
+              <input aria-label={`Дома: ${name}, ${balance[index].inputUnit}`} inputMode="decimal" maxLength={12}
+                placeholder="0" value={available[index] || ""} aria-invalid={balance[index].invalid}
+                onChange={event => {
+                  const value = event.target.value;
+                  clearCopy(); setAvailable(prev => ({ ...prev, [index]: value }));
+                }} />
+            </label>}
+            {balance[index].note && <small role="status">{balance[index].note}</small>}
+          </div>}
         </li>;
       })}
     </ul>
-    {!open && overrides && <p className="shopping-hint">{remaining ? `Осталось купить: ${remaining}` : "Всё есть"}</p>}
-    {!open && !overrides && !!missing?.length && <p className="shopping-hint">Можно докупить: {missing.join(", ")}</p>}
-    {open && remaining > 0 && <div className="shopping-export">
-      <button type="button" className="button button-primary" disabled={copy === "pending"} onClick={copyList}>
+    {!open && (overrides || Object.values(available).some(Boolean)) && <p className="shopping-hint">{summary}</p>}
+    {!open && !overrides && !Object.values(available).some(Boolean) && !!missing?.length && <p className="shopping-hint">Можно докупить: {missing.join(", ")}</p>}
+    {open && !invalid && remaining > 0 && <div className="shopping-export">
+      <button type="button" className="button button-primary" disabled={copy === "pending" || sharing} onClick={copyList}>
         Скопировать список
       </button>
+      <button type="button" className="button button-outline" disabled={sharing || copy === "pending"}
+        onClick={shareList}>Поделиться списком</button>
       <span role="status">{copy === "done" ? "Список скопирован" : copy === "manual" ? "Выделите и скопируйте список вручную." : ""}</span>
       {copy === "manual" && <textarea readOnly aria-label="Список для копирования"
-        rows={Math.min(remaining + 1, 7)} value={shoppingText(ingredients, marks)}
+        rows={Math.min(remaining + 1, 7)} value={listText}
         onFocus={event => event.currentTarget.select()} />}
     </div>}
-    {open !== null && <div hidden={!open}>
-      <ShoppingCost ingredients={ingredients} marks={marks} incomplete={incomplete} />
+    {open !== null && <div hidden={!open || invalid}>
+      <ShoppingCost ingredients={need} marks={covered} incomplete={incomplete} />
     </div>}
   </section>;
 }

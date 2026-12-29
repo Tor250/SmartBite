@@ -28,3 +28,47 @@ export function shoppingText(ingredients: readonly Ingredient[], marked: readonl
     return ["• " + oneLine(name) + (amount ? " — " + amount : "")];
   }).join("\n");
 }
+
+type Measure = { unit: "г" | "мл" | "шт"; milli: number };
+
+function thousandths(raw: string) {
+  const match = /^(\d{1,8})(?:[.,](\d{1,3}))?$/.exec(raw.trim());
+  return match ? Number(match[1] + (match[2] || "").padEnd(3, "0")) : null;
+}
+
+function measured(quantity: string | null): Measure | null {
+  const match = /^(\d{1,8}(?:[.,]\d{1,3})?)\s*(кг|г|мл|л|шт\.?)$/i.exec(quantity?.trim() || "");
+  if (!match) return null;
+  const amount = thousandths(match[1]);
+  if (!amount) return null;
+  const unit = match[2].toLowerCase().replace(".", "");
+  return {
+    unit: unit === "кг" || unit === "г" ? "г" : unit === "шт" ? "шт" : "мл",
+    milli: amount * (unit === "кг" || unit === "л" ? 1000 : 1),
+  };
+}
+
+function quantityText(milli: number, unit: Measure["unit"]) {
+  const fraction = String(milli % 1000).padStart(3, "0").replace(/0+$/, "");
+  return Math.floor(milli / 1000) + (fraction ? "," + fraction : "") + " " + unit;
+}
+
+// Запас относится к одной строке: одноимённые ингредиенты могут быть в разных единицах.
+export function stockBalance(items: readonly Ingredient[], marked: readonly boolean[], available: Record<number, string>) {
+  return items.map((item, index) => {
+    const required = measured(item.quantity);
+    const raw = marked[index] ? "" : available[index]?.trim() || "";
+    const have = raw ? thousandths(raw) : 0;
+    const invalid = !!raw && (!required || have === null);
+    const diff = (required?.milli || 0) - (have ?? 0);
+    const covered = !!marked[index] || !!required && !invalid && diff <= 0;
+    const quantity = required && have && diff > 0 ? quantityText(diff, required.unit) : item.quantity;
+    return {
+      inputUnit: required?.unit, covered, invalid, item: { name: item.name, quantity },
+      note: invalid ? "Укажите неотрицательное число, до трёх знаков после запятой." :
+        !raw || !required ? "" :
+        diff < 0 ? "Останется: " + quantityText(-diff, required.unit) :
+        diff === 0 ? "Хватит ровно" : "Докупить: " + quantity,
+    };
+  });
+}
