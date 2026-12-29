@@ -5,6 +5,7 @@ import { api } from "./api";
 import type { Recipe } from "./recipe-library";
 import { filterFoods, candidateFoods } from "./nutrition-choices";
 import { parseNutritionMass } from "./nutrition-mass";
+import { pasteLimit, readLabelText } from "./label-text";
 import SavedLabelPicker from "./SavedLabelPicker";
 
 type Facts = { kcal: number; protein: number; fat: number; carbs: number };
@@ -51,6 +52,9 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
   const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState(false);
   const [massDrafts, setMassDrafts] = useState<Record<number, string>>({});
+  const [paste, setPaste] = useState<{ index: number; text: string; tooLong?: boolean } | null>(null);
+  const preview = paste?.tooLong ? { facts: null, error: "Слишком длинный фрагмент. Вставьте только пищевую ценность на 100 г." }
+    : paste && paste.text.trim() ? readLabelText(paste.text) : null;
   const [scope, setScope] = useState<string | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const version = useRef(0);
@@ -67,7 +71,7 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
     const controller = new AbortController();
     const operation = ++version.current;
     const current = () => !controller.signal.aborted && operation === version.current && currentOwner.current === owner;
-    setScope(owner); setMassDrafts({}); setAllRows(false);
+    setScope(owner); setPaste(null); setMassDrafts({}); setAllRows(false);
     const initial: Item[] = recipe.ingredients.map((item) => ({ ...item, food_id: null, grams: null }));
     setItems(initial); setLoading(true); setError(""); setDirty(false); setSaved(false); setResult(null); setSearches({}); setDetailsOpen(false); setServings(1);
     const calculation = recipe.id && token
@@ -84,7 +88,7 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
       .finally(() => { if (current()) setLoading(false); });
     return () => { controller.abort(); ++version.current; activeRequest.current?.abort(); activeRequest.current = null; };
   }, [identity, token, attempt]);
-  function update(index: number, patch: Partial<Item>) { if (!ownsState()) return; setItems((values) => values.map((value, i) => i === index ? { ...value, ...patch } : value)); setDirty(true); setSaved(false); }
+  function update(index: number, patch: Partial<Item>) { if (!ownsState()) return; if ("food_id" in patch) setPaste(p => p?.index === index ? null : p); setItems((values) => values.map((value, i) => i === index ? { ...value, ...patch } : value)); setDirty(true); setSaved(false); }
   function updateLabel(index: number, patch: Partial<NonNullable<Item["label"]>>) {
     if (!ownsState()) return;
     // Частичные правки берут текущую этикетку, сохраняя два ввода в одном обновлении.
@@ -95,6 +99,7 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
   async function calculate(event: FormEvent) {
     event.preventDefault();
     if (!ownsState() || loading || activeRequest.current || !result) return;
+    if (paste) return;
     if (invalid) { setError("Проверьте массу и значения этикетки перед расчётом."); return; }
     const controller = new AbortController();
     activeRequest.current = controller;
@@ -169,6 +174,38 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
             {massErrors[index] || "Без единицы — граммы. Массу штук и объёмов уточните взвешиванием."}
           </small></label></div>
         {item.label && <div className="manual-nutrition"><p>Значения с этикетки на 100 г</p>
+          {!paste && <button className="text-button" type="button" onClick={() => {
+            if (ownsState() && !loading) setPaste({ index, text: "" });
+          }}>Вставить текст этикетки</button>}
+          {paste?.index === index && <div className="paste-label">
+            <label className="field"><span>Пищевая ценность на 100 г</span>
+              <textarea rows={3} value={paste.text} maxLength={pasteLimit} autoComplete="off"
+                spellCheck={false} aria-describedby={`label-preview-${index}`}
+                placeholder="На 100 г: белки 16 г, жиры 5 г, углеводы 3 г, 121 ккал"
+                onPaste={event => {
+                  const input = event.currentTarget;
+                  const value = input.value.slice(0, input.selectionStart) + event.clipboardData.getData("text/plain") + input.value.slice(input.selectionEnd);
+                  if (value.length > pasteLimit) {
+                    event.preventDefault();
+                    if (ownsState()) setPaste({ index, text: "", tooLong: true });
+                  }
+                }}
+                onChange={event => { if (ownsState()) setPaste({ index, text: event.target.value }); }} />
+            </label>
+            <p className="nutrition-note" role="status" id={`label-preview-${index}`}>
+              {preview?.facts
+                ? `Сверьте с упаковкой: ${preview.facts.kcal} ккал · белки ${preview.facts.protein} г · жиры ${preview.facts.fat} г · углеводы ${preview.facts.carbs} г`.replace(/\./g, ",")
+                : preview?.error || "Вставьте только блок с упаковки. В расчёт попадут четыре числа, без исходного текста."}
+            </p>
+            <div className="nutrition-candidates">
+              {preview?.facts && <button type="button" className="button button-outline" onClick={() => {
+                if (!ownsState() || loading || !preview.facts) return;
+                updateLabel(index, preview.facts);
+                setPaste(null);
+              }}>Заполнить четыре поля</button>}
+              <button type="button" className="text-button" onClick={() => { if (ownsState()) setPaste(null); }}>Отменить вставку</button>
+            </div>
+          </div>}
           <label className="field"><span>Название продукта с упаковки</span><input type="text" maxLength={200} required
             aria-invalid={!item.label.name.trim()} value={item.label.name}
             onChange={(event) => updateLabel(index, { name: event.target.value })} />
@@ -177,7 +214,7 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
           <div className="nutrition-label-fields">{fields.map(([key, title]) => <label className="field" key={key}><span>{title}</span><input type="number" min="0" max={key === "kcal" ? "1000" : "100"} step="any" required value={item.label![key] ?? ""} onChange={(event) => updateLabel(index, { [key]: event.target.value === "" ? null : Number(event.target.value) })} /></label>)}</div></div>}
 
       </fieldset>)}
-      <button className="button button-secondary" type="submit" disabled={loading || invalid}>{loading ? "Рассчитываем…" : recipe.id && token ? "Пересчитать и сохранить КБЖУ" : "Пересчитать КБЖУ"}</button>
+      <button className="button button-secondary" type="submit" disabled={loading || invalid || paste !== null}>{loading ? "Рассчитываем…" : recipe.id && token ? "Пересчитать и сохранить КБЖУ" : "Пересчитать КБЖУ"}</button>
       </form>
       {!dirty && <ul className="nutrition-sources">{result.items.map((row, index) => row.product && <li key={index}>{row.product.name}: {row.product.source_url && !row.product.id.startsWith("off:") ? <a href={row.product.source_url} target="_blank" rel="noreferrer">{row.product.source}</a> : row.product.source}{row.product.id.startsWith("off:") ? " · ранее сохранённая этикетка, сверьте с упаковкой" : row.product.kind === "generic" ? " · усреднённый продукт" : " · сверьте с этикеткой"}</li>)}</ul>}
     </details>}

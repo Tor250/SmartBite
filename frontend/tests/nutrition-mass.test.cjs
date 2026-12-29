@@ -23,6 +23,7 @@ function load(filename, dependencies = {}, globals = {}) {
   return exports;
 }
 const mass = load("nutrition-mass.ts");
+const labelText = load("label-text.ts");
 const choices = load("nutrition-choices.ts");
 const facts = { kcal: 200, protein: 10, fat: 5, carbs: 20 };
 const label = { name: "Моя сохранённая этикетка", ...facts };
@@ -78,7 +79,7 @@ function harness(options = {}) {
     },
   };
   const Component = load("NutritionPanel.tsx", {
-    react: hooks, "./nutrition-mass": mass, "./nutrition-choices": choices,
+    react: hooks, "./label-text": labelText, "./nutrition-mass": mass, "./nutrition-choices": choices,
     "./SavedLabelPicker": { default: SavedPicker },
     "./api": { api(url, init = {}, token) {
       let resolve, reject;
@@ -315,7 +316,7 @@ test("Повтор submit не дублирует запрос, закрытая
 
 test("SSR не делает запросов и не выводит ингредиенты или токен из props до восстановления формы", () => {
   const Component = load("NutritionPanel.tsx", {
-    "./nutrition-mass": mass, "./nutrition-choices": choices,
+    "./label-text": labelText, "./nutrition-mass": mass, "./nutrition-choices": choices,
     "./SavedLabelPicker": { default: SavedPicker },
     "./api": { api: () => assert.fail("SSR API") },
   }).default;
@@ -589,4 +590,94 @@ test("Подытог на часть блюда и редактирование 
   await h.settle();
   assert.deepEqual(fields().map(n => n.props.hidden), [false, false]);
   h.unmount();
+});
+
+const pack = "Пищевая ценность на 100 г продукта: жиры — 5 г; 515 кДж / 123 ккал,\nбелки: 16,5 г, углеводы 3.2 г";
+const expectedPack = { kcal: 123, protein: 16.5, fat: 5, carbs: 3.2 };
+test("Блок с упаковки: порядок, запятая, пробелы, кДж и ккал", () => {
+  for (const raw of [pack, pack.toUpperCase().replace("100 Г", "100\u202FГ"),
+    "в 100г: Калорийность 123 ккал белки 16,5г жиры 5г углеводы 3.2г",
+    "На 100 граммов: углеводы 3,2 г, жиры 5 г, белки 16.5 г, энергетическая ценность — 123 ккал / 515 кДж."]) {
+    assert.deepEqual({ ...labelText.readLabelText(raw).facts }, expectedPack, raw);
+  }
+  assert.deepEqual({ ...labelText.readLabelText("на 100 г: 0 ккал, белки 0 г, углеводы 0 г, жиры 0 г").facts },
+    { kcal: 0, carbs: 0, fat: 0, protein: 0 });
+});
+
+test("Не подменяем граммы порцией или объёмом, не выбираем одну колонку из двух", () => {
+  for (const invalid of ["100 мл", "порцию", "150 г", "1 кг", "100 г сухой смеси", "упаковку", "100 мг", "100 г / 1 порцию"]) {
+    assert.equal(labelText.readLabelText(pack.replace("100 г продукта", invalid)).facts, null);
+  }
+  for (const raw of [pack.repeat(2), pack + " Белки 16 г", pack.replace(" / 123 ккал", ""),
+    pack + " / 1 ккал", pack + " 20%", " ".repeat(800) + pack, pack + " какая-то строка", pack.slice(0, -4)]) {
+    assert.equal(labelText.readLabelText(raw).facts, null, raw);
+  }
+});
+
+test("Пределы и неоднозначные числа: без округления и догадок", () => {
+  for (const value of ["<1", "3,2–4", "-5", "3/5", "1e2", "3.0005", "1,5,7", "99", "101", "не более 1", "0.5%"]) {
+    assert.equal(labelText.readLabelText(pack.replace("3.2", value)).facts, null, value);
+  }
+  assert.equal(labelText.readLabelText(pack.replace("123 ккал", "1001 ккал")).facts, null);
+  assert.equal(labelText.readLabelText(pack.replace("3.2 г", "3.2 мг")).facts, null);
+});
+
+function pasteButton(h, name) {
+  return h.nodes().find(n => n.type === "button" && text(n) === name);
+}
+async function startPaste(h) {
+  h.nodes().find(n => n.type === "button" && text(n).startsWith("Проверить все продукты")).props.onClick();
+  await h.settle();
+  pasteButton(h, "Вставить текст этикетки").props.onClick(); await h.settle();
+  const field = h.nodes().find(n => n.type === "textarea");
+  field.props.onChange({ target: { value: pack } }); await h.settle();
+  return field;
+}
+
+test("Предпросмотр не сохраняет текст и не подменяет название, порции или массу, можно уточнить числа", async () => {
+  const h = await ready();
+  await startPaste(h);
+  assert.match(h.html(), /Сверьте с упаковкой: 123 ккал/);
+  assert.equal(h.submitButton().props.disabled, true);
+  await h.submit(); await h.settle();
+  assert.equal(h.calls.length, 2);
+  pasteButton(h, "Заполнить четыре поля").props.onClick(); await h.settle();
+  assert.doesNotMatch(h.html(), /515 кДж/);
+  const number = h.nodes().find(n => n.type === "input" && n.props.max === "1000");
+  assert.equal(number.props.value, 123);
+  number.props.onChange({ target: { value: "122" } }); await h.settle();
+  const pending = h.submit(); await h.settle();
+  const request = h.calls.at(-1), body = JSON.parse(request.init.body);
+  assert.equal(request.init.method, "PUT");
+  assert.equal(body.servings, 3);
+  assert.deepEqual(body.items[0], { ...saved().items[0], label: { name: label.name, ...expectedPack, kcal: 122 } });
+  assert.doesNotMatch(request.init.body, /515 кДж|Пищевая ценность/);
+  request.resolve(saved()); await pending; h.unmount();
+});
+
+test("Длинную вставку не обрезаем до правдоподобных чисел, отмена сохраняет прежнюю этикетку", async () => {
+  const h = await ready();
+  const field = await startPaste(h);
+  let prevented = false;
+  field.props.onPaste({ currentTarget: { value: "", selectionStart: 0, selectionEnd: 0 },
+    clipboardData: { getData: () => pack + " ".repeat(850) + pack }, preventDefault() { prevented = true; } });
+  await h.settle();
+  assert.ok(prevented);
+  assert.match(h.html(), /Слишком длинный/);
+  assert.equal(pasteButton(h, "Заполнить четыре поля"), undefined);
+  pasteButton(h, "Отменить вставку").props.onClick(); await h.settle();
+  assert.equal(h.submitButton().props.disabled, false);
+  assert.equal(h.nodes().find(n => n.type === "input" && n.props.max === "1000").props.value, facts.kcal);
+  assert.equal(h.calls.length, 2); h.unmount();
+});
+
+test("Смена аккаунта закрывает буфер этикетки, старое подтверждение ничего не меняет", async () => {
+  const h = await ready();
+  await startPaste(h);
+  const apply = pasteButton(h, "Заполнить четыре поля").props.onClick;
+  h.update({ token: "synthetic-owner-b" });
+  assert.doesNotMatch(h.html(), /кДж|Сверьте с упаковкой/);
+  const writes = h.writes;
+  apply(); assert.equal(h.writes, writes);
+  await h.settle(); h.unmount();
 });

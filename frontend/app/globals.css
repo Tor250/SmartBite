@@ -1381,3 +1381,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .recipe-result .nutrition-details summary { font-size: 1rem; margin: .55rem 0 0; }
 .nutrition-details .nutrition-item[hidden] { display: none; }
 .recipe-result .nutrition-panel .field input, .recipe-result .nutrition-panel select { font-size: 1rem; max-width: 100%; }
+
+.paste-label {
+  display: grid;
+  gap: .75rem;
+  padding: clamp(.75rem, 2vw, 1.15rem);
+  border: 1px solid currentColor;
+  border-radius: 1rem;
+  min-width: 0;
+}
+.paste-label .field, .paste-label p { margin: 0; }
+.paste-label textarea { width: 100%; min-height: 5rem; resize: vertical; }
