@@ -1371,3 +1371,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .journal-shell .library-filter-bar .library-search { flex-basis: 100%; }
   .journal-shell .library-filter-pickers { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Компактный расчёт по ингредиентам */
+.recipe-result .nutrition-panel { margin: 0 0 1.25rem; padding: 1rem 1.25rem; border-radius: 1rem; }
+.recipe-result .nutrition-panel h3 { margin: 0 0 .4rem; font-size: 1.1rem; }
+.nutrition-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem 1.25rem; }
+.nutrition-line { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-variant-numeric: tabular-nums; }
+.nutrition-line b { color: var(--olive-dark); }
+.recipe-result .nutrition-details summary { font-size: 1rem; margin: .55rem 0 0; }
+.nutrition-details .nutrition-item[hidden] { display: none; }
+.recipe-result .nutrition-panel .field input, .recipe-result .nutrition-panel select { font-size: 1rem; max-width: 100%; }

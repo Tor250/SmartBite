@@ -547,3 +547,46 @@ test("Свою этикетку можно назвать; числа с сот�
   assert.equal(body.items[0].label.fat, 0.19); assert.equal(body.items[0].name, ingredient.name);
   call.resolve(saved()); await pending; await h.settle(); h.unmount();
 });
+
+test("Автоматический расчёт гостя даёт итог за блюдо, а не выдуманную порцию", async () => {
+  const h = await ready({ token: "" }, calculated(120));
+  assert.match(h.html(), /За всё блюдо/);
+  assert.match(h.html(), /≈ 200 ккал/);
+  assert.doesNotMatch(h.html(), /На порцию/);
+  assert.equal(h.nodes().find(n => n.type === "details").props.open, false);
+  assert.ok(h.calls.every(call => call.init.method !== "PUT"));
+  await h.writeMass("250 г");
+  assert.doesNotMatch(h.html(), /≈ 200 ккал/);
+  h.unmount();
+});
+
+test("Известный ноль сохраняется; порции от сохранённой записи видны без записи в базу", async () => {
+  const h = await ready({}, saved(100, { result: calculated(100, { per_serving: { ...facts, kcal: 0 } }) }));
+  assert.match(h.html(), /На порцию · всего порций: 3/);
+  assert.match(h.html(), /≈ 0 ккал/);
+  assert.ok(h.calls.every(call => call.init.method !== "PUT"));
+  h.unmount();
+});
+
+test("Отсутствующие значения не выглядят как нули", async () => {
+  const h = await ready({ token: "" }, calculated(null, { complete: false, per_serving: null,
+    items: [{ product: null, grams: null, food_id: null, nutrients: null }] }));
+  assert.match(h.html(), /Уточните продукты или массу/);
+  assert.doesNotMatch(h.html(), /≈|На порцию/);
+  h.unmount();
+});
+
+test("Подытог на часть блюда и редактирование только недостающих строк", async () => {
+  const unknown = { name: "Перец", quantity: "1 шт." };
+  const partial = calculated(125, { complete: false, per_serving: null });
+  partial.items.push({ food_id: null, grams: null, product: null, nutrients: null });
+  const h = await ready({ recipe: { ...recipe, ingredients: [ingredient, unknown] }, token: "" }, partial);
+  assert.match(h.html(), /учтено 1 из 2/);
+  assert.doesNotMatch(h.html(), /На порцию|За всё блюдо/);
+  const fields = () => h.nodes().filter(n => n.type === "fieldset");
+  assert.deepEqual(fields().map(n => n.props.hidden), [true, false]);
+  h.nodes().find(n => n.type === "button" && text(n).startsWith("Проверить все продукты")).props.onClick();
+  await h.settle();
+  assert.deepEqual(fields().map(n => n.props.hidden), [false, false]);
+  h.unmount();
+});

@@ -12,6 +12,25 @@ type Food = { clarification_terms?: string[]; search_terms?: string[]; id: strin
 type Item = { name: string; quantity: string | null; food_id: string | null; grams: number | null; label?: { name: string; kcal: number | null; protein: number | null; fat: number | null; carbs: number | null } | null };
 type Result = { complete: boolean; note: string; missing: string[]; total: Facts; per_serving: Facts | null; items: { food_id: string | null; grams: number | null; product: Food | null; nutrients: Facts | null; match_status?: string; candidate_ids?: string[]; match_message?: string | null }[] };
 type Saved = { items: Item[]; servings: number; result: Result; saved: boolean };
+function NutritionSummary({ result, portions }: { result: Result; portions: number | null }) {
+  const count = result.items.filter(item => item.nutrients != null).length;
+  const total = result.items.length;
+  const complete = result.complete && total > 0 && count === total;
+  const portion = complete && portions && result.per_serving;
+  const facts = portion || result.total;
+  return <div className="nutrition-summary" role="status">
+    <strong>{complete
+      ? portion ? `На порцию · всего порций: ${portions}` : "За всё блюдо"
+      : count ? `Только часть блюда · учтено ${count} из ${total}` : "Уточните продукты или массу"}</strong>
+    {count > 0 && <div className="nutrition-line">
+      <b>≈ {facts.kcal} ккал</b>
+      <span>Белки {facts.protein} г</span>
+      <span>Жиры {facts.fat} г</span>
+      <span>Углеводы {facts.carbs} г</span>
+    </div>}
+  </div>;
+}
+
 const nutritionHeaders = { "X-Nutrition-Catalog": "russian" };
 const sourceGroup = (food: Food) => food.id.startsWith("ru:") ? "russian" : food.kind === "generic" ? "reference" : "label";
 const groups = [["russian", "Российские продукты"], ["reference", "Запасной справочник (USDA)"], ["label", "Другие этикетки"]] as const;
@@ -26,6 +45,8 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [searches, setSearches] = useState<Record<number, string>>({});
+  const [allRows, setAllRows] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -46,7 +67,7 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
     const controller = new AbortController();
     const operation = ++version.current;
     const current = () => !controller.signal.aborted && operation === version.current && currentOwner.current === owner;
-    setScope(owner); setMassDrafts({});
+    setScope(owner); setMassDrafts({}); setAllRows(false);
     const initial: Item[] = recipe.ingredients.map((item) => ({ ...item, food_id: null, grams: null }));
     setItems(initial); setLoading(true); setError(""); setDirty(false); setSaved(false); setResult(null); setSearches({}); setDetailsOpen(false); setServings(1);
     const calculation = recipe.id && token
@@ -56,13 +77,13 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
     Promise.all([api<Food[]>("/api/nutrition/catalog", { signal: controller.signal, headers: nutritionHeaders }), calculation])
       .then(([catalog, value]) => {
         if (current()) {
-          setFoods(withSelectedProducts(catalog, value.result)); setResult(value.result); setItems(value.items); setServings(value.servings); setSaved(value.saved); setDetailsOpen(!value.result.complete);
+          setFoods(withSelectedProducts(catalog, value.result)); setResult(value.result); setItems(value.items); setServings(value.servings); setSaved(value.saved); setDetailsOpen(false);
         }
       })
       .catch((caught) => { if (current()) setError(caught instanceof Error ? caught.message : "Не удалось рассчитать КБЖУ."); })
       .finally(() => { if (current()) setLoading(false); });
     return () => { controller.abort(); ++version.current; activeRequest.current?.abort(); activeRequest.current = null; };
-  }, [identity, token]);
+  }, [identity, token, attempt]);
   function update(index: number, patch: Partial<Item>) { if (!ownsState()) return; setItems((values) => values.map((value, i) => i === index ? { ...value, ...patch } : value)); setDirty(true); setSaved(false); }
   function updateLabel(index: number, patch: Partial<NonNullable<Item["label"]>>) {
     if (!ownsState()) return;
@@ -73,7 +94,7 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
   }
   async function calculate(event: FormEvent) {
     event.preventDefault();
-    if (!ownsState() || loading || activeRequest.current) return;
+    if (!ownsState() || loading || activeRequest.current || !result) return;
     if (invalid) { setError("Проверьте массу и значения этикетки перед расчётом."); return; }
     const controller = new AbortController();
     activeRequest.current = controller;
@@ -94,28 +115,37 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
         setItems(items.map((item, index) => value.items[index]
           ? { ...item, food_id: value.items[index].food_id, grams: value.items[index].grams } : item));
       }
-      setMassDrafts({}); setDirty(false);
+      setMassDrafts({}); setDirty(false); setAllRows(false); setDetailsOpen(false);
     } catch (caught) { if (current()) setError(caught instanceof Error ? caught.message : "Не удалось рассчитать КБЖУ."); }
     finally {
       if (current()) setLoading(false);
       if (activeRequest.current === controller) activeRequest.current = null;
     }
   }
-  const hasKnownData = result?.items.some((item) => item.nutrients !== null) ?? false;
+  const known = result?.items.filter(row => row.nutrients != null).length ?? 0;
   const massErrors = items.map((_item, index) => massDrafts[index] === undefined ? null : parseNutritionMass(massDrafts[index]).error);
-  const invalid = massErrors.some(Boolean) || items.some((item) => item.label
+  const invalid = !Number.isInteger(servings) || servings < 1 || servings > 20 || massErrors.some(Boolean) || items.some((item) => item.label
     && (!item.label.name.trim() || fields.some(([key]) => item.label![key] === null)));
   // Чужие поля, источники, расчёт и ошибки скрываются до cleanup прежнего эффекта.
   if (scope !== owner) return <section className="nutrition-panel" aria-labelledby="nutrition-title" aria-busy="true">
-    <h3 id="nutrition-title">Приблизительные КБЖУ</h3><p role="status">Загружаем расчёт для этого рецепта…</p>
+    <h3 id="nutrition-title">Пищевая ценность</h3><p role="status">Загружаем расчёт для этого рецепта…</p>
   </section>;
   return <section className="nutrition-panel" aria-labelledby="nutrition-title">
-    <div className="feedback-heading"><div><p className="section-overline">ПИЩЕВАЯ ЦЕННОСТЬ</p><h3 id="nutrition-title">Приблизительные КБЖУ</h3></div></div>
-    <p className="nutrition-note">Проверьте продукты и массу съедобной части. При взвешивании состояние должно соответствовать записи: сухой, сырой или приготовленный продукт. В начале списка — конкретные товары по данным производителей и российских магазинов. Выберите тот, который используете; бренд по общему названию не подставляется. USDA отмечен как запасной справочник. Можно ввести КБЖУ на 100 г со своей этикетки.</p>
-    {result && <><p className="nutrition-note" role="status">{dirty ? "Условия изменены — пересчитайте значения." : hasKnownData ? result.note : "Пока нет данных для расчёта. Уточните продукт и массу для каждого ингредиента."}</p>{hasKnownData && <div className="nutrition-totals" aria-label={result.complete ? "КБЖУ блюда" : "КБЖУ известной части"}>{fields.map(([key, title]) => <div key={key}><strong>{result.total[key]}{key !== "kcal" ? " г" : ""}</strong><span>{title}</span></div>)}</div>}{result.per_serving && !dirty && <p className="nutrition-note">{servings === 1 ? "На порцию" : `На одну из ${servings} порций`}: {result.per_serving.kcal} ккал · Б {result.per_serving.protein} г · Ж {result.per_serving.fat} г · У {result.per_serving.carbs} г</p>}</>}
-    <details className="nutrition-details" open={detailsOpen} onToggle={(event) => { if (ownsState()) setDetailsOpen(event.currentTarget.open); }}><summary>Уточнить продукты, количество и порции</summary><form onSubmit={calculate}>
+    <h3 id="nutrition-title">Пищевая ценность</h3>
+    {dirty ? <p role="status">Условия изменены. Пересчитайте значения.</p> :
+      result && <NutritionSummary result={result} portions={saved || servings > 1 ? servings : null} />}
+
+
+    {result && <details className="nutrition-details" open={detailsOpen} onToggle={(event) => { if (ownsState()) setDetailsOpen(event.currentTarget.open); }}><summary>
+      {result.complete ? "Порции, продукты и источники" : "Уточнить недостающие данные"}</summary>
+      <p className="nutrition-note">Проверьте массу и вид продукта: сухой, сырой или готовый. Изменения при готовке не учтены.</p>
+      <form onSubmit={calculate}>
       <label className="field"><span>Количество порций</span><input type="number" min="1" max="20" value={servings} required disabled={loading} onChange={(event) => { if (!ownsState()) return; setServings(Number(event.target.value)); setDirty(true); setSaved(false); }} /></label>
-      {items.map((item, index) => <fieldset className="nutrition-item" disabled={loading} key={`${item.name}-${index}`}><legend>{item.name}{item.quantity ? ` · ${item.quantity}` : ""}</legend>
+      {known > 0 && !allRows && <button className="text-button" type="button" onClick={() => setAllRows(true)}>
+        Проверить все продукты ({items.length})
+      </button>}
+      {items.map((item, index) => <fieldset hidden={!allRows && result.items[index]?.nutrients != null}
+        className="nutrition-item" disabled={loading} key={`${item.name}-${index}`}><legend>{item.name}{item.quantity ? ` · ${item.quantity}` : ""}</legend>
         {token && <SavedLabelPicker token={token} contextKey={JSON.stringify([identity, index])}
           ingredientName={item.name} disabled={loading} onChoose={(label) => {
             if (loading || !ownsState()) return false;
@@ -148,10 +178,13 @@ export default function NutritionPanel({ recipe, token = "" }: { recipe: Recipe;
 
       </fieldset>)}
       <button className="button button-secondary" type="submit" disabled={loading || invalid}>{loading ? "Рассчитываем…" : recipe.id && token ? "Пересчитать и сохранить КБЖУ" : "Пересчитать КБЖУ"}</button>
-    </form></details>
-    {result && <ul className="nutrition-sources">{result.items.map((row, index) => row.product && <li key={index}>{row.product.name}: {row.product.source_url && !row.product.id.startsWith("off:") ? <a href={row.product.source_url} target="_blank" rel="noreferrer">{row.product.source}</a> : row.product.source}{row.product.id.startsWith("off:") ? " · ранее сохранённая этикетка, сверьте с упаковкой" : row.product.kind === "generic" ? " · усреднённый продукт" : " · сверьте с этикеткой"}</li>)}</ul>}
-    {saved && !dirty && <p className="nutrition-note" role="status">Уточнения сохранены для этого рецепта.</p>}
-    {error && <p className="error-box" role="alert">{error}</p>}
+      </form>
+      {!dirty && <ul className="nutrition-sources">{result.items.map((row, index) => row.product && <li key={index}>{row.product.name}: {row.product.source_url && !row.product.id.startsWith("off:") ? <a href={row.product.source_url} target="_blank" rel="noreferrer">{row.product.source}</a> : row.product.source}{row.product.id.startsWith("off:") ? " · ранее сохранённая этикетка, сверьте с упаковкой" : row.product.kind === "generic" ? " · усреднённый продукт" : " · сверьте с этикеткой"}</li>)}</ul>}
+    </details>}
+    {saved && !dirty && <small className="nutrition-note" role="status">Уточнения сохранены для этого рецепта.</small>}
+    {!result && !loading && error && <button type="button" className="text-button"
+      onClick={() => setAttempt(n => n + 1)}>Повторить расчёт</button>}
+    {error && <p className="nutrition-note" role="status">{result ? error : "Расчёт пока недоступен. Рецептом можно пользоваться."}</p>}
     {loading && <p role="status">Рассчитываем пищевую ценность…</p>}
   </section>;
 }

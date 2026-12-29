@@ -237,13 +237,14 @@ const saves = (h) => h.calls.filter((call) => call.url.endsWith("/save") && call
 const key = (call) => call.init.headers["Idempotency-Key"];
 const saved = (id = 41, is_saved = true) => ({ ...recipe, id, is_saved });
 
-test("Рецепт открывает приготовление; отзыв и доработка доступны, КБЖУ не рендерится", async () => {
+test("Рецепт открывает приготовление; КБЖУ внутри приготовления, без отдельной вкладки", async () => {
   const h = await ready();
   assert.equal(h.panel("cooking").props.hidden, false);
   assert.equal(h.button("Приготовление").props["aria-pressed"], true);
   assert.equal(h.panel("nutrition"), undefined);
   assert.doesNotMatch(h.html(), />КБЖУ</);
-  assert.equal(h.nutrition(), undefined);
+  assert.equal(h.nutrition().props.recipe.title, recipe.title);
+  assert.equal(h.nutrition().props.token, OWNER.token);
   await h.click("Отзыв");
   assert.equal(h.panel("review").props.hidden, false);
   assert.equal(h.panel("cooking").props.hidden, true);
@@ -254,7 +255,7 @@ test("Рецепт открывает приготовление; отзыв и 
   assert.equal(h.panel("refine").props.hidden, false);
   await h.generateAgain();
   assert.equal(h.panel("cooking").props.hidden, false);
-  assert.equal(h.nutrition(), undefined);
+  assert.equal(h.nutrition().props.recipe.title, recipe.title);
   h.unmount();
 });
 
