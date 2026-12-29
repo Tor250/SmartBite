@@ -18,7 +18,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const AccountStub = () => React.createElement("p", null, "Форма входа");
 const ActionsStub = () => React.createElement("p", null, "Сохранение рецепта");
 
-function load(filename, dependencies, globals = {}) {
+function load(filename, dependencies, globals = {}, named = false) {
   const source = readFileSync(path.join(__dirname, "../app", filename), "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
@@ -31,7 +31,7 @@ function load(filename, dependencies, globals = {}) {
       throw new Error("Неожиданный импорт: " + name);
     },
   });
-  return exports.default;
+  return named ? exports : exports.default;
 }
 function walk(value) {
   if (Array.isArray(value)) return value.flatMap(walk);
@@ -64,7 +64,7 @@ function harness(options = {}) {
   const storage = options.storage || new Map();
   if (options.owner) storedOwner(storage, options.owner);
   const local = new Map(), slots = [], pending = new Map(), calls = [], navigations = [], listeners = new Map();
-  let share = options.share || "synthetic-shared-one";
+  let share = options.share || (options.page ? "A".repeat(32) : "synthetic-shared-one");
   let cursor = 0, dirty = false, tree, writes = 0;
   const storageFailure = {};
   const changed = (a, b) => !a || !b || a.length !== b.length || a.some((value, i) => !Object.is(value, b[i]));
@@ -99,6 +99,7 @@ function harness(options = {}) {
     removeEventListener(name, callback) { if (listeners.get(name) === callback) listeners.delete(name); },
   };
   const dependencies = {
+    "./public-recipe": load("shared/[token]/public-recipe.ts", {}, {}, true),
     "../../SkipLink": { default: load("SkipLink.tsx", {}) },
     react: hooks,
     "next/navigation": { useParams: () => ({ token: share }), useRouter: () => ({ push: (href) => navigations.push(href) }) },
@@ -115,11 +116,11 @@ function harness(options = {}) {
   } };
   dependencies["./api"] = fakeApi;
   dependencies["../../api"] = fakeApi;
-  const Component = load(options.page ? "shared/[token]/page.tsx" : "SharedRecipeActions.tsx", dependencies, {
+  const Component = load(options.page ? "shared/[token]/SharedRecipeClient.tsx" : "SharedRecipeActions.tsx", dependencies, {
     window, document: { body: { dataset: {} } },
     crypto: { randomUUID: () => "00000000-0000-4000-8000-" + String(++uuidSequence).padStart(12, "0") },
   });
-  function render() { cursor = 0; dirty = false; tree = Component({ shareToken: share }); return tree; }
+  function render() { cursor = 0; dirty = false; tree = Component({ shareToken: share, initial: options.initial }); return tree; }
   async function settle() {
     let idle = 0;
     for (let turn = 0; turn < 40; turn++) {
@@ -445,14 +446,14 @@ test("Публичная страница скрывает прежнюю кар
   const h = harness({ page: true });
   await h.settle();
   await h.resolve(0, publicRecipe());
-  h.updateShare("second-public-share");
+  h.updateShare("B".repeat(32));
   assert.doesNotMatch(h.html(), /Рис с томатом|Сохранение рецепта/);
   assert.match(h.html(), /Открываем рецепт/);
   await h.settle();
   await h.reject(1, new ApiError("PRIVATE_BACKEND_DETAIL", 404));
   assert.match(h.html(), /Эта ссылка больше не работает/);
   assert.doesNotMatch(h.html(), /PRIVATE_BACKEND_DETAIL/);
-  h.updateShare("third-public-share");
+  h.updateShare("C".repeat(32));
   assert.doesNotMatch(h.html(), /Эта ссылка больше не работает|Рецепт недоступен/);
   assert.match(h.html(), /Открываем рецепт/);
 });
@@ -461,7 +462,7 @@ test("Поздний ответ публичной страницы игнори
   const h = harness({ page: true });
   await h.settle();
   const first = h.calls[0];
-  h.updateShare("second-public-share");
+  h.updateShare("B".repeat(32));
   await h.settle();
   assert.equal(first.init.signal.aborted, true);
   first.resolve(publicRecipe({ title: "OLD_PRIVATE_CARD" }));
@@ -511,4 +512,54 @@ test("Неполный ответ без is_saved не подтверждает 
   const h = await ready(); await h.click("Сохранить в избранное"); const original = key(imports(h)[0]);
   await h.resolve(1, { id: 87 }); assert.doesNotMatch(h.html(), /Рецепт сохранён/);
   await h.click("Сохранить в избранное"); assert.equal(key(imports(h)[1]), original); h.unmount();
+});
+
+test("Начальный рецепт доступен до эффектов и не требует второго GET", async () => {
+  const token = "A".repeat(32);
+  const initial = { token, snapshot: { kind: "available", recipe: publicRecipe() } };
+  const page = harness({ page: true, initial });
+  assert.match(page.html(), /Рис с томатом/);
+  assert.match(page.html(), /Сохранение рецепта/);
+  await page.settle();
+  assert.equal(page.calls.length, 0);
+  page.updateShare("D".repeat(32));
+  assert.doesNotMatch(page.html(), /Рис с томатом|Сохранение рецепта/);
+  await page.settle();
+  assert.equal(page.calls.length, 1);
+  assert.equal(page.calls[0].url, "/api/shared/recipes/" + "D".repeat(32));
+  await page.resolve(0, publicRecipe({ title: "Тыквенный суп" }));
+  assert.match(page.html(), /Тыквенный суп/);
+});
+
+test("Отозванная ссылка не повторяет GET без нажатия; неверная даже не запрашивается", async () => {
+  const token = "A".repeat(32);
+  const initial = { token, snapshot: { kind: "unavailable" } };
+  const page = harness({ page: true, initial });
+  assert.match(page.html(), /Эта ссылка больше не работает/);
+  await page.settle();
+  assert.equal(page.calls.length, 0);
+  await page.click("Попробовать ещё раз");
+  assert.equal(page.calls.length, 1);
+  await page.reject(0, new ApiError("PRIVATE", 410));
+  assert.match(page.html(), /Эта ссылка больше не работает/);
+  assert.doesNotMatch(page.html(), /PRIVATE/);
+  page.updateShare("../bad");
+  await page.settle();
+  assert.doesNotMatch(page.html(), /Попробовать ещё раз|Сохранение рецепта/);
+  assert.equal(page.calls.length, 1);
+});
+
+test("При временном сбое SSR клиент пробует публичный API без сессии, повреждённый ответ не ломает страницу", async () => {
+  const initial = { token: "A".repeat(32), snapshot: { kind: "retry" } };
+  const page = harness({ page: true, initial, owner: OWNER });
+  await page.settle();
+  assert.equal(page.calls.length, 1);
+  assert.equal(page.calls[0].token, undefined);
+  assert.equal(page.calls[0].init.credentials, "omit");
+  await page.resolve(0, { title: "Чужая карточка", steps: null });
+  assert.match(page.html(), /Не удалось открыть рецепт/);
+  assert.doesNotMatch(page.html(), /Чужая карточка|Сохранение рецепта/);
+  await page.click("Попробовать ещё раз");
+  await page.resolve(1, publicRecipe());
+  assert.match(page.html(), /Рис с томатом/);
 });
