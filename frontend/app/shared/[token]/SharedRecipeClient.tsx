@@ -1,5 +1,6 @@
 "use client";
 
+import CookingMode from "../../CookingMode";
 import SkipLink from "../../SkipLink";
 
 import { useParams } from "next/navigation";
@@ -70,7 +71,9 @@ export default function SharedRecipeClient({ initial }: Props) {
       {recipe.estimated_difficulty != null && <p className="shared-time">Сложность: {DIFFICULTY[recipe.estimated_difficulty - 1]} · приблизительная оценка рецепта</p>}
       {recipe.preparation_time_minutes && <p className="shared-time">◷ Примерно {recipe.preparation_time_minutes} минут</p>}
       <div className="shared-columns"><section className="recipe-section"><h2><span>01</span> Ингредиенты</h2><ul>{recipe.ingredients.map((item, index) => <li key={`${item.name}-${index}`}><span>{item.name}</span>{item.quantity && <small>{item.quantity}</small>}</li>)}</ul>{recipe.missing_products.length > 0 && <p className="shared-missing">Можно докупить: {recipe.missing_products.join(", ")}</p>}</section>
-        <section className="recipe-section"><h2><span>02</span> Приготовление</h2><ol>{recipe.steps.map((step, index) => <li key={`${index}-${step.instruction}`}><i>{String(index + 1).padStart(2, "0")}</i><div>{step.instruction}{step.duration_minutes && <small>{step.duration_minutes} мин</small>}</div></li>)}</ol></section></div>
+        <section className="recipe-section"><h2><span>02</span> Приготовление</h2>
+          <CookingMode key={token} title={recipe.title} steps={recipe.steps} />
+          <ol>{recipe.steps.map((step, index) => <li key={`${index}-${step.instruction}`}><i>{String(index + 1).padStart(2, "0")}</i><div>{step.instruction}{step.duration_minutes && <small>{step.duration_minutes} мин</small>}</div></li>)}</ol></section></div>
       <p className="recipe-warning">{recipe.warning}</p>
       <SharedRecipeActions key={token} shareToken={token} />
       <a className="button button-dark shared-cta" href="/">Собрать свой рецепт <span>↗</span></a>

@@ -135,7 +135,7 @@ function harness(options = {}) {
     } },
   };
   for (const name of ["FeedbackDialog", "RecipeLibrary", "BookSuggestions", "CookingOptions", "NutritionPanel", "RecipeFeedback", "RecipeDifficulty",
-    "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions", "FeedbackReports"]) dependencies["./" + name] = { default: Empty };
+    "CookingMode", "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions", "FeedbackReports"]) dependencies["./" + name] = { default: Empty };
   dependencies["./RecipeDifficulty"] = { default: PersonalDifficulty };
   dependencies["./FeedbackDialog"] = { default: Feedback };
   dependencies["./NutritionPanel"] = { default: Nutrition };

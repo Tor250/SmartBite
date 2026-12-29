@@ -1371,3 +1371,27 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .journal-shell .library-filter-bar .library-search { flex-basis: 100%; }
   .journal-shell .library-filter-pickers { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Режим «У плиты» */
+.stove { margin: 0 0 1rem; }
+.stove-dialog {
+  width: min(42rem, calc(100vw - 1.25rem)); max-width: none; max-height: none; margin: auto;
+  border: 1px solid var(--line); border-radius: 1.25rem; padding: 0;
+  background: var(--paper); color: var(--ink); font: inherit; overflow: hidden;
+}
+.stove-dialog::backdrop { background: rgb(25 17 20 / 70%); }
+.stove-card {
+  display: grid; gap: 1.2rem; max-height: calc(100dvh - 2rem); overflow: auto;
+  overscroll-behavior: contain; overflow-wrap: anywhere; padding: clamp(1rem, 4vw, 2rem);
+}
+.stove-card header, .stove-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.stove-card header span { flex: 1; min-width: 9rem; color: var(--muted); }
+.stove-card progress { width: 100%; height: .6rem; accent-color: var(--olive-dark); }
+.stove-card .stove-instruction { margin: .75rem 0 0; font-size: clamp(1.45rem, 4vw, 2.15rem); line-height: 1.4; color: var(--ink); }
+.stove-clock { background: var(--paper-dark); border-radius: 1rem; padding: 1rem; display: grid; gap: .65rem; }
+.stove-clock [role=timer] { font-size: 2rem; font-variant-numeric: tabular-nums; }
+.stove-card button { min-height: 44px; white-space: normal; }
+.stove-nav button { flex: 1 1 7rem; }
+.stove-card small { color: var(--muted); font-size: .95rem; }
+.stove-card label { padding-block: .6rem; cursor: pointer; }
+.stove-card input { width: 1.15rem; height: 1.15rem; accent-color: var(--olive-dark); vertical-align: middle; }

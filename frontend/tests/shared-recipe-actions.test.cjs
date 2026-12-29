@@ -100,6 +100,7 @@ function harness(options = {}) {
   };
   const dependencies = {
     "./public-recipe": load("shared/[token]/public-recipe.ts", {}, {}, true),
+    "../../CookingMode": { default: load("CookingMode.tsx", { "./step-clock": load("step-clock.ts", {}, {}, true) }) },
     "../../SkipLink": { default: load("SkipLink.tsx", {}) },
     react: hooks,
     "next/navigation": { useParams: () => ({ token: share }), useRouter: () => ({ push: (href) => navigations.push(href) }) },

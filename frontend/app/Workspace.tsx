@@ -13,6 +13,7 @@ import RecipeLibrary from "./RecipeLibrary";
 import BookSuggestions from "./BookSuggestions";
 import CookingOptions from "./CookingOptions";
 import RecipeFeedback from "./RecipeFeedback";
+import CookingMode from "./CookingMode";
 import RecipeDifficulty from "./RecipeDifficulty";
 import DifficultyRange from "./DifficultyRange";
 import OperationsReport from "./OperationsReport";
@@ -1145,7 +1146,9 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
                   {!!recipe.input_products?.length && <p className="recipe-input-summary"><strong>Распознаны продукты:</strong> {recipe.input_products.join(", ")}</p>}
                   {recipe.missing_products.length > 0 && <div className="missing-box"><strong>Можно докупить</strong><span>{recipe.missing_products.join(" · ")}</span></div>}
                   <div className="result-columns"><div className="recipe-section"><h2 id="recipe-ingredients"><span aria-hidden="true">01</span> Ингредиенты</h2><ul>{recipe.ingredients.map((item, index) => <li key={`${item.name}-${index}`}><span>{item.name}</span>{item.quantity && <small>{item.quantity}</small>}</li>)}</ul></div>
-                    <div className="recipe-section steps-section"><h2 id="recipe-steps"><span aria-hidden="true">02</span> Приготовление</h2><ol>{recipe.steps.map((step, index) => <li key={`${index}-${step.instruction}`}><i aria-hidden="true">{String(index + 1).padStart(2, "0")}</i><div>{step.instruction}{step.duration_minutes && <small>{step.duration_minutes} мин</small>}</div></li>)}</ol></div></div>
+                    <div className="recipe-section steps-section"><h2 id="recipe-steps"><span aria-hidden="true">02</span> Приготовление</h2>
+                      <CookingMode key={JSON.stringify([recipe.id, recipe.title, recipe.steps])} title={recipe.title} steps={recipe.steps} />
+                      <ol>{recipe.steps.map((step, index) => <li key={`${index}-${step.instruction}`}><i aria-hidden="true">{String(index + 1).padStart(2, "0")}</i><div>{step.instruction}{step.duration_minutes && <small>{step.duration_minutes} мин</small>}</div></li>)}</ol></div></div>
                   {recipe.equipment && recipe.equipment.length > 0 && <p className="recipe-footnote">Выбранные варианты приготовления: {recipe.equipment.join(", ")}</p>}
                   <p className="recipe-footnote">{recipe.review_status === "passed" ? "Проверки структуры, состава и дополнительная ИИ-проверка выполнены." : "Проверки структуры и состава выполнены. Дополнительная ИИ-проверка не запрашивалась."}</p>
                 </div>
