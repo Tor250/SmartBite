@@ -62,7 +62,7 @@ function harness(target = "card", initialProps = {}) {
     },
   };
   const module = load("RecipeLibrary.tsx", {
-    react: hooks, "./recipe-library": library, "./library-filters": filters, "./recipe-context": context,
+    "./WeekMenu": { default: () => null }, react: hooks, "./recipe-library": library, "./library-filters": filters, "./recipe-context": context,
     "next/link": { default: (values) => React.createElement("a", values, values.children) },
     "next/navigation": { useRouter: () => ({ replace: (href) => navigations.push(href), push: () => {} }),
       useSearchParams: () => new URLSearchParams(initialProps.search || "") },
@@ -214,7 +214,7 @@ test("Серверная разметка использует article, ссыл
   const module = load("RecipeLibrary.tsx", {
     "./recipe-library": library, "./library-filters": filters, "./recipe-context": context,
     "next/link": { default: (values) => React.createElement("a", values, values.children) },
-    "next/navigation": {}, "./BookSuggestions": {}, "./api": {},
+    "./WeekMenu": { default: () => null }, "next/navigation": {}, "./BookSuggestions": {}, "./api": {},
   });
   const html = renderToStaticMarkup(React.createElement(module.UnavailableRecipeCard, {
     recipeId: 7, token: "synthetic-owner", availability: "blocked", onRefresh: () => {},

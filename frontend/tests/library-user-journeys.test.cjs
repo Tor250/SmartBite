@@ -79,6 +79,7 @@ function harness(address = "/history?q=рис", token = "synthetic-owner") {
     replace: (href) => navigations.push({ method: "replace", href }),
   };
   const component = load("RecipeLibrary.tsx", {
+    "./WeekMenu": { default: () => null },
     react: hooks,
     "next/link": { default: (values) => React.createElement("a", values, values.children) },
     "next/navigation": { useRouter: () => router, useSearchParams: () => new URLSearchParams(currentUrl.search) },

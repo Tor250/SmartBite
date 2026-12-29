@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import WeekMenu from "./WeekMenu";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "./api";
@@ -200,6 +201,8 @@ export default function RecipeLibrary({ token, kind, onOpen, onNew }: {
         <button className="button button-primary" type="button" onClick={onNew}>Новый рецепт ↗</button>
       </div>
     </div>
+    {kind === "saved" && <WeekMenu key={token} token={token} choices={data?.items ?? []}
+      onOpen={item => onOpen(item, libraryUrl(path, q, page, selected))} />}
     <form className="library-filter-form library-filter-builder" onSubmit={apply}>
       <div className="library-filter-bar">
         <label className="field library-search"><span>Найти рецепт</span><input type="search" value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} placeholder="Название или ингредиент" /></label>
