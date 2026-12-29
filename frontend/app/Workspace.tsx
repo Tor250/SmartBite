@@ -13,6 +13,7 @@ import RecipeLibrary from "./RecipeLibrary";
 import BookSuggestions from "./BookSuggestions";
 import CookingOptions from "./CookingOptions";
 import { blankPrice, budgetForm, displayPrice, type PriceRow } from "./purchase-budget";
+import ReceiptLines from "./ReceiptLines";
 import RecipeFeedback from "./RecipeFeedback";
 import RecipeDifficulty from "./RecipeDifficulty";
 import DifficultyRange from "./DifficultyRange";
@@ -159,7 +160,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [maxMinutes, setMaxMinutes] = useState("");
   const [prices, setPrices] = useState<PriceRow[]>([]);
   const [limit, setLimit] = useState("");
-  const clearPrices = () => { setPrices([]); setLimit(""); };
+  const [receiptRevision, setReceiptRevision] = useState(0);
+  const clearPrices = () => { setPrices([]); setLimit(""); setReceiptRevision(x => x + 1); };
   const editPrice = (index: number, patch: Partial<PriceRow>) => {
     setPrices(rows => rows.map((row, i) => i === index ? { ...row, ...patch } : row));
   };
@@ -1106,6 +1108,11 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
                     {REQUEST_WISH_PRESETS.map((preset) => <button key={preset} type="button" onClick={() => appendCookingWish(preset)}>{preset}</button>)}
                   </div>
                 </div>}
+                {requestPanel === "options" && !loading && <ReceiptLines key={mode + receiptRevision}
+                  pricing={mode === "preferences"} stock={products} prices={prices} onApply={draft => {
+                    if (mode === "preferences") setPrices(draft.prices);
+                    else setProducts(draft.stock);
+                  }} />}
                 {mode === "from_products" && pantry.length > 0 && <fieldset className="use-first">
                   <legend>Использовать в первую очередь</legend>
                   <small>Выберите до пяти обязательных продуктов. В списке выше разделяйте названия запятыми, без количества.</small>
