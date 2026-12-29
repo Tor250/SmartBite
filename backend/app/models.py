@@ -235,6 +235,7 @@ class Recipe(Base):
     rating: Mapped["RecipeRating"] = relationship(
         back_populates="recipe", cascade="all, delete-orphan", uselist=False
     )
+    tag_rows: Mapped[list["RecipeTag"]] = relationship(cascade="all, delete-orphan")
     input_product_rows: Mapped[list["RecipeInputProduct"]] = relationship(
         back_populates="recipe",
         cascade="all, delete-orphan",
@@ -455,6 +456,15 @@ class RecipeMissingProduct(Base):
     name: Mapped[str] = mapped_column(String(100))
 
     recipe: Mapped[Recipe] = relationship(back_populates="missing_product_rows")
+
+
+class RecipeTag(Base):
+    """Только явные решения владельца поверх вычисляемых меток."""
+    __tablename__ = "recipe_tags"
+
+    recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True)
+    tag: Mapped[str] = mapped_column(String(32), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
 
 class RecipeRating(Base):

@@ -630,6 +630,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/recipes/{recipe_id}/tags:
+    put:
+      summary: Изменить теги в личной книге
+      operationId: set_recipe_tags_api_recipes__recipe_id__tags_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: recipe_id
+        in: path
+        required: true
+        schema: {type: integer}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [previous, tags]
+              properties:
+                previous:
+                  $ref: '#/components/schemas/LibraryTags'
+                tags:
+                  anyOf:
+                  - $ref: '#/components/schemas/LibraryTags'
+                  - type: 'null'
+      responses:
+        '204':
+          description: Метки обновлены
+        '409':
+          description: Метки изменены в другой вкладке
   /api/recipes/page:
     get:
       summary: Paged Recipes
@@ -637,6 +668,10 @@ paths:
       security:
       - HTTPBearer: []
       parameters:
+      - name: tag
+        in: query
+        required: false
+        schema: {type: string, enum: [breakfast, lunch, dinner, snack, dessert, baking, quick, airfryer, again, occasion]}
       - name: kind
         in: query
         required: false
@@ -2700,8 +2735,18 @@ components:
           title: Clarity Score
       type: object
       title: RatingRequest
+    LibraryTags:
+      type: array
+      maxItems: 10
+      uniqueItems: true
+      items: {type: string, enum: [breakfast, lunch, dinner, snack, dessert, baking, quick, airfryer, again, occasion]}
     RecipePage:
       properties:
+        tags:
+          type: object
+          description: Метки по ID доступных рецептов этой страницы
+          additionalProperties:
+            $ref: '#/components/schemas/LibraryTags'
         items:
           items:
             $ref: '#/components/schemas/RecipeResponse'

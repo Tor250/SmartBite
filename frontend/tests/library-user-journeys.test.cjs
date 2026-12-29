@@ -79,6 +79,7 @@ function harness(address = "/history?q=рис", token = "synthetic-owner") {
     replace: (href) => navigations.push({ method: "replace", href }),
   };
   const component = load("RecipeLibrary.tsx", {
+    "./RecipeTags": { default: () => null },
     react: hooks,
     "next/link": { default: (values) => React.createElement("a", values, values.children) },
     "next/navigation": { useRouter: () => router, useSearchParams: () => new URLSearchParams(currentUrl.search) },
@@ -495,4 +496,43 @@ test("Фильтры скрыты, добавляются по одному и �
   assert.equal(url.searchParams.get("page"), null);
   assert.equal(toggle().props["aria-expanded"], false);
   h.unmount();
+});
+
+test("Метка применяется через URL и остаётся при открытии и возврате", async () => {
+  const h = harness("/history?tag=again");
+  await h.settle();
+  assert.equal(new URL(h.requests[0].url, "https://smartbite.invalid").searchParams.get("tag"), "again");
+  h.requests[0].resolve({ ...result([row(9)]), tags: {"9":["again"]} });
+  await h.settle();
+  assert.match(h.html(), /Применено:.*Метка/);
+  const control = walk(h.tree).find(n => n.props.recipeId === 9 && n.props.title);
+  assert.deepEqual(Array.from(control.props.value), ["again"]);
+  h.button("Рис из книги").props.onClick();
+  assert.equal(filters.libraryReturn(h.opened[0][1]), "/history?tag=again");
+  h.button("Сбросить").props.onClick(); await h.settle();
+  assert.equal(h.navigations.at(-1).href, "/history");
+  h.unmount();
+});
+
+test("Изменение меток передаёт исходный набор и снимает только выбранную метку", async () => {
+  const slots = [];
+  let i, calls = [], refresh = 0;
+  const react = {useState(value) {
+    const index = i++;
+    if (!(index in slots)) slots[index] = value;
+    return [slots[index], v => { slots[index] = v; }];
+  }, useRef(v) { const j = i++; return slots[j] ??= {current:v}; }, useEffect() {} };
+  const Panel = load("RecipeTags.tsx", {react,"./library-filters":filters,"./api":{ api:async (...args) => { calls.push(args); } }}, {AbortController}).default;
+  const click = label => {
+    i=0;
+    const tree = Panel({token:"test",recipeId:9,title:"Омлет",value:["quick","breakfast"],refresh:()=>refresh++});
+    return walk(tree).find(n=>n.type==="button" && text(n)===label).props.onClick();
+  };
+  click("Метки"); click("На скорую руку"); click("Хочу повторить"); click("Сохранить");
+  await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0],"/api/recipes/9/tags");
+  assert.equal(calls[0][1].method,"PUT");
+  assert.deepEqual(JSON.parse(calls[0][1].body), {previous:["quick","breakfast"],tags:["breakfast","again"]});
+  assert.equal(refresh,1);
 });

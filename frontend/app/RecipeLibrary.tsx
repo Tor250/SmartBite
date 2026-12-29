@@ -2,17 +2,18 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import RecipeTags from "./RecipeTags";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "./api";
 import { HistoryItem, effectiveDifficulty, libraryAvailability } from "./recipe-library";
 import { DIFFICULTY } from "./recipe-context";
 import {
-  DEFAULT_LIBRARY_TIMEZONE, LIBRARY_FILTER_GROUPS, LIBRARY_FILTER_TYPES, type LibraryFilterGroup, type LibraryFilters,
+  TAGS, type Tag, DEFAULT_LIBRARY_TIMEZONE, LIBRARY_FILTER_GROUPS, LIBRARY_FILTER_TYPES, type LibraryFilterGroup, type LibraryFilters,
   readLibraryFilters, libraryParams, libraryUrl, libraryTimezone, hasLibraryFilters, validateLibraryFilters,
   libraryFilterGroups, withoutLibraryFilter,
 } from "./library-filters";
 
-type RecipePage = { items: HistoryItem[]; total: number; pages: number; page: number; page_size: number };
+type RecipePage = { tags?: Record<string, Tag[]>; items: HistoryItem[]; total: number; pages: number; page: number; page_size: number };
 type LibrarySnapshot = {
   owner: string; kind: "saved" | "history"; request: string; revision: number;
   status: "loading" | "ready" | "error"; data: RecipePage | null; error: string;
@@ -170,6 +171,12 @@ export default function RecipeLibrary({ token, kind, onOpen, onNew }: {
   }
   function renderFilter(group: LibraryFilterGroup) {
     switch (group) {
+      case "tag": return <label className="field"><span>Метка рецепта</span>
+        <select value={filters.tag || "any"} onChange={event => change("tag", event.target.value)}>
+          <option value="any">Все рецепты</option>
+          {Object.entries(TAGS).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+        </select>
+      </label>;
       case "taste": return <><label className="field"><span>Моя оценка вкуса</span><select value={filters.taste || "any"} onChange={(e) => change("taste", e.target.value)}><option value="any">Все рецепты</option><option value="high">4–5 — высокая оценка</option><option value="medium">3 — средняя оценка</option><option value="low">1–2 — низкая оценка</option><option value="unrated">Вкус ещё не оценён</option></select></label><small>Ваша оценка после приготовления. Она не зависит от сложности блюда.</small></>;
       case "mode": return <><label className="field"><span>Как подбирали рецепт</span><select value={filters.mode || "any"} onChange={(e) => change("mode", e.target.value)}><option value="any">Любой режим</option><option value="from_products">Из того, что есть</option><option value="preferences">По настроению</option></select></label></>;
       case "date": return <><div className="filter-range"><label className="field"><span>С даты</span><input aria-label="Дата создания с" type="date" value={filters.created_from} max={filters.created_to || undefined} onChange={(e) => change("created_from", e.target.value)} /></label><label className="field"><span>По дату</span><input aria-label="Дата создания по" type="date" value={filters.created_to} min={filters.created_from || undefined} onChange={(e) => change("created_to", e.target.value)} /></label></div><small>Обе даты включены. Можно указать только одну. Часовой пояс: {filters.timezone || browserTimezone || DEFAULT_LIBRARY_TIMEZONE}.</small></>;
@@ -248,7 +255,12 @@ export default function RecipeLibrary({ token, kind, onOpen, onNew }: {
           && item.taste_score >= 1 && item.taste_score <= 5 ? item.taste_score : null;
         const macros = [item.protein_per_serving, item.fat_per_serving, item.carbs_per_serving];
         const hasMacros = macros.every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0);
-        return <button className="library-card" type="button" key={item.id} onClick={() => onOpen(item, libraryUrl(path, q, page, selected))}><span className="library-card-top">{item.mode === "from_products" ? "Из того, что есть" : "По настроению"}<span aria-hidden="true">↗</span></span><h2>{item.title}</h2><p>{item.ingredients.map((ingredient) => ingredient.name).join(" · ")}</p><small>{difficulty == null ? "Сложность без оценки" : DIFFICULTY[difficulty - 1]}{item.personal_difficulty != null && " · ваша оценка"} · {item.kcal_per_serving == null ? "КБЖУ не сохранены полностью" : `≈ ${item.kcal_per_serving} ккал/порц. (${item.nutrition_servings} порц.)`}</small>{hasMacros && <small>Б {item.protein_per_serving} · Ж {item.fat_per_serving} · У {item.carbs_per_serving} г/порц.</small>}<small>{taste === null ? "Вкус ещё не оценён" : `Моя оценка вкуса: ${taste}/5`}</small><span className="library-card-bottom">{item.preparation_time_minutes ? `Около ${item.preparation_time_minutes} мин` : "Время не указано"}{item.is_saved && <span>В избранном ✓</span>}</span></button>;
+        const tags = data.tags?.[String(item.id)];
+        return <div className="library-entry" key={item.id}>
+          <button className="library-card" type="button" onClick={() => onOpen(item, libraryUrl(path, q, page, selected))}><span className="library-card-top">{item.mode === "from_products" ? "Из того, что есть" : "По настроению"}<span aria-hidden="true">↗</span></span><h2>{item.title}</h2><p>{item.ingredients.map((ingredient) => ingredient.name).join(" · ")}</p><small>{difficulty == null ? "Сложность без оценки" : DIFFICULTY[difficulty - 1]}{item.personal_difficulty != null && " · ваша оценка"} · {item.kcal_per_serving == null ? "КБЖУ не сохранены полностью" : `≈ ${item.kcal_per_serving} ккал/порц. (${item.nutrition_servings} порц.)`}</small>{hasMacros && <small>Б {item.protein_per_serving} · Ж {item.fat_per_serving} · У {item.carbs_per_serving} г/порц.</small>}<small>{taste === null ? "Вкус ещё не оценён" : `Моя оценка вкуса: ${taste}/5`}</small><span className="library-card-bottom">{item.preparation_time_minutes ? `Около ${item.preparation_time_minutes} мин` : "Время не указано"}{item.is_saved && <span>В избранном ✓</span>}</span></button>
+          {tags && <RecipeTags recipeId={item.id} token={token} title={item.title} value={tags}
+            refresh={() => setRetry(value => value + 1)} />}
+        </div>;
       })}</div>
       <nav className="pagination" aria-label="Страницы рецептов"><button className="button button-outline" disabled={page <= 1} onClick={() => router.push(libraryUrl(path, q, page - 1, selected))}>← Назад</button><span>Страница {page} из {data.pages}</span><button className="button button-outline" disabled={page >= data.pages} onClick={() => router.push(libraryUrl(path, q, page + 1, selected))}>Далее →</button></nav>
     </> : !error && <div className="library-empty"><h2>{filtered ? "Ничего не нашлось" : kind === "saved" ? "Здесь будут любимые рецепты" : "Начнём с первого рецепта"}</h2><p>{filtered ? "Измените поиск или диапазоны фильтров." : kind === "saved" ? 'Откройте рецепт и нажмите "Сохранить в книгу".' : "Если история включена в профиле, новые рецепты появятся здесь автоматически."}</p>{filtered && <button className="text-button" type="button" onClick={reset}>Сбросить поиск и фильтры</button>}<button className="button button-outline" type="button" onClick={onNew}>Подобрать рецепт</button>{page > 1 && <Link href={libraryUrl(path, q, 1, selected)}>Первая страница</Link>}</div>}

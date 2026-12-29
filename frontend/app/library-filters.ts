@@ -1,4 +1,12 @@
+export const TAGS = {
+  breakfast: "Завтрак", lunch: "Обед", dinner: "Ужин", snack: "Перекус", dessert: "Десерт",
+  baking: "Выпечка", quick: "На скорую руку", airfryer: "Для аэрогриля",
+  again: "Хочу повторить", occasion: "К празднику",
+} as const;
+export type Tag = keyof typeof TAGS;
+
 export const FILTER_KEYS = [
+  "tag",
   "difficulty_min", "difficulty_max", "difficulty_state",
   "kcal_min", "kcal_max", "kcal_state", "time_min", "time_max",
   "mode", "created_from", "created_to", "timezone", "taste", "sort",
@@ -11,6 +19,7 @@ export const LIBRARY_FILTER_GROUPS = {
   difficulty: { label: "Сложность", keys: ["difficulty_min", "difficulty_max", "difficulty_state"] },
   kcal: { label: "Калории на порцию", keys: ["kcal_min", "kcal_max", "kcal_state"] },
   time: { label: "Время приготовления", keys: ["time_min", "time_max"] },
+  tag: { label: "Метка", keys: ["tag"] },
   taste: { label: "Оценка вкуса", keys: ["taste"] },
   mode: { label: "Режим подбора", keys: ["mode"] },
   date: { label: "Дата создания", keys: ["created_from", "created_to", "timezone"] },
@@ -74,6 +83,7 @@ export function hasLibraryFilters(filters: LibraryFilters): boolean {
 }
 
 export function validateLibraryFilters(filters: LibraryFilters): string {
+  if (filters.tag && filters.tag !== "any" && !Object.prototype.hasOwnProperty.call(TAGS, filters.tag)) return "Выберите метку из списка.";
   if (!["", "newest", "oldest", "time_asc", "difficulty_asc", "kcal_asc", "protein_desc"].includes(filters.sort || "")) return "Выберите порядок рецептов из списка.";
   if (!["", "any", "high", "medium", "low", "unrated"].includes(filters.taste)) return "Выберите оценку вкуса из списка.";
   if (!["", "any", "from_products", "preferences"].includes(filters.mode)) return "Выберите режим из списка.";

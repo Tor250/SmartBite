@@ -62,6 +62,7 @@ function harness(target = "card", initialProps = {}) {
     },
   };
   const module = load("RecipeLibrary.tsx", {
+    "./RecipeTags": { default: () => null },
     react: hooks, "./recipe-library": library, "./library-filters": filters, "./recipe-context": context,
     "next/link": { default: (values) => React.createElement("a", values, values.children) },
     "next/navigation": { useRouter: () => ({ replace: (href) => navigations.push(href), push: () => {} }),
@@ -212,6 +213,7 @@ test("Удаление единственной записи последней 
 
 test("Серверная разметка использует article, ссылку и отдельные нативные кнопки", () => {
   const module = load("RecipeLibrary.tsx", {
+    "./RecipeTags": { default: () => null },
     "./recipe-library": library, "./library-filters": filters, "./recipe-context": context,
     "next/link": { default: (values) => React.createElement("a", values, values.children) },
     "next/navigation": {}, "./BookSuggestions": {}, "./api": {},

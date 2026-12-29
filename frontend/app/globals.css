@@ -1371,3 +1371,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .journal-shell .library-filter-bar .library-search { flex-basis: 100%; }
   .journal-shell .library-filter-pickers { grid-template-columns: minmax(0, 1fr); }
 }
+
+.library-entry { min-width: 0; display: flex; flex-direction: column; gap: .3rem; }
+.library-entry > .library-card { flex: 1 1 auto; width: 100%; }
+.recipe-tags, .recipe-tags fieldset > div { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.recipe-tags { margin: .25rem .25rem .8rem; }
+.recipe-tags > span, .recipe-tags [aria-pressed] { padding: .35rem .7rem; border-radius: 2rem; background: var(--surface-soft); color: var(--ink); font-size: .95rem; }
+.recipe-tags fieldset { border-radius: 1rem; padding: 1rem; border: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }
+.recipe-tags legend { max-width: 100%; font-weight: 600; }
+.recipe-tags fieldset > button { margin: .4rem .4rem 0 0; }
+.recipe-tags [aria-pressed] { cursor: pointer; border: 1px solid var(--line); min-height: 40px; }
+.recipe-tags [aria-pressed="true"] { border-color: var(--olive); background: var(--selected-bg); }
+.recipe-tags [aria-pressed="true"]::before { content: "✓ "; }

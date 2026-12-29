@@ -50,6 +50,7 @@ from .nutrition import ProductNotFound, NutritionUnavailable
 from .nutrition_store import SavedNutrition, read_settings, save_settings
 from .recipe_imports import ImportOperationError, import_identity, imported_recipe, remember_import
 from .recipe_library import library_conditions, library_order
+from .recipe_tags import Tag, matches as tag_match, replace_tags, tags_for
 from .book_suggestions import CANDIDATE_LIMIT, select_from_book
 from .operation_metrics import measured_run, forget_metrics, metrics_lifespan, PresentationReceipt
 from .product_activity import add_activity, acknowledge_presentation, activity_summary, RATING_FIELDS, lock_activity_owner
@@ -340,6 +341,7 @@ class RecipeResponse(BaseModel):
 
 
 class RecipePage(BaseModel):
+    tags: dict[int, list[Tag]] = Field(default_factory=dict)
     items: list[RecipeResponse]
     total: int
     page: int
@@ -862,10 +864,39 @@ def recipe_recommendations(
     )
 
 
+class TagUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    previous: list[Tag] = Field(max_length=10)
+    tags: list[Tag] | None = Field(max_length=10)
+
+    @model_validator(mode="after")
+    def unique(self):
+        for tags in (self.previous, self.tags or []):
+            if len(set(tags)) != len(tags):
+                raise ValueError("Уберите повторяющиеся метки.")
+        return self
+
+
+@app.put("/api/recipes/{recipe_id}/tags", status_code=204)
+async def set_recipe_tags(
+    recipe_id: int, change: TagUpdate,
+    user: User = Depends(current_user), db: Session = Depends(get_db),
+) -> None:
+    record = db.scalar(select(Recipe).where(Recipe.id == recipe_id, Recipe.user_id == user.id).with_for_update())
+    if record is None:
+        raise HTTPException(404, "Рецепт не найден.")
+    if library_recipe_response(record, record.rating, user).availability != "available":
+        raise HTTPException(422, "Рецепт недоступен. Обновите список.")
+    if not replace_tags(db, record, change.previous, change.tags):
+        raise HTTPException(409, "Метки уже изменились. Обновите список.")
+    db.commit()
+
+
 @app.get("/api/recipes/page", response_model=RecipePage)
 async def paged_recipes(
     response: Response,
     kind: Literal["history", "saved"] = "history",
+    tag: Tag | None = None,
     mode: Literal["from_products", "preferences"] | None = None,
     created_from: date | None = Query(default=None),
     created_to: date | None = Query(default=None),
@@ -892,6 +923,8 @@ async def paged_recipes(
     user: User = Depends(current_user), db: Session = Depends(get_db),
 ) -> RecipePage:
     filters = [Recipe.user_id == user.id]
+    if tag is not None:
+        filters.append(tag_match(tag))
     if kind == "saved":
         filters.append(Recipe.is_saved.is_(True))
     search = q.strip()
@@ -913,7 +946,9 @@ async def paged_recipes(
         "rating", "input_product_rows", "ingredient_rows", "step_rows", "missing_product_rows", "equipment_rows", "request_settings", "nutrition_settings")))
     records = db.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()
     response.headers["Cache-Control"] = "no-store"
-    return RecipePage(items=[library_recipe_response(record, record.rating, user) for record in records],
+    items = [library_recipe_response(record, record.rating, user) for record in records]
+    visible = [item.id for item in items if item.availability == "available"]
+    return RecipePage(items=items, tags=tags_for(db, user.id, visible),
                       total=total, page=page, page_size=page_size, pages=max(1, (total + page_size - 1) // page_size))
 
 
