@@ -78,3 +78,59 @@ export function groceries(rows: Entry[], recipes: Map<number, HistoryItem>) {
   }
   return { items, unavailable };
 }
+
+function normalized(name: string) {
+  return name.trim().replace(/\s+/g," ").toLowerCase().replace(/ё/g,"е");
+}
+
+function ingredientKeys(item: HistoryItem) {
+  return new Set(item.ingredients.map(i => normalized(i.name)).filter(key => key && key !== "вода" && key !== "кипяток"));
+}
+
+export function pantryChoices(choices: HistoryItem[]) {
+  const options = new Map<string, string>();
+  for (const dish of choices.filter(usable)) {
+    for (const { name } of dish.ingredients) {
+      const key = normalized(name);
+      if (key && key !== "вода" && key !== "кипяток" && !options.has(key)) options.set(key, name.trim());
+    }
+  }
+  return [...options].sort((a,b) => a[1].localeCompare(b[1], "ru"));
+}
+
+export function planThree(start: number, rows: Entry[], books: Map<number, HistoryItem>,
+  choices: HistoryItem[], pantry: string[]) {
+  type Pick = { entry: Entry; dish: HistoryItem; hits: string[]; other: number };
+  const draft: Pick[] = [];
+  if (!Number.isInteger(start) || start < 0 || start >= 21) return draft;
+  const stock = new Set(pantry.map(normalized));
+  const scheduled = new Set(rows.map(r => r.id));
+  const titles = new Set<string>();
+  for (const row of rows) {
+    const current = books.get(row.id);
+    if (usable(current)) titles.add(normalized(current.title));
+  }
+  const options = choices.filter(usable).map(dish => ({
+    dish, names: [...ingredientKeys(dish)], title: normalized(dish.title),
+  }));
+  const used = new Set<string>();
+  // Тот же приём пищи, максимум три календарных дня в текущей неделе.
+  for (let slot = start; slot < Math.min(21, start + 9); slot += 3) {
+    if (rows.some(row => row.slot === slot)) continue;
+    const ranked = options.filter(o => !scheduled.has(o.dish.id) && !titles.has(o.title)).map(o => {
+      const hits = o.names.filter(key => stock.has(key));
+      const fresh = hits.filter(key => !used.has(key));
+      return { ...o, hits, fresh, other: o.names.length - hits.length };
+    }).filter(o => o.hits.length).sort((a,b) =>
+      b.fresh.length - a.fresh.length || b.hits.length - a.hits.length ||
+      a.other - b.other || a.dish.id - b.dish.id);
+    const pick = ranked[0];
+    if (!pick) break;
+    const { dish, title, hits, other } = pick;
+    scheduled.add(dish.id);
+    titles.add(title);
+    for (const name of hits) used.add(name);
+    draft.push({ entry: { slot, id: dish.id, batches: 1, done: false }, dish, hits, other });
+  }
+  return draft;
+}

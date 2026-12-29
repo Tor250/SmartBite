@@ -1448,3 +1448,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .week-entry button { text-align: left; min-height: 44px; white-space: normal; }
 .week-entry button:first-of-type { flex: 1 1 12rem; }
 .week-entry input { width: 1.1rem; height: 1.1rem; vertical-align: middle; accent-color: var(--olive-dark); }
+
+.week-ideas { border-block: 1px solid var(--olive); padding: .8rem 0; }
+.week-ideas summary { font-weight: 650; cursor: pointer; }
+.week-ideas > :not(summary) { margin-top: .75rem; }
+.week-ideas .week-entry small { flex: 1 1 10rem; }
+.week-ideas .button { white-space: normal; height: auto; }

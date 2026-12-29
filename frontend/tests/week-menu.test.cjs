@@ -62,3 +62,45 @@ test("Заблокированная запись, удалённое и при�
     assert.deepEqual(plain(menu.groceries([first, { ...second, done: true }], dishes)), { items: [], unavailable: 1 });
   }
 });
+
+function option(id, title, names, extras = {}) {
+  return {...meal(id, names.map(name => ({name, quantity:"100 г"}))), title, ...extras};
+}
+const picks = [
+  option(31,"Каша",["рис","молоко","вода"]),
+  option(32,"Запеканка",["рис","молоко","яйцо","яйцо"]),
+  option(33,"Салат",["свёкла","лук"]),
+  option(34,"САЛАТ ",["свёкла","лук"]),
+  option(35,"Кофе",["кофе"]),
+  option(36,"Чужой запас",["лук","рис","молоко"],{availability:"blocked"}),
+  option(37,"Убран",["лук","рис","молоко"],{is_saved:false}),
+];
+
+test("Предлагаем разные ужины: сначала покрытие новых продуктов, затем минимум остальных", () => {
+  const plan = choices => menu.planThree(2, [], new Map(), choices, ["рис","молоко","свекла"]);
+  const draft = plan(picks);
+  assert.deepEqual(plain(draft.map(p=>[p.entry.slot,p.dish.id,p.other])), [[2,31,0],[5,33,1],[8,32,1]]);
+  assert.deepEqual(plain(plan(picks.slice().reverse())), plain(draft));
+  assert.deepEqual(plain(draft[1].hits), ["свекла"]);
+  assert.ok(draft.every(p=>!p.entry.done && p.entry.batches === 1));
+});
+
+test("Не трогаем занятые дни, не повторяем уже запланированное, не переносим за воскресенье", () => {
+  const rows = Object.freeze([Object.freeze({...first,id:33,slot:16,done:true})]);
+  const books = new Map([[33,picks[2]]]);
+  const preview = menu.planThree(13,rows,books,picks,["свёкла","рис"]);
+  assert.deepEqual(plain(preview.map(p=>[p.entry.slot,p.dish.id])), [[13,31],[19,32]]);
+  assert.equal(books.size,1);
+  assert.deepEqual(plain(menu.planThree(21,rows,books,picks,["рис"])),[]);
+  assert.equal(menu.planThree(20,[],books,picks,["рис"]).length,1);
+});
+
+test("Без прямых совпадений, с одной водой и с закрытым рецептом совпадения не выдумываем", () => {
+  const invalid = option(51,"Закрыто",["банан"],{availability:"check_unavailable"});
+  const all = [...picks, invalid];
+  for (const stock of [["банан"], [], ["вода"], ["рисовая мука"]]) {
+    assert.equal(menu.planThree(0,[],new Map(),all,stock).length,0);
+  }
+  assert.ok(menu.pantryChoices(all).every(([key])=>!["банан","вода"].includes(key)));
+  assert.equal(menu.pantryChoices(all).filter(([key])=>key==="яйцо").length,1);
+});
