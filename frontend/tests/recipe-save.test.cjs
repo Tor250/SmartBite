@@ -124,7 +124,7 @@ function harness(options = {}) {
       const call = { url, init, token };
       calls.push(call);
       if (url === "/api/generation/options") return Promise.resolve(options.providers || []);
-      if (url === "/api/generation/capabilities") return Promise.resolve({ health_context_available: false, photo_input_available: options.photo });
+      if (url === "/api/generation/capabilities") return Promise.resolve({ health_context_available: false, photo_input_available: options.photo, photo_label_available: options.label });
       if (url === "/api/profile") return Promise.resolve({ ...PROFILE, email: storage.get("smartbite-email") });
       if (url.startsWith("/api/recipes/page")) {
         if (typeof options.readHistory === "function") return options.readHistory(call);
@@ -1281,13 +1281,14 @@ test("Ошибка открытия видна в избранном; после
 });
 
 test("Фото только при разрешении сервера и входе, в режиме из продуктов", async () => {
-  for (const options of [{}, {photo:true,owner:null}, {photo:true}]) {
+  for (const options of [{}, {photo:true,owner:null}, {photo:true}, {photo:true,label:true}]) {
     const h = await ready(options);
     await h.navigate("/");
     const control = () => walk(h.render()).find(n => n.type === Photo);
     assert.equal(!!control(), !!options.photo && options.owner !== null);
     if (control()) {
       assert.equal(control().props.token, OWNER.token);
+      assert.equal(control().props.labelEnabled, options.label === true);
       assert.equal(control().props.current(), true);
       await h.mood();
       assert.equal(control(), undefined);

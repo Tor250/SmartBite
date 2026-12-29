@@ -27,7 +27,7 @@ SCHEMA = {
 
 
 class PhotoClient(Protocol):
-    def request_photo_json(self, instruction: str, png: bytes, schema: dict) -> str: ...
+    def request_photo_json(self, instruction: str, png: bytes, schema: dict, *, task: str = "products") -> str: ...
 
 
 def pixels(body: bytes) -> tuple[int, int]:

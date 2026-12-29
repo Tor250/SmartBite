@@ -160,10 +160,11 @@ class GeminiRecipeJsonClient:
             method="POST",
         )
 
-    def request_photo_json(self, instruction: str, png: bytes, schema: dict) -> str:
+    def request_photo_json(self, instruction: str, png: bytes, schema: dict, *, task: str = "products") -> str:
         """Одна попытка без истории и повторной отправки фотографии при ошибке."""
         try:
-            request = self.for_schema(schema)._request(instruction, "Назови видимые продукты.")
+            task_text = "Перепиши значения КБЖУ с упаковки." if task == "label" else "Назови видимые продукты."
+            request = self.for_schema(schema)._request(instruction, task_text)
             body = json.loads(request.data)
             body["contents"][0]["parts"].append({
                 "inlineData": {"mimeType": "image/png", "data": base64.b64encode(png).decode("ascii")},

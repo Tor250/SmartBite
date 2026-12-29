@@ -7,6 +7,7 @@ from time import monotonic
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from .application.photo_label import read_pack
 from .application.photo_products import MAX_BYTES, photo_products, pixels
 from .gemini_adapter import create_client
 from .generation_runner import GenerationBusy, GenerationTimedOut
@@ -61,17 +62,19 @@ def _recognize(body: bytes) -> list[str]:
     return photo_products(body, create_client())
 
 
+def label_available() -> bool:
+    return available() and getenv("SMARTBITE_PHOTO_LABEL", "").casefold() == "true"
+
+
+def _label(body: bytes) -> dict[str, str] | None:
+    return read_pack(body, create_client())
+
+
 def create_router(current_user, runner):
     router = APIRouter()
     uploads = BoundedSemaphore(2)
 
-    @router.post(
-        "/api/products/photo",
-        openapi_extra={"requestBody": {"required": True, "content": {
-            "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
-        }, "description": "Ширина и высота uint16 BE (1–512), затем RGB8 по строкам."}},
-    )
-    async def recognize_products(request: Request, user=Depends(current_user)) -> dict[str, list[str]]:
+    async def process(request, user, recognize):
         if not available():
             raise HTTPException(404, "Ввод по фото сейчас недоступен. Перечислите продукты вручную.")
         busy = "Сейчас распознают другие снимки. Подождите немного или введите продукты вручную."
@@ -85,7 +88,7 @@ def create_router(current_user, runner):
             if not quota.take(user.id):
                 raise HTTPException(429, "Достигнут лимит фото. Подождите 10 минут или введите продукты вручную.")
             try:
-                return {"products": await runner.run(_recognize, body)}
+                return await runner.run(recognize, body)
             except GenerationBusy:
                 raise HTTPException(429, busy) from None
             except (GenerationTimedOut, TimeoutError):
@@ -94,5 +97,25 @@ def create_router(current_user, runner):
                 raise HTTPException(503, "Не удалось разобрать фото. Попробуйте другой снимок или введите продукты вручную.") from None
         finally:
             uploads.release()
+
+    @router.post(
+        "/api/products/photo",
+        openapi_extra={"requestBody": {"required": True, "content": {
+            "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+        }, "description": "Ширина и высота uint16 BE (1–512), затем RGB8 по строкам."}},
+    )
+    async def recognize_products(request: Request, user=Depends(current_user)) -> dict[str, list[str]]:
+        return {"products": await process(request, user, _recognize)}
+
+    @router.post(
+        "/api/nutrition/label-photo",
+        openapi_extra={"requestBody": {"required": True, "content": {
+            "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+        }, "description": "Ширина и высота uint16 BE (1–512), затем RGB8 по строкам."}},
+    )
+    async def recognize_label(request: Request, user=Depends(current_user)) -> dict[str, dict[str, str] | None]:
+        if not label_available():
+            raise HTTPException(404, "Чтение этикеток сейчас недоступно.")
+        return {"facts": await process(request, user, _label)}
 
     return router

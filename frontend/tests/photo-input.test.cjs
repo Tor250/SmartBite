@@ -15,6 +15,7 @@ function load(name, deps = {}) {
   return exports;
 }
 const lib = load("photo-input.ts");
+const pack = load("photo-label.ts");
 
 test("В кадре только размеры и RGB в порядке строк", () => {
   const pixels = Uint8ClampedArray.of(10,20,30,255,40,50,60,255);
@@ -54,7 +55,7 @@ function nodes(el) {
   if (Array.isArray(el)) return el.flatMap(nodes);
   return React.isValidElement(el) ? [el, ...nodes(el.props.children)] : [];
 }
-function panel() {
+function panel(labelEnabled = false) {
   let index = 0, pending, stop;
   const slots = [], calls = [], edits = [];
   const hooks = { ...React,
@@ -66,7 +67,7 @@ function panel() {
     },
     useEffect(fn) { stop ??= fn(); },
   };
-  const Photo = load("PhotoInput.tsx", { react: hooks,
+  const Photo = load("PhotoInput.tsx", { react: hooks, "./photo-label": pack,
     "./api": { ApiError: Error, api(path, init, token) {
       calls.push({path,init,token});
       return new Promise(resolve => { pending = resolve; });
@@ -74,15 +75,16 @@ function panel() {
     "./photo-input": { ...lib, prepare: async () => ({width:1,height:1,data:Uint8ClampedArray.of(1,2,3,255)}) },
   }).default;
   const session = {valid:true};
-  const props = {products:"рис", token:"test", current:()=>session.valid, onChange:v=>edits.push(v)};
+  const props = {labelEnabled, products:"рис", token:"test", current:()=>session.valid, onChange:v=>edits.push(v)};
   function find(type, text) {
     index = 0;
     return nodes(Photo(props)).find(n => n.type === type && (!text || n.props.children === text));
   }
-  return {calls, edits, props, session, find, stop:()=>stop(), finish:()=>pending({products:["лук","рис"]}),
+  return {calls, edits, props, session, find, reply: data => pending(data),
+    numbers() { index = 0; return nodes(Photo(props)).filter(n => n.props.inputMode === "decimal"); }, stop:()=>stop(), finish:()=>pending({products:["лук","рис"]}),
     click: text => find("button", text).props.onClick(),
-    async choose() {
-      find("button","Добавить по фото").props.onClick();
+    async choose(action = "Добавить по фото") {
+      find("button",action).props.onClick();
       find("input").props.onChange({target:{files:[{}]}});
       await Promise.resolve();
     },
@@ -121,3 +123,48 @@ for (const why of ["смена аккаунта", "отмена", "выход"])
     assert.ok(p.calls[0].init.signal.aborted);
   });
 }
+
+const values = { kcal: "123", protein: "16,5", fat: "5", carbs: "3.2" };
+test("Читаем только строковые значения, десятичные знаки можно править, пустое поле не ноль", () => {
+  assert.equal(pack.packText(values), "На 100 г: 123 ккал, белки 16,5 г, жиры 5 г, углеводы 3,2 г");
+  for (const bad of [1, true, undefined, "1e2", "<1", "101", "3,2 г", "-2", "1.2345", "—"]) {
+    assert.equal(pack.asPack({ ...values, protein: bad }), null);
+  }
+  assert.equal(pack.asPack({ ...values, source: "PRIVATE" }), null);
+  assert.equal(pack.packText({ ...values, protein: "" }), null);
+  assert.equal(pack.packText({ ...values, protein: "99" }), null);
+  assert.equal(pack.packText({ ...values, fat: "0" }).includes("жиры 0 г"), true);
+});
+
+test("Отдельное разрешение на чтение этикеток и проверка пользователем до копирования", async () => {
+  assert.equal(panel().find("button","Прочитать этикетку"), undefined);
+  const p = panel(true);
+  await p.choose("Прочитать этикетку");
+  assert.equal(p.calls.length,0);
+  p.click("Отправить в Gemini и распознать");
+  assert.equal(p.calls[0].path,"/api/nutrition/label-photo");
+  p.reply({facts:{...values,fat:""}}); await Promise.resolve();
+  assert.equal(p.numbers()[2].props.value, "");
+  assert.equal(p.find("button","Сверил с упаковкой"),undefined);
+  p.numbers()[2].props.onChange({target:{value:"5"}});
+  assert.equal(p.find("textarea"),undefined);
+  p.click("Сверил с упаковкой");
+  assert.equal(p.find("textarea").props.value,pack.packText(values));
+  p.numbers()[0].props.onChange({target:{value:"124"}});
+  assert.equal(p.find("textarea"),undefined);
+  assert.equal(p.find("button","Добавить к продуктам"),undefined);
+  assert.deepEqual(p.edits,[]);
+  assert.equal(p.calls.length,1);
+});
+
+test("После смены владельца или отказа читать колонку чисел нет", async () => {
+  for (const changed of [true,false]) {
+    const p = panel(true);
+    await p.choose("Прочитать этикетку"); p.click("Отправить в Gemini и распознать");
+    if (changed) p.session.valid = false;
+    p.reply({facts:changed ? values : null}); await Promise.resolve();
+    assert.equal(p.numbers().length,0);
+    assert.equal(p.find("textarea"),undefined);
+    assert.deepEqual(p.edits,[]);
+  }
+});

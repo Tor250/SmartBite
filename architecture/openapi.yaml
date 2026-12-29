@@ -377,6 +377,48 @@ paths:
           description: Распознавание отключено
         '429':
           description: Достигнут лимит или все слоты заняты
+  /api/nutrition/label-photo:
+    post:
+      summary: Черновик значений одной этикетки на 100 г
+      operationId: recognize_label_api_nutrition_label_photo_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        description: Ширина и высота uint16 BE (1–512), затем RGB8 по строкам.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Неразборчивые числа пусты, нет подходящей колонки — null
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [facts]
+                properties:
+                  facts:
+                    anyOf:
+                    - type: 'null'
+                    - type: object
+                      additionalProperties: false
+                      required: [kcal, protein, fat, carbs]
+                      properties:
+                        kcal: {type: string}
+                        protein: {type: string}
+                        fat: {type: string}
+                        carbs: {type: string}
+        '401':
+          description: Нужен вход
+        '404':
+          description: Распознавание этикеток отключено
+        '429':
+          description: Достигнут общий лимит фото или заняты все слоты
+        '503':
+          description: Не удалось прочитать этикетку
   /api/products/parse:
     post:
       tags:
@@ -1827,10 +1869,14 @@ components:
         photo_input_available:
           type: boolean
           title: Photo Input Available
+        photo_label_available:
+          type: boolean
+          title: Photo Label Available
       type: object
       required:
       - health_context_available
       - photo_input_available
+      - photo_label_available
       title: GenerationCapabilities
     HTTPValidationError:
       properties:

@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import { frame, mergedProducts, prepare } from "./photo-input";
 
-type Props = { token: string; current: () => boolean; products: string; onChange: (value: string) => void };
+import { asPack, packFields, packKeys, packText, type PackNumbers } from "./photo-label";
+
+type Props = { labelEnabled?: boolean; token: string; current: () => boolean; products: string; onChange: (value: string) => void };
 
 function Preview({ pixels }: { pixels: ImageData }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -14,7 +16,11 @@ function Preview({ pixels }: { pixels: ImageData }) {
   return <canvas aria-label="Снимок для распознавания" role="img" width={pixels.width} height={pixels.height} ref={ref} />;
 }
 
-export default function PhotoInput({ token, current, products, onChange }: Props) {
+export default function PhotoInput({ labelEnabled, token, current, products, onChange }: Props) {
+  const [label, setLabel] = useState(false);
+  const [numbers, setNumbers] = useState<PackNumbers | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const line = numbers && packText(numbers);
   const [open, setOpen] = useState(false);
   const [pixels, setPixels] = useState<ImageData | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -29,6 +35,7 @@ export default function PhotoInput({ token, current, products, onChange }: Props
     setPixels(null);
     setDraft(null);
     setBusy("");
+    setLabel(false); setNumbers(null); setConfirmed(false);
     setNotice(message);
     setOpen(false);
   }
@@ -40,6 +47,7 @@ export default function PhotoInput({ token, current, products, onChange }: Props
     setPixels(null);
     setDraft(null);
     setNotice("");
+    setNumbers(null); setConfirmed(false);
     setBusy("Подготавливаем фото…");
     try {
       const image = await prepare(file, job.signal);
@@ -58,17 +66,23 @@ export default function PhotoInput({ token, current, products, onChange }: Props
   }
 
   async function recognize() {
-    if (!pixels || flight.current || !stillHere()) return;
+    if (!pixels || flight.current || !stillHere() || (label && !labelEnabled)) return;
     const job = new AbortController();
     flight.current = job;
     setNotice("");
-    setBusy("Распознаём продукты…");
+    setBusy(label ? "Читаем этикетку…" : "Распознаём продукты…");
     try {
-      const result = await api<{ products: string[] }>("/api/products/photo", {
+      const result = await api<{ products?: string[]; facts?: unknown }>(label ? "/api/nutrition/label-photo" : "/api/products/photo", {
         method: "POST", signal: job.signal, headers: { "Content-Type": "application/octet-stream" },
         body: frame(pixels.width, pixels.height, pixels.data),
       }, token);
       if (job.signal.aborted || !stillHere()) return;
+      if (label) {
+        const values = asPack(result.facts);
+        if (!values) setNotice("Не удалось прочитать одну колонку на 100 г. Снимите её крупнее.");
+        else setNumbers(values);
+        return;
+      }
       if (!Array.isArray(result.products) || result.products.length > 24 ||
         !result.products.every(s => typeof s === "string" && s.length > 0 && s.length <= 64)) throw new Error();
       setDraft(result.products.join(", "));
@@ -76,6 +90,7 @@ export default function PhotoInput({ token, current, products, onChange }: Props
     } catch (error) {
       if (job.signal.aborted || !stillHere()) return;
       setNotice(error instanceof ApiError && error.status === 429 ? error.message :
+        label ? "Не удалось прочитать этикетку. Можно выбрать другой снимок." :
         "Не удалось распознать продукты. Можно выбрать другое фото или вписать их вручную.");
     } finally {
       if (flight.current === job) { flight.current = null; setBusy(""); }
@@ -84,14 +99,18 @@ export default function PhotoInput({ token, current, products, onChange }: Props
 
   const merged = mergedProducts(products, draft || "");
   return <div className="photo-input">
-    {!open ? <button className="text-button" type="button" onClick={() => { setOpen(true); setNotice(""); }}>
+    {!open ? <><button className="text-button" type="button" onClick={() => { setOpen(true); setNotice(""); }}>
       Добавить по фото
-    </button> : <section aria-label="Продукты на фото">
-      <div className="photo-input-head"><strong>Что на полке?</strong>
+    </button>
+      {labelEnabled && <button className="text-button" type="button" onClick={() => {
+        setLabel(true); setOpen(true); setNotice("");
+      }}>Прочитать этикетку</button>}
+    </> : <section aria-label={label ? "Этикетка на фото" : "Продукты на фото"}>
+      <div className="photo-input-head"><strong>{label ? "КБЖУ с упаковки" : "Что на полке?"}</strong>
         <button type="button" className="text-button" onClick={() => close()}>Отменить</button>
       </div>
-      <p>Выберите фото продуктов без людей, документов и личных данных. Только по кнопке ниже уменьшенная копия отправится в Google Gemini. SmartBite снимок не сохраняет.</p>
-      <label className="field"><span>{pixels ? "Выбрать другое фото" : "Фото продуктов · JPEG или PNG до 10 МБ"}</span>
+      <p>{label ? "Снимите одну колонку на 100 г без личных данных. Не используйте чеки." : "Выберите фото продуктов без людей, документов и личных данных."} Только по кнопке ниже уменьшенная копия отправится в Google Gemini. SmartBite снимок не сохраняет.</p>
+      <label className="field"><span>{pixels ? "Выбрать другое фото" : label ? "Этикетка · JPEG или PNG до 10 МБ" : "Фото продуктов · JPEG или PNG до 10 МБ"}</span>
         <input type="file" accept="image/jpeg,image/png" disabled={!!busy}
           onChange={event => {
             const file = event.target.files?.[0];
@@ -100,8 +119,27 @@ export default function PhotoInput({ token, current, products, onChange }: Props
           }} />
       </label>
       {pixels && <Preview pixels={pixels} />}
-      {pixels && draft === null && <button className="button button-secondary" type="button" disabled={!!busy}
+      {pixels && draft === null && !numbers && <button className="button button-secondary" type="button" disabled={!!busy}
         onClick={() => void recognize()}>Отправить в Gemini и распознать</button>}
+      {numbers && label && labelEnabled && <>
+        <p>Проверьте цифры и единицы по упаковке. Пустое поле означает, что число не прочитано. Эти значения не попадут в общий каталог.</p>
+        <div className="nutrition-label-fields">{packKeys.map(k =>
+          <label key={k} className="field"><span>{packFields[k]}</span>
+            <input maxLength={8} inputMode="decimal" value={numbers[k]} placeholder="Уточните"
+              onChange={event => {
+                if (!stillHere()) return;
+                setNumbers({ ...numbers, [k]: event.target.value });
+                setConfirmed(false);
+              }} />
+          </label>)}</div>
+        {!line && <p role="status">Нужны все четыре числа на 100 г. Проверьте сумму белков, жиров и углеводов: до 100 г.</p>}
+        {line && !confirmed && <button className="button button-secondary" type="button"
+          onClick={() => { if (stillHere()) setConfirmed(true); }}>Сверил с упаковкой</button>}
+        {line && confirmed && <label className="field">
+          <span>Готово для копирования в свою этикетку</span>
+          <textarea rows={2} readOnly value={line} onFocus={event => event.currentTarget.select()} />
+        </label>}
+      </>}
       {draft !== null && <>
         <label className="field"><span>Проверьте список и исправьте неточности</span>
           <textarea rows={2} maxLength={4000} value={draft} onChange={e => { setDraft(e.target.value); setNotice(""); }} />

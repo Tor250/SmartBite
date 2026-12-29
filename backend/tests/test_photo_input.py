@@ -173,3 +173,80 @@ def test_existing_runner_failures_are_closed(api_client, access, monkeypatch, er
         raise error()
     monkeypatch.setattr(main.generation_runner, "run", stop)
     assert api_client.post(URL, headers=access, content=PIXELS).status_code == status
+
+
+LABEL_URL = "/api/nutrition/label-photo"
+FACTS = {"basis": "100g", "kcal": "123", "protein": "16.5", "fat": "5", "carbs": "3,2"}
+
+
+def test_pack_gate_requires_both_flags_and_session(api_client, access, monkeypatch):
+    monkeypatch.delenv("SMARTBITE_PHOTO_LABEL", raising=False)
+    assert not api_client.get("/api/generation/capabilities").json()["photo_label_available"]
+    assert api_client.post(LABEL_URL, headers=access, content=PIXELS).status_code == 404
+    monkeypatch.setenv("SMARTBITE_PHOTO_LABEL", "true")
+    assert api_client.get("/api/generation/capabilities").json()["photo_label_available"]
+    assert api_client.post(LABEL_URL, headers=BINARY, content=PIXELS).status_code == 401
+    assert api_client.post(LABEL_URL, headers=access, content=PIXELS[:-1]).status_code == 422
+    monkeypatch.setattr(photo_api, "available", lambda: False)
+    assert api_client.post(LABEL_URL, headers=access, content=PIXELS).status_code == 404
+    assert not photo_api.quota._recent
+
+
+def test_photo_label_output_no_write_shared_limit(api_client, access, monkeypatch):
+    from app.application.photo_label import SCHEMA as LABEL_SCHEMA
+
+    monkeypatch.setenv("SMARTBITE_PHOTO_LABEL", "true")
+    calls = []
+
+    def send(request, timeout):
+        data = json.loads(request.data)
+        calls.append(data)
+        if len(calls) == 1:
+            return envelope({"products": ["рис"]})
+        if len(calls) == 2:
+            return envelope({**FACTS, "carbs": "", "fat": "0"})
+        return envelope(dict.fromkeys(FACTS, ""))
+
+    monkeypatch.setattr(photo_api, "create_client", lambda: GeminiRecipeJsonClient("", "test", send))
+    assert api_client.post(URL, headers=access, content=PIXELS).status_code == 200
+    response = api_client.post(LABEL_URL, headers=access, content=PIXELS)
+    assert response.json() == {"facts": {"kcal": "123", "protein": "16,5", "fat": "0", "carbs": ""}}
+    assert response.headers["cache-control"] == "no-store"
+    assert api_client.post(LABEL_URL, headers=access, content=PIXELS).json() == {"facts": None}
+    assert api_client.post(LABEL_URL, headers=access, content=PIXELS).status_code == 429
+    assert len(calls) == 3
+    assert calls[1]["generationConfig"]["responseFormat"]["text"]["schema"] == LABEL_SCHEMA
+    text, image = calls[1]["contents"][0]["parts"]
+    assert text == {"text": "Перепиши значения КБЖУ с упаковки."}
+    assert image == {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(photo_png(PIXELS)).decode()}}
+    assert "photo@example.test" not in json.dumps(calls)
+    assert api_client.get("/api/recipes/history", headers=access).json() == []
+
+
+@pytest.mark.parametrize("changes", [
+    {"basis": "100ml"}, {"basis": "portion"}, {"basis": ""}, {"carbs": "3 г"},
+    {"kcal": "1001"}, {"kcal": "123 кДж"}, {"kcal": "1e2"}, {"fat": None},
+    {"fat": "0,0001"}, {"protein": False}, {"fat": "-5"}, {"fat": "90"},
+    {"name": "PRIVATE_NAME"}, {"protein": "менее 1"},
+])
+def test_bad_pack_never_passes_to_client(api_client, access, monkeypatch, changes):
+    monkeypatch.setenv("SMARTBITE_PHOTO_LABEL", "true")
+    monkeypatch.setattr(photo_api, "create_client", lambda: GeminiRecipeJsonClient(
+        "", "test", lambda *a, **k: envelope({**FACTS, **changes}),
+    ))
+    response = api_client.post(LABEL_URL, headers=access, content=PIXELS)
+    assert response.status_code == 503
+    assert "PRIVATE_NAME" not in response.text and "123" not in response.text
+
+
+def test_discard_repeated_keys_and_missing_values():
+    from app.application.photo_label import read_pack
+
+    class Fake:
+        def request_photo_json(self, *args, **kwargs):
+            return self.raw
+
+    client = Fake()
+    for client.raw in ['{"basis":"100g"}', '[]', json.dumps(FACTS)[:-1] + ', "fat":"2"}']:
+        with pytest.raises(ValueError):
+            read_pack(PIXELS, client)

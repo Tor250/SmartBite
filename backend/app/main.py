@@ -1447,8 +1447,13 @@ def _health_context_allowed() -> bool:
 class GenerationCapabilities(BaseModel):
     health_context_available: bool
     photo_input_available: bool
+    photo_label_available: bool
 
 
 @app.get("/api/generation/capabilities", response_model=GenerationCapabilities)
 def generation_capabilities():
-    return GenerationCapabilities(health_context_available=_health_context_allowed(), photo_input_available=photo_api.available())
+    return GenerationCapabilities(
+        health_context_available=_health_context_allowed(),
+        photo_input_available=photo_api.available(),
+        photo_label_available=photo_api.label_available(),
+    )

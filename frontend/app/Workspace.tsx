@@ -251,6 +251,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }, [token, email, currentSaveScope.route, recipe, recipeRequest]);
 
 
+  const [labelEnabled, setLabelEnabled] = useState(false);
   const [photoEnabled, setPhotoEnabled] = useState(false);
   const [photoSession, setPhotoSession] = useState(0);
   const recipeFlight = useRef<RecipeFlight | null>(null);
@@ -322,10 +323,11 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setNavigationTimezone(libraryTimezone());
     void api<ProviderOption[]>("/api/generation/options").then(setProviders).catch(() => {});
-    void api<{ health_context_available: boolean; photo_input_available?: boolean }>("/api/generation/capabilities")
+    void api<{ health_context_available: boolean; photo_input_available?: boolean; photo_label_available?: boolean }>("/api/generation/capabilities")
       .then(value => {
         setHealthContextAvailable(value.health_context_available);
         setPhotoEnabled(value.photo_input_available === true);
+        setLabelEnabled(value.photo_label_available === true);
       }).catch(() => {});
     const savedTheme = window.localStorage.getItem("smartbite-theme");
     if (savedTheme === "night") {
@@ -1049,7 +1051,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             {mode === "from_products" ? <label className="field edition-primary-field"><span>Из каких продуктов готовим?</span><textarea id="request-products" value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Картофель, яйца, зелень…" rows={2} maxLength={4000} required /></label> :
               <label className="field edition-primary-field"><span>Пожелания к рецепту</span><textarea id="recipe-wishes" value={wishes} maxLength={1000} rows={2} onChange={(event) => { setDescription(event.target.value); setPreferences(""); setContext(""); }} placeholder="Например: неострый ужин на двоих за полчаса" /></label>}
             {photoEnabled && token && authReady && !loading && mode === "from_products" &&
-              <PhotoInput key={photoSession} token={token} products={products}
+              <PhotoInput labelEnabled={labelEnabled} key={photoSession} token={token} products={products}
                 current={() => recipeFlightAlive.current && sameRecipeFlightScope(recipeFlightScope.current, currentRecipeFlightScope)
                   && storedRecipeFlightOwner(currentRecipeFlightScope)}
                 onChange={setProducts} />}
