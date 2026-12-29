@@ -12,6 +12,7 @@ import FeedbackReports from "./FeedbackReports";
 import RecipeLibrary from "./RecipeLibrary";
 import BookSuggestions from "./BookSuggestions";
 import CookingOptions from "./CookingOptions";
+import PhotoInput from "./PhotoInput";
 import RecipeFeedback from "./RecipeFeedback";
 import RecipeDifficulty from "./RecipeDifficulty";
 import DifficultyRange from "./DifficultyRange";
@@ -250,6 +251,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }, [token, email, currentSaveScope.route, recipe, recipeRequest]);
 
 
+  const [photoEnabled, setPhotoEnabled] = useState(false);
+  const [photoSession, setPhotoSession] = useState(0);
   const recipeFlight = useRef<RecipeFlight | null>(null);
   const recipeFlightAlive = useRef(false);
   const currentRecipeFlightScope: RecipeFlightScope = {
@@ -319,7 +322,11 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setNavigationTimezone(libraryTimezone());
     void api<ProviderOption[]>("/api/generation/options").then(setProviders).catch(() => {});
-    void api<{ health_context_available: boolean }>("/api/generation/capabilities").then((value) => setHealthContextAvailable(value.health_context_available)).catch(() => {});
+    void api<{ health_context_available: boolean; photo_input_available?: boolean }>("/api/generation/capabilities")
+      .then(value => {
+        setHealthContextAvailable(value.health_context_available);
+        setPhotoEnabled(value.photo_input_available === true);
+      }).catch(() => {});
     const savedTheme = window.localStorage.getItem("smartbite-theme");
     if (savedTheme === "night") {
       setTheme("night");
@@ -519,6 +526,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     window.sessionStorage.setItem("smartbite-token", result.access_token);
     window.sessionStorage.setItem("smartbite-email", result.email);
     setNeedsVerification(false);
+    setPhotoSession(n => n + 1);
     setToken(result.access_token);
     setEmail(result.email);
     setAccountOpen(false);
@@ -1040,6 +1048,11 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             </div>
             {mode === "from_products" ? <label className="field edition-primary-field"><span>Из каких продуктов готовим?</span><textarea id="request-products" value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Картофель, яйца, зелень…" rows={2} maxLength={4000} required /></label> :
               <label className="field edition-primary-field"><span>Пожелания к рецепту</span><textarea id="recipe-wishes" value={wishes} maxLength={1000} rows={2} onChange={(event) => { setDescription(event.target.value); setPreferences(""); setContext(""); }} placeholder="Например: неострый ужин на двоих за полчаса" /></label>}
+            {photoEnabled && token && authReady && !loading && mode === "from_products" &&
+              <PhotoInput key={photoSession} token={token} products={products}
+                current={() => recipeFlightAlive.current && sameRecipeFlightScope(recipeFlightScope.current, currentRecipeFlightScope)
+                  && storedRecipeFlightOwner(currentRecipeFlightScope)}
+                onChange={setProducts} />}
             {!((mode === "from_products" ? products : wishes).trim()) && <div className="edition-examples" role="group" aria-label="Примеры запроса">
               <span>Попробовать:</span>
               {requestExamples.map((example) => <button key={example} type="button" onClick={() => useRequestExample(example)}>{example}</button>)}

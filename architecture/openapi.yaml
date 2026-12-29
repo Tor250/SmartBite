@@ -346,6 +346,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/products/photo:
+    post:
+      summary: Черновик списка продуктов по снимку
+      operationId: recognize_products_api_products_photo_post
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        description: Ширина и высота uint16 BE (1–512), затем RGB8 по строкам.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Названия для проверки и ручного подтверждения
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [products]
+                properties:
+                  products:
+                    type: array
+                    maxItems: 24
+                    items: {type: string, maxLength: 64}
+        '404':
+          description: Распознавание отключено
+        '429':
+          description: Достигнут лимит или все слоты заняты
   /api/products/parse:
     post:
       tags:
@@ -1793,9 +1824,13 @@ components:
         health_context_available:
           type: boolean
           title: Health Context Available
+        photo_input_available:
+          type: boolean
+          title: Photo Input Available
       type: object
       required:
       - health_context_available
+      - photo_input_available
       title: GenerationCapabilities
     HTTPValidationError:
       properties:

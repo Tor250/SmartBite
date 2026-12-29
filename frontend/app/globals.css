@@ -1371,3 +1371,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .journal-shell .library-filter-bar .library-search { flex-basis: 100%; }
   .journal-shell .library-filter-pickers { grid-template-columns: minmax(0, 1fr); }
 }
+
+.photo-input { min-width: 0; align-self: stretch; }
+.photo-input section { display: grid; gap: .85rem; padding: 1rem; border: 1px solid currentColor; border-radius: 1rem; }
+.photo-input section > * { min-width: 0; max-width: 100%; }
+.photo-input p { margin: .25rem 0; line-height: 1.5; }
+.photo-input canvas { justify-self: center; display: block; width: auto; height: auto; max-height: 14rem; object-fit: contain; border-radius: .75rem; }
+.photo-input-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.photo-input input { max-width: 100%; font: inherit; }
+.photo-input .button { white-space: normal; height: auto; }

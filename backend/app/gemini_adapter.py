@@ -1,5 +1,6 @@
 """REST-адаптер Google Gemini для общего интерфейса генерации рецептов."""
 from contextlib import contextmanager
+import base64
 import json
 import os
 import random
@@ -158,6 +159,28 @@ class GeminiRecipeJsonClient:
             headers={"Content-Type": "application/json", "x-goog-api-key": self._api_key},
             method="POST",
         )
+
+    def request_photo_json(self, instruction: str, png: bytes, schema: dict) -> str:
+        """Одна попытка без истории и повторной отправки фотографии при ошибке."""
+        try:
+            request = self.for_schema(schema)._request(instruction, "Назови видимые продукты.")
+            body = json.loads(request.data)
+            body["contents"][0]["parts"].append({
+                "inlineData": {"mimeType": "image/png", "data": base64.b64encode(png).decode("ascii")},
+            })
+            request.data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            timeout = min(REQUEST_TIMEOUT_SECONDS, remaining_generation_seconds())
+            if timeout <= 0:
+                raise TimeoutError
+            raw = self._read_response(request, timeout)
+            if len(raw) > MAX_PROVIDER_RESPONSE_BYTES:
+                raise ValueError
+            return _response_text(json.loads(raw))
+        except HTTPError as error:
+            error.close()
+        except (URLError, OSError, ValueError, ProviderResponseError, RecursionError):
+            pass
+        raise RuntimeError("Не удалось распознать продукты на снимке.")
 
     def request_json(self, system_instruction: str, input_json: str) -> str:
         with self.recipe_session() as call:

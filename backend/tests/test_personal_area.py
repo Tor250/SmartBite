@@ -268,7 +268,10 @@ def test_provider_choices_do_not_expose_keys_and_reject_unconfigured(api_client,
 def test_server_blocks_health_transfer_even_if_profile_flag_was_saved(api_client, monkeypatch):
     monkeypatch.delenv("SMARTBITE_ALLOW_HEALTH_CONTEXT", raising=False)
     headers = auth(register(api_client)["access_token"])
-    assert api_client.get("/api/generation/capabilities").json() == {"health_context_available": False}
+    monkeypatch.delenv("SMARTBITE_PHOTO_INPUT", raising=False)
+    assert api_client.get("/api/generation/capabilities").json() == {
+        "health_context_available": False, "photo_input_available": False,
+    }
     assert api_client.put("/api/profile", headers=headers, json={"share_health_context": True}).status_code == 422
     profile = SimpleNamespace(preferences=[], exclusions=[], allergies=[], conditions=["синтетическая запись"], medications=[], use_preferences=True, learn_from_feedback=True, share_health_context=True)
     assert personal_context(profile, []).health_context == []

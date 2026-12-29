@@ -33,6 +33,7 @@ const PersonalDifficulty = () => null;
 const Profile = () => null;
 const Feedback = () => null;
 const Nutrition = () => null;
+const Photo = () => null;
 const PROFILE = { email: OWNER.email, preferences: [], exclusions: [], allergies: [], provider: "default",
   ai_review_enabled: false, save_history: false };
 function load(filename, dependencies = {}, globals = {}) {
@@ -123,7 +124,7 @@ function harness(options = {}) {
       const call = { url, init, token };
       calls.push(call);
       if (url === "/api/generation/options") return Promise.resolve(options.providers || []);
-      if (url === "/api/generation/capabilities") return Promise.resolve({ health_context_available: false });
+      if (url === "/api/generation/capabilities") return Promise.resolve({ health_context_available: false, photo_input_available: options.photo });
       if (url === "/api/profile") return Promise.resolve({ ...PROFILE, email: storage.get("smartbite-email") });
       if (url.startsWith("/api/recipes/page")) {
         if (typeof options.readHistory === "function") return options.readHistory(call);
@@ -139,6 +140,7 @@ function harness(options = {}) {
   dependencies["./RecipeDifficulty"] = { default: PersonalDifficulty };
   dependencies["./FeedbackDialog"] = { default: Feedback };
   dependencies["./NutritionPanel"] = { default: Nutrition };
+  dependencies["./PhotoInput"] = { default: Photo };
   const Workspace = load("Workspace.tsx", dependencies, {
     window, crypto: { randomUUID: nextKey }, navigator: { clipboard: { writeText: async () => {} } },
     document: { body: { dataset: {} }, getElementById: (id) => ({
@@ -1276,4 +1278,20 @@ test("Ошибка открытия видна в избранном; после
   await h.resolve(reads()[1], saved(41));
   assert.equal(new URL(h.navigations.at(-1), "https://synthetic.example.test").pathname, "/recipes/41");
   h.unmount();
+});
+
+test("Фото только при разрешении сервера и входе, в режиме из продуктов", async () => {
+  for (const options of [{}, {photo:true,owner:null}, {photo:true}]) {
+    const h = await ready(options);
+    await h.navigate("/");
+    const control = () => walk(h.render()).find(n => n.type === Photo);
+    assert.equal(!!control(), !!options.photo && options.owner !== null);
+    if (control()) {
+      assert.equal(control().props.token, OWNER.token);
+      assert.equal(control().props.current(), true);
+      await h.mood();
+      assert.equal(control(), undefined);
+    }
+    h.unmount();
+  }
 });

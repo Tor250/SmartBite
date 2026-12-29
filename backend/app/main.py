@@ -39,6 +39,7 @@ from .generation_runner import GenerationBusy, GenerationRunner, GenerationTimed
 from .models import OperationMetric, Profile, Recipe, RecipeIngredientRow, RecipeRating, User, utc_now
 from .observability import RequestLoggingMiddleware, configure_logging
 from .feedback_api import create_router as create_feedback_router
+from . import photo_api
 from .my_feedback_api import create_router as create_my_feedback_router
 from .saved_labels_api import create_router as create_saved_labels_router
 from .safety import check_ingredients
@@ -492,6 +493,7 @@ async def current_readonly_user(
 
 app.include_router(create_my_feedback_router(current_readonly_user))
 app.include_router(create_saved_labels_router(current_readonly_user))
+app.include_router(photo_api.create_router(current_readonly_user, generation_runner))
 
 
 def _feedback_preferences(db: Session, user_id: int, *, include_recent: bool = False) -> list[str]:
@@ -1444,8 +1446,9 @@ def _health_context_allowed() -> bool:
 
 class GenerationCapabilities(BaseModel):
     health_context_available: bool
+    photo_input_available: bool
 
 
 @app.get("/api/generation/capabilities", response_model=GenerationCapabilities)
 def generation_capabilities():
-    return GenerationCapabilities(health_context_available=_health_context_allowed())
+    return GenerationCapabilities(health_context_available=_health_context_allowed(), photo_input_available=photo_api.available())
