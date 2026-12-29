@@ -20,7 +20,7 @@ const hooks = { ...React, useState(initial) {
 const navigation = {
   usePathname: () => rendering.pathname,
   useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({ token: "synthetic-token" }),
+  useParams: () => ({ token: "A".repeat(32) }),
   useRouter: () => ({ push() {}, replace() {}, refresh() {} }),
 };
 
@@ -58,7 +58,7 @@ function load(filename) {
 
 function render(entry, pathname, options = {}) {
   Object.assign(rendering, { pathname, mode: "from_products", sharedResult: null,
-    shared: entry === "shared/[token]/page.tsx", stateIndex: 0 }, options);
+    shared: entry === "shared/[token]/SharedRecipeClient.tsx", stateIndex: 0 }, options);
   const before = networkCalls;
   const html = renderToStaticMarkup(React.createElement(load(path.join(app, entry)).default));
   assert.equal(networkCalls, before);
@@ -97,15 +97,15 @@ test("MVP: переход к форме доступен до обхода ша�
 
 for (const [label, result] of [
   ["загрузка", null],
-  ["ошибка", { token: "synthetic-token", attempt: 0, error: "Синтетическая ошибка" }],
-  ["рецепт", { token: "synthetic-token", attempt: 0, recipe: {
+  ["ошибка", { token: "A".repeat(32), attempt: 0, error: "Синтетическая ошибка" }],
+  ["рецепт", { token: "A".repeat(32), attempt: 0, recipe: {
     title: "Синтетический рецепт", estimated_difficulty: 2, preparation_time_minutes: 10,
     ingredients: [{ name: "рис", quantity: "100 г" }], steps: [{ instruction: "Сварите рис.", duration_minutes: 10 }],
     missing_products: [], warning: "Синтетическая проверка.",
   } }],
 ]) {
   test("Общая ссылка, " + label + ": цель перехода существует при любом состоянии", () => {
-    checkLandmark(render("shared/[token]/page.tsx", "/shared/synthetic-token", { sharedResult: result }), "shared-main");
+    checkLandmark(render("shared/[token]/SharedRecipeClient.tsx", "/shared/" + "A".repeat(32), { sharedResult: result }), "shared-main");
   });
 }
 
