@@ -1293,6 +1293,69 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .journal-shell .recipe-actions > .recipe-share { color: var(--olive-dark); }
 .edition-recipe-footer { display: grid; gap: 10px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
 .edition-recipe-footer:empty { display: none; }
+
+/* В режиме покупок отмечаются те же строки, что и при чтении рецепта. */
+.recipe-section.shopping { min-width: 0; overflow-wrap: anywhere; }
+.shopping-heading, .shopping-tools, .shopping-export {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.shopping-heading { justify-content: space-between; margin-block-end: 10px; }
+.journal-shell .recipe-result .shopping-heading h2, .shared-columns .shopping-heading h2 { margin: 0; }
+.shopping-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  max-width: 100%;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--olive-dark);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.shopping-toggle svg { flex: none; }
+.shopping-toggle span { font-size: 1.25rem; line-height: 1; }
+.shopping-toggle:is(:hover, [aria-expanded="true"]) { border-color: var(--olive); background: var(--selected-bg); }
+.shopping-hint { margin: 10px 0 0; color: var(--ink-muted); font-size: 1rem; line-height: 1.5; }
+.shopping-tools { margin-block: 8px; color: var(--olive-dark); }
+.shopping-tools button {
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+  cursor: pointer;
+}
+.recipe-section .shopping-items li { align-items: baseline; }
+.recipe-section .shopping-items li small { text-align: right; max-width: 46%; flex: 0 1 auto; }
+.journal-shell .recipe-result .shopping-items li:has(label),
+.shared-columns .shopping-items li:has(label) { padding: 0; }
+.shopping-items label {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 48px;
+  padding-block: 10px;
+  width: 100%;
+  min-width: 0;
+  cursor: pointer;
+}
+.shopping-items input { width: 1.15rem; height: 1.15rem; flex: none; align-self: center; margin: 0; accent-color: var(--olive); }
+.shopping-items label small { margin-inline-start: auto; }
+.shopping-items .shopping-marked :is(span, small) { color: var(--muted); text-decoration: line-through; }
+.shopping-export { margin-top: 16px; }
+.shopping-export .button { padding: 8px 14px; font-size: 1rem; }
+.shopping-export [role="status"] { color: var(--olive-dark); }
+.shopping-export textarea { width: 100%; min-width: 0; padding: 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--input-border); resize: vertical; }
+
 .edition-recipe-footer .recipe-warning { max-width: 68ch; margin: 0; }
 .journal-shell .edition-recipe-footer .recipe-delete { min-height: 44px; margin: 0; justify-self: end; color: var(--ink-muted); }
 .journal-shell .edition-recipe-footer .recipe-delete:is(:hover, :focus-visible) { color: var(--error-ink); }

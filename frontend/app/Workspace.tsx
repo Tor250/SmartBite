@@ -14,6 +14,7 @@ import BookSuggestions from "./BookSuggestions";
 import CookingOptions from "./CookingOptions";
 import RecipeFeedback from "./RecipeFeedback";
 import RecipeDifficulty from "./RecipeDifficulty";
+import RecipeIngredients from "./RecipeIngredients";
 import DifficultyRange from "./DifficultyRange";
 import OperationsReport from "./OperationsReport";
 import RecipePresented from "./RecipePresented";
@@ -169,6 +170,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [recipe, setRecipe] = useState<Recipe | null>(null);
   const [recipeRequest, setRecipeRequest] = useState<RecipeRequest | null>(null);
   const [recipeSection, setRecipeSection] = useState<RecipeSection>("cooking");
+  const [recipeVersion, setRecipeVersion] = useState(0);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
@@ -505,6 +507,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
 
   function resetRecipeSections() {
+    // У гостя смена рецепта не меняет ни URL, ни id. Отметки покупок относятся только к текущей версии.
+    setRecipeVersion(version => version + 1);
     setRecipeSection("cooking");
     setRefinement("adjust");
   }
@@ -1143,8 +1147,9 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
               <div className="edition-recipe-panels">
                 <div id="recipe-panel-cooking" hidden={recipeSection !== "cooking"}>
                   {!!recipe.input_products?.length && <p className="recipe-input-summary"><strong>Распознаны продукты:</strong> {recipe.input_products.join(", ")}</p>}
-                  {recipe.missing_products.length > 0 && <div className="missing-box"><strong>Можно докупить</strong><span>{recipe.missing_products.join(" · ")}</span></div>}
-                  <div className="result-columns"><div className="recipe-section"><h2 id="recipe-ingredients"><span aria-hidden="true">01</span> Ингредиенты</h2><ul>{recipe.ingredients.map((item, index) => <li key={`${item.name}-${index}`}><span>{item.name}</span>{item.quantity && <small>{item.quantity}</small>}</li>)}</ul></div>
+                  <div className="result-columns">
+                    <RecipeIngredients key={recipeVersion} ingredients={recipe.ingredients}
+                      missing={recipe.input_products?.length ? recipe.missing_products : undefined} />
                     <div className="recipe-section steps-section"><h2 id="recipe-steps"><span aria-hidden="true">02</span> Приготовление</h2><ol>{recipe.steps.map((step, index) => <li key={`${index}-${step.instruction}`}><i aria-hidden="true">{String(index + 1).padStart(2, "0")}</i><div>{step.instruction}{step.duration_minutes && <small>{step.duration_minutes} мин</small>}</div></li>)}</ol></div></div>
                   {recipe.equipment && recipe.equipment.length > 0 && <p className="recipe-footnote">Выбранные варианты приготовления: {recipe.equipment.join(", ")}</p>}
                   <p className="recipe-footnote">{recipe.review_status === "passed" ? "Проверки структуры, состава и дополнительная ИИ-проверка выполнены." : "Проверки структуры и состава выполнены. Дополнительная ИИ-проверка не запрашивалась."}</p>

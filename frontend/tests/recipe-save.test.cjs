@@ -50,6 +50,7 @@ function load(filename, dependencies = {}, globals = {}) {
   return exports;
 }
 const library = load("recipe-library.ts");
+const Ingredients = load("RecipeIngredients.tsx", { react: React, "./shopping-list": load("shopping-list.ts") }).default;
 function walk(value) {
   if (Array.isArray(value)) return value.flatMap(walk);
   return React.isValidElement(value) ? [value, ...walk(value.props.children)] : [];
@@ -109,7 +110,7 @@ function harness(options = {}) {
     location: { origin: "https://synthetic.example.test" },
   };
   const dependencies = {
-    "./SkipLink": load("SkipLink.tsx"),
+    "./SkipLink": load("SkipLink.tsx"), "./RecipeIngredients": { default: Ingredients },
     react: hooks, "./DifficultyRange": { default: Difficulty }, "./recipe-library": library, "./design-presets": { DEFAULT_DESIGN: "synthetic" },
     "./library-filters": load("library-filters.ts"), "./recipe-context": load("recipe-context.ts"),
     "./product-input": { PRODUCT_INPUT_HINT: "Укажите продукты через запятую." }, "./ProfilePage": { default: Profile, EMPTY_PROFILE: PROFILE },
@@ -178,6 +179,7 @@ function harness(options = {}) {
     account() { return walk(tree).find((node) => node.type === Account); },
     feedback() { return walk(tree).find((node) => node.type === Feedback); },
     nutrition() { return walk(tree).find((node) => node.type === Nutrition); },
+    ingredients() { return walk(tree).find((node) => node.type === Ingredients); },
     panel(section) { return walk(tree).find((node) => node.props.id === "recipe-panel-" + section); },
     refinement() { return walk(tree).find((node) => node.type === "textarea" && node.props.id === "refinement-comment"); },
     refinementModes() {
@@ -1275,5 +1277,29 @@ test("Ошибка открытия видна в избранном; после
   assert.doesNotMatch(h.html(), /Рецепт недоступен сейчас/);
   await h.resolve(reads()[1], saved(41));
   assert.equal(new URL(h.navigations.at(-1), "https://synthetic.example.test").pathname, "/recipes/41");
+  h.unmount();
+});
+
+test("Покупки используют запасы рецепта, сохраняются между разделами и сбрасываются для новой версии", async () => {
+  const h = await ready({ recipe: { ...recipe, mode: "preferences", missing_products: ["томат"],
+    ingredients: [...recipe.ingredients, { name: "томат", quantity: "1 шт." }] } });
+  const first = h.ingredients();
+  assert.equal(first.props.missing.join(), "томат");
+  assert.match(h.html(), /Можно докупить: томат/);
+  await h.click("Отзыв");
+  await h.click("Приготовление");
+  assert.equal(h.ingredients().key, first.key);
+  await h.refineAgain();
+  assert.notEqual(h.ingredients().key, first.key);
+  const next = h.ingredients().key;
+  await h.generateAgain();
+  assert.notEqual(h.ingredients().key, next);
+  h.unmount();
+});
+
+test("Без указанных запасов пустой список недостающих не означает, что всё уже дома", async () => {
+  const h = await ready({ owner: null, recipe: { ...recipe, mode: "preferences", input_products: [] } });
+  assert.equal(h.ingredients().props.missing, undefined);
+  assert.match(h.html(), /Список покупок/);
   h.unmount();
 });

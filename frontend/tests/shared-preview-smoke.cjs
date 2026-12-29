@@ -72,6 +72,8 @@ async function check() {
       assert.ok(!head.includes(token));
       assert.match(body, /<h1>Овощи &amp; рис/);
       assert.match(body, /100 г/);
+      assert.match(body, /Список покупок/);
+      assert.doesNotMatch(body, /type="checkbox"|Скопировать список/);
       assert.match(body, /Нарежьте морковь\./);
       assert.doesNotMatch(body, /Открываем рецепт/);
     }

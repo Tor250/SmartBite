@@ -17,6 +17,7 @@ let uuidSequence = 0;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const AccountStub = () => React.createElement("p", null, "Форма входа");
 const ActionsStub = () => React.createElement("p", null, "Сохранение рецепта");
+const Ingredients = load("RecipeIngredients.tsx", { "./shopping-list": load("shopping-list.ts", {}, {}, true) });
 
 function load(filename, dependencies, globals = {}, named = false) {
   const source = readFileSync(path.join(__dirname, "../app", filename), "utf8");
@@ -105,6 +106,7 @@ function harness(options = {}) {
     "next/navigation": { useParams: () => ({ token: share }), useRouter: () => ({ push: (href) => navigations.push(href) }) },
     "./AccountAccess": { default: AccountStub },
     "../../SharedRecipeActions": { default: ActionsStub },
+    "../../RecipeIngredients": { default: Ingredients },
     "../../design-presets": { DEFAULT_DESIGN: "synthetic-design" },
     "../../recipe-context": { DIFFICULTY: ["Легко", "Несложно", "Средне", "Сложно", "Очень сложно"] },
   };
@@ -144,6 +146,7 @@ function harness(options = {}) {
     storage, storageFailure, calls, navigations, render, settle,
     get writes() { return writes; },
     html: () => renderToStaticMarkup(tree),
+    ingredients: () => walk(tree).find(node => node.type === Ingredients),
     button(label) {
       const node = walk(tree).find((node) => node.type === "button" && text(node) === label);
       assert.ok(node, "Нет кнопки: " + label);
@@ -562,4 +565,16 @@ test("При временном сбое SSR клиент пробует пуб�
   await page.click("Попробовать ещё раз");
   await page.resolve(1, publicRecipe());
   assert.match(page.html(), /Рис с томатом/);
+});
+
+test("Получатель ссылки составляет список из всех ингредиентов независимо от запасов автора", async () => {
+  const page = harness({ page: true });
+  await page.settle();
+  await page.resolve(0, publicRecipe({ missing_products: ["PRIVATE_AUTHOR_MISSING"],
+    input_products: ["PRIVATE_AUTHOR_STOCK"] }));
+  assert.equal(page.ingredients().props.missing, undefined);
+  assert.match(page.html(), /Список покупок/);
+  assert.match(page.html(), /100 г/);
+  assert.doesNotMatch(page.html(), /PRIVATE_AUTHOR/);
+  page.unmount();
 });
