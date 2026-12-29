@@ -12,6 +12,7 @@ import FeedbackReports from "./FeedbackReports";
 import RecipeLibrary from "./RecipeLibrary";
 import BookSuggestions from "./BookSuggestions";
 import CookingOptions from "./CookingOptions";
+import { blankPrice, budgetForm, displayPrice, type PriceRow } from "./purchase-budget";
 import RecipeFeedback from "./RecipeFeedback";
 import RecipeDifficulty from "./RecipeDifficulty";
 import DifficultyRange from "./DifficultyRange";
@@ -156,6 +157,12 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState("");
   const [first, setFirst] = useState<string[]>([]);
   const [maxMinutes, setMaxMinutes] = useState("");
+  const [prices, setPrices] = useState<PriceRow[]>([]);
+  const [limit, setLimit] = useState("");
+  const clearPrices = () => { setPrices([]); setLimit(""); };
+  const editPrice = (index: number, patch: Partial<PriceRow>) => {
+    setPrices(rows => rows.map((row, i) => i === index ? { ...row, ...patch } : row));
+  };
   const pantry = [...new Set(products.split(/[,;\n]+/).map(x => x.trim())
     .filter(x => x.length > 0 && x.length <= 100 && !/^(?:вода|кипяток)$/i.test(x)))].slice(0, 40);
   const required = mode === "from_products" ? first.filter(x => pantry.includes(x)) : [];
@@ -468,7 +475,15 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     let feedbackFlight: typeof lastGeneration.current = null;
     try {
       const payload = requestPayload();
+      const priced = mode === "preferences" && prices.length > 0;
+      const budget = priced ? budgetForm(limit, prices) : null;
+      if (priced && !budget) {
+        setError("Проверьте лимит, названия без повторов и цены до копеек. Размер упаковки укажите целым числом.", false);
+        setRequestPanel("options");
+        return;
+      }
       const limits = {
+        ...(budget ? { purchase_budget: budget } : {}),
         ...(required.length ? { use_first: required } : {}),
         ...(maxMinutes ? { max_minutes: Number(maxMinutes) } : {}),
       };
@@ -528,7 +543,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     window.sessionStorage.setItem("smartbite-token", result.access_token);
     window.sessionStorage.setItem("smartbite-email", result.email);
     setNeedsVerification(false);
-    setToken(result.access_token);
+    clearPrices(); setToken(result.access_token);
     setEmail(result.email);
     setAccountOpen(false);
     const pending = pendingRecipeImport(window.sessionStorage, result.email);
@@ -598,7 +613,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     router.push(destination);
     setProfileExclusions("");
     setRequestExclusions("");
-    setProducts(""); setFirst([]); setMaxMinutes("");
+    setProducts(""); setFirst([]); setMaxMinutes(""); clearPrices();
     setDescription("");
     setContext("");
     setReview("");
@@ -857,7 +872,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setProvider(source.provider ?? "default");
     setMode(source.mode); setPreferences(source.preferences.join(", "));
     setRequestExclusions(source.exclusions.join(", ")); setProducts(source.products.join(", "));
-    setDescription(source.description ?? ""); setFirst([]); setMaxMinutes("");
+    setDescription(source.description ?? ""); setFirst([]); setMaxMinutes(""); clearPrices();
     const savedContext = readRecipeContext(source.request_context, source.difficulty, { minimum: source.difficulty_min, maximum: source.difficulty_max });
     setDifficultyMin(savedContext.min); setDifficultyMax(savedContext.max);
     setEquipment(source.equipment); setContext(savedContext.text);
@@ -1065,7 +1080,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
                   Аллергии и ограничения{(requestExclusions.trim() || token && profileExclusions.trim()) && <small>указаны</small>}
                 </button>
                 <button type="button" aria-expanded={requestPanel === "options"} aria-controls="request-panel-options" onClick={() => toggleRequestPanel("options")}>
-                  <span>{mode === "from_products" ? "Пожелания и настройки" : "Настройки"}</span><small>Сложность: {activeDifficulty.toLowerCase()}{required.length ? " · в первую очередь: " + required.length : ""}{maxMinutes && " · до " + maxMinutes + " мин"}</small>
+                  <span>{mode === "from_products" ? "Пожелания и настройки" : "Настройки"}</span><small>Сложность: {activeDifficulty.toLowerCase()}{required.length ? " · в первую очередь: " + required.length : ""}{maxMinutes && " · до " + maxMinutes + " мин"}{mode === "preferences" && !!prices.length && " · бюджет"}</small>
                 </button>
                 {mode === "preferences" && <button type="button" aria-expanded={requestPanel === "products"} aria-controls="request-panel-products" onClick={() => toggleRequestPanel("products")}>
                   Продукты дома{products.trim() && <small>указаны</small>}
@@ -1108,6 +1123,34 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
                   </select>
                   <small>Оценка времени и выбор обязательных продуктов действуют только для этого подбора.</small>
                 </label>
+                {mode === "preferences" && <fieldset className="use-first budget-setup">
+                  <legend>Сколько можно потратить на докупку</legend>
+                  {!prices.length
+                    ? <button className="text-button" type="button" onClick={() => setPrices([blankPrice()])}>Указать лимит и цены</button>
+                    : <>
+                      <p>Укажите, что готовы купить. В «Что уже есть» перечислите то, чего хватит на блюдо, без количества. Обычная вода бесплатна. Если товар есть в обоих списках, учтём покупку целиком.</p>
+                      <label className="field"><span>До скольких рублей</span><input id="purchase-limit" inputMode="decimal" maxLength={10}
+                        value={limit} placeholder="500" onChange={event => setLimit(event.target.value)} /></label>
+                      {prices.map((row, i) => <fieldset className="budget-price" key={i}>
+                        <legend>Упаковка {i + 1}</legend>
+                        <label className="field"><span>Продукт</span><input id={`purchase-name-${i}`} maxLength={60}
+                          value={row.name} placeholder="Рис" onChange={event => editPrice(i, { name: event.target.value })} /></label>
+                        <label className="field"><span>В упаковке</span><input id={`purchase-size-${i}`} inputMode="numeric" maxLength={6}
+                          value={row.size} placeholder="400" onChange={event => editPrice(i, { size: event.target.value })} /></label>
+                        <label className="field"><span>Единицы</span><select id={`purchase-unit-${i}`} value={row.unit}
+                          onChange={event => editPrice(i, { unit: event.target.value })}>
+                          <option>г</option><option>мл</option><option>шт</option>
+                        </select></label>
+                        <label className="field"><span>Цена, ₽</span><input id={`purchase-price-${i}`} inputMode="decimal" maxLength={10}
+                          value={row.price} placeholder="89,90" onChange={event => editPrice(i, { price: event.target.value })} /></label>
+                        {prices.length > 1 && <button className="text-button" type="button" onClick={() => setPrices(prices.filter((_, n) => n !== i))}>Убрать</button>}
+                      </fieldset>)}
+                      <div>{prices.length < 12 && <button className="text-button" type="button"
+                        onClick={() => setPrices([...prices, blankPrice()])}>Ещё товар</button>}
+                        <button className="text-button" type="button" onClick={clearPrices}>Убрать лимит и цены</button></div>
+                      <small>Цены и лимит получит генератор. Сверяем в целых упаковках только при первом подборе. Фактический чек может отличаться.</small>
+                    </>}
+                </fieldset>}
                 <div className="edition-setting-grid">
                   <div className="field range-field"><div className="field-title"><span>Сложность</span><strong>{activeDifficulty}</strong></div><DifficultyRange minimum={difficultyMin} maximum={difficultyMax} onChange={(minimum, maximum) => { setDifficultyMin(minimum); setDifficultyMax(maximum); }} /><div className="range-ends"><span>Легко</span><span>Сложно</span></div></div>
                   <div className="field"><label htmlFor="request-provider">Генератор</label><select id="request-provider" value={provider} onChange={(event) => setProvider(event.target.value as ProviderName)}>{providers.map((value) => <option key={value.id} value={value.id} disabled={!value.available}>{value.name}{value.available ? "" : " — не подключён"}</option>)}</select></div>
@@ -1153,6 +1196,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
             <div className="edition-recipe-heading">
               <div className="result-topline">
                 {recipe.generator !== "ai" && <span className="result-label">ДЕМО-РЕЖИМ</span>}
+                {recipe.purchase_kopecks != null && <span className="time-badge">Докупить по вашим ценам: {displayPrice(recipe.purchase_kopecks)}</span>}
                 {recipe.preparation_time_minutes && <span className="time-badge">{recipe.preparation_time_minutes} мин</span>}
                 {readingDifficulty != null && <span className="edition-difficulty">Сложность: {DIFFICULTY[readingDifficulty - 1]}{recipe.personal_difficulty != null ? " (ваша оценка)" : ""}</span>}
               </div>

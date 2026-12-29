@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .auth_service import resolve_session
 from .account_api import router as account_router
+from .application.purchase_budget import Budget, Offer
 from .application.recipes import (
     GenerateRecipeCommand,
     requested_difficulty_range,
@@ -142,7 +143,25 @@ class ProductSelection(BaseModel):
         return self
 
 
+class PackPrice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=60)
+    size: int = Field(strict=True, ge=1, le=100_000)
+    unit: Literal["г", "мл", "шт"]
+    price_kopecks: int = Field(strict=True, ge=1, le=100_000_000)
+
+
+class PurchaseBudget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_kopecks: int = Field(strict=True, ge=1, le=100_000_000)
+    offers: list[PackPrice] = Field(min_length=1, max_length=12)
+
+    def as_budget(self) -> Budget:
+        return Budget(self.max_kopecks, tuple(Offer(**p.model_dump()) for p in self.offers))
+
+
 class GenerateRequest(DifficultySelection, ProductSelection):
+    purchase_budget: PurchaseBudget | None = None
     use_first: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default_factory=list, max_length=5)
     max_minutes: int | None = Field(default=None, ge=1, le=1440, strict=True)
     mode: Literal["from_products", "preferences"]
@@ -157,6 +176,7 @@ class GenerateRequest(DifficultySelection, ProductSelection):
 
 
 class MvpGenerateRequest(DifficultySelection, ProductSelection):
+    purchase_budget: PurchaseBudget | None = None
     use_first: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default_factory=list, max_length=5)
     max_minutes: int | None = Field(default=None, ge=1, le=1440, strict=True)
     provider: ProviderName = "default"
@@ -191,6 +211,7 @@ class StepResponse(BaseModel):
 
 
 class MvpRecipeResponse(BaseModel):
+    purchase_kopecks: int | None = None
     input_products: list[str] = Field(default_factory=list)
     difficulty_min: int | None = None
     difficulty_max: int | None = None
@@ -303,6 +324,7 @@ class AnalyticsResponse(BaseModel):
 
 
 class RecipeResponse(BaseModel):
+    purchase_kopecks: int | None = None
     availability: Literal["available", "blocked", "check_unavailable"] = "available"
     difficulty_min: int | None = None
     difficulty_max: int | None = None
@@ -619,6 +641,7 @@ async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request
             products=[item.strip() for item in request.products if item.strip()],
             products_text=request.products_text,
             use_first=tuple(request.use_first), max_minutes=request.max_minutes,
+            purchase_budget=request.purchase_budget.as_budget() if request.purchase_budget else None,
             description=request.description.strip() if request.description else None,
             preferences=[item.strip() for item in request.preferences if item.strip()],
             exclusions=[item.strip() for item in request.exclusions if item.strip()],
@@ -628,7 +651,7 @@ async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request
             request_context=request.request_context,
             ai_review_enabled=request.ai_review_enabled,
         )
-        candidate = await measured_run(db, stats_user, generation_runner, generate_recipe_use_case, command, chosen_generator, chosen_reviewer, receipt=receipt, diagnostic_input=request.model_dump())
+        candidate = await measured_run(db, stats_user, generation_runner, generate_recipe_use_case, command, chosen_generator, chosen_reviewer, receipt=receipt, diagnostic_input=request.model_dump(exclude={"purchase_budget"}))
     except GenerationBusy:
         return JSONResponse(
             status_code=503,
@@ -684,6 +707,7 @@ async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request
             },
         )
     response = MvpRecipeResponse(
+        purchase_kopecks=candidate.purchase_kopecks,
         input_products=candidate.input_products or [],
         presentation_receipt=receipt.value,
         mode=request.mode,
@@ -789,6 +813,7 @@ async def generate_recipe(
                 products=products,
                 products_text=request.products_text,
                 use_first=tuple(request.use_first), max_minutes=request.max_minutes,
+                purchase_budget=request.purchase_budget.as_budget() if request.purchase_budget else None,
                 description=description,
                 preferences=preferences + [item.strip() for item in request.preferences if item.strip()],
                 exclusions=exclusions + [item.strip() for item in request.exclusions if item.strip()],
@@ -800,7 +825,7 @@ async def generate_recipe(
                 health_context=personal.health_context,
                 provider=provider,
             ),
-            chosen_generator, chosen_reviewer, receipt=receipt, diagnostic_input=request.model_dump(),
+            chosen_generator, chosen_reviewer, receipt=receipt, diagnostic_input=request.model_dump(exclude={"purchase_budget"}),
         )
     except RecipeSafetyCheckError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
@@ -842,11 +867,13 @@ async def generate_recipe(
     )
     if profile and not profile.save_history:
         recipe.is_saved = False
-        return recipe_response(recipe, presentation_receipt=receipt.value)
-    db.add(recipe)
-    db.commit()
-    db.refresh(recipe)
-    return recipe_response(recipe, presentation_receipt=receipt.value)
+    else:
+        db.add(recipe)
+        db.commit()
+        db.refresh(recipe)
+    response = recipe_response(recipe, presentation_receipt=receipt.value)
+    response.purchase_kopecks = candidate.purchase_kopecks
+    return response
 
 
 @app.get("/api/recipes/recommendations", response_model=BookRecommendationsResponse)

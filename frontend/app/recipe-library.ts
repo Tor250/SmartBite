@@ -1,4 +1,5 @@
 export type Recipe = {
+  purchase_kopecks?: number | null;
   availability?: "available" | "blocked" | "check_unavailable";
   created_at?: string | null;
   presentation_receipt?: string | null;

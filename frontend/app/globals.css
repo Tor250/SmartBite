@@ -1379,3 +1379,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .use-first .button { min-height: 44px; padding: .48rem .85rem; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 .use-first .button[aria-pressed=true] { border-color: var(--olive-dark); color: var(--ink); background: var(--selected-bg); }
 .use-first .button[aria-pressed=true]::before { content: "✓ "; }
+
+.budget-setup { display: grid; gap: .75rem; min-width: 0; }
+.budget-setup p { margin: 0; font-size: 1rem; line-height: 1.45; color: var(--ink-muted); }
+.budget-setup .budget-price {
+  display: grid; gap: .6rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr));
+  min-width: 0; padding: .8rem; border: 1px solid var(--input-border); border-radius: .9rem;
+}
+.budget-setup .budget-price .field { min-width: 0; margin: 0; }
+.budget-setup .budget-price :is(input, select) { width: 100%; min-width: 0; }
+.budget-setup .text-button { justify-self: start; }

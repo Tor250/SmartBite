@@ -7,6 +7,7 @@ from ..generator import (
     RecipeGenerationError, is_valid_quantity, recipe_call,
 )
 from ..product_source import interpreted_products
+from .purchase_budget import Budget, BudgetError, budget_hint, purchase_cost
 from ..cooking_water import is_plain_water, unlisted_water_use
 from ..food_catalog import SHORT_NAMES
 from ..food_terms import NUTS
@@ -81,6 +82,7 @@ class GenerateRecipeCommand:
     products_text: str | None = None
     use_first: tuple[str, ...] = ()
     max_minutes: int | None = None
+    purchase_budget: Budget | None = None
 
 
 @dataclass(frozen=True)
@@ -98,6 +100,7 @@ class GeneratedRecipe:
     difficulty_min: int | None = None
     difficulty_max: int | None = None
     input_products: list[str] | None = None
+    purchase_kopecks: int | None = None
 
 
 def _checked_draft(draft: RecipeDraft, command: GenerateRecipeCommand,
@@ -318,6 +321,12 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
             raise RecipeRequestError("Укажите общее время от 1 до 1440 минут.")
         description = (description or "") + f"\nПодбери блюдо с общим временем до {command.max_minutes} минут включительно. Укажи preparation_time_minutes."
 
+    if command.purchase_budget is not None:
+        try:
+            description = (description or "") + budget_hint(command.purchase_budget, command.mode)
+        except BudgetError as error:
+            raise RecipeRequestError(str(error)) from error
+
     with recipe_call(generator) as (active, correct):
         if products_text:
             generate_from_text = getattr(active, "generate_from_text", None)
@@ -355,7 +364,15 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
             ingredients, steps = _checked_draft(draft, command, inventory)
 
     _check_limits(command, products, selected, ingredients, draft)
+    cost = None
+    purchased = set()
+    if command.purchase_budget is not None:
+        try:
+            cost, purchased = purchase_cost(command.purchase_budget, ingredients, products)
+        except BudgetError as error:
+            raise RecipeRequestError(str(error)) from error
     candidate = GeneratedRecipe(
+        purchase_kopecks=cost,
         input_products=products,
         title=draft.title.strip(),
         ingredients=ingredients,
@@ -363,8 +380,9 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         steps=[RecipeStep(step.instruction.strip(), step.duration_minutes) for step in steps],
         missing_products=list(dict.fromkeys(
             item.name for item in ingredients
-            if command.mode == "preferences" and products and not is_plain_water(item.name)
-            and (canonical_name(item.name) or normalize_ingredient_name(item.name)) not in inventory
+            if command.mode == "preferences" and not is_plain_water(item.name)
+            and (item.name in purchased if command.purchase_budget is not None else
+                 products and (canonical_name(item.name) or normalize_ingredient_name(item.name)) not in inventory)
         )),
         difficulty=command.difficulty,
         difficulty_min=command.difficulty_min, difficulty_max=command.difficulty_max,

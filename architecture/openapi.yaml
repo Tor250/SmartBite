@@ -1691,8 +1691,33 @@ components:
       - source_url
       - kind
       title: Food
+    PackPrice:
+      type: object
+      additionalProperties: false
+      required: [name, size, unit, price_kopecks]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 60}
+        size: {type: integer, minimum: 1, maximum: 100000}
+        unit: {type: string, enum: [г, мл, шт]}
+        price_kopecks: {type: integer, minimum: 1, maximum: 100000000}
+    PurchaseBudget:
+      type: object
+      additionalProperties: false
+      required: [max_kopecks, offers]
+      properties:
+        max_kopecks: {type: integer, minimum: 1, maximum: 100000000}
+        offers:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/PackPrice'
     GenerateRequest:
       properties:
+        purchase_budget:
+          anyOf:
+          - $ref: '#/components/schemas/PurchaseBudget'
+          - type: 'null'
         products:
           items:
             type: string
@@ -1911,6 +1936,10 @@ components:
       title: ModeSettings
     MvpGenerateRequest:
       properties:
+        purchase_budget:
+          anyOf:
+          - $ref: '#/components/schemas/PurchaseBudget'
+          - type: 'null'
         products:
           items:
             type: string
@@ -2021,6 +2050,12 @@ components:
       title: MvpGenerateRequest
     MvpRecipeResponse:
       properties:
+        purchase_kopecks:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Purchase Kopecks
+          description: Только результат подбора с разовым лимитом, без сохранения цены
         input_products:
           items:
             type: string
@@ -2759,6 +2794,12 @@ components:
       title: RecipePage
     RecipeResponse:
       properties:
+        purchase_kopecks:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Purchase Kopecks
+          description: Только результат подбора с разовым лимитом, без сохранения цены
         difficulty_min:
           anyOf:
           - type: integer

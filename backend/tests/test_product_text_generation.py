@@ -300,3 +300,71 @@ def test_oat_products_must_not_cover_each_other():
     provider = Provider(payload(source=names, names=[names[1]]))
     with pytest.raises(RecipeRequestError, match="Не все выбранные"):
         generate_recipe(command(products_text=", ".join(names), use_first=(names[0],)), StructuredRecipeGenerator(provider))
+
+
+def _budget(maximum=9990):
+    return {"max_kopecks": maximum, "offers": [{"name": "рис", "unit": "г", "size": 400, "price_kopecks": 9990}]}
+
+
+@pytest.mark.parametrize("account", [True, False])
+def test_limit_checked_before_account_history_and_presentation(api_client, monkeypatch, account):
+    headers = authenticated(api_client) if account else {}
+    endpoint = "/api/recipes/generate" if account else "/api/v1/recipes/generate"
+    provider = Provider(payload(source=[], names=["рис"]))
+    monkeypatch.setattr(main, "generator", StructuredRecipeGenerator(provider))
+    body = {"mode": "preferences", "description": "Ужин", "purchase_budget": _budget(9989)}
+    refused = api_client.post(endpoint, headers=headers, json=body)
+    assert refused.status_code == 422 and "превышает" in refused.text.lower()
+    if account:
+        assert api_client.get("/api/recipes/history", headers=headers).json() == []
+    body["purchase_budget"] = _budget()
+    accepted = api_client.post(endpoint, headers=headers, json=body)
+    assert accepted.status_code == 200, accepted.text
+    recipe = accepted.json()
+    assert recipe["purchase_kopecks"] == 9990
+    assert recipe["missing_products"] == ["рис"]
+    assert len(provider.calls) == 2
+    assert "9990" in provider.calls[-1][1]["description"]
+    if account:
+        stored = api_client.get(f"/api/recipes/{recipe['id']}", headers=headers).json()
+        assert stored.get("purchase_kopecks") is None
+        assert "9990" not in json.dumps(stored, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("patch", [
+    {"max_kopecks": 0}, {"max_kopecks": True}, {"offers": []}, {"offers": [{"price_kopecks": 1}]},
+    {"offers": [{**_budget()["offers"][0], "size": "30"}]}, {"offers": _budget()["offers"] * 2},
+    {"offers": [{**_budget()["offers"][0], "unit": "кг"}]}, {"offers": [{**_budget()["offers"][0], "price_kopecks": -1}]},
+])
+def test_invalid_quote_not_sent(api_client, monkeypatch, patch):
+    provider = Provider()
+    monkeypatch.setattr(main, "generator", StructuredRecipeGenerator(provider))
+    response = api_client.post("/api/v1/recipes/generate", json={
+        "mode": "preferences", "description": "Ужин", "purchase_budget": {**_budget(), **patch},
+    })
+    assert response.status_code == 422
+    assert not provider.calls
+
+
+def test_home_products_not_billed_and_missing_price_not_assumed_free():
+    from app.application.purchase_budget import Budget, Offer
+
+    budget = Budget(9990, (Offer("рис", 400, "г", 9990),))
+    req = command(mode="preferences", products=["томат"], products_text=None, purchase_budget=budget)
+    meal = generate_recipe(req, StructuredRecipeGenerator(Provider(payload(source=["томат"]))))
+    assert meal.purchase_kopecks == 9990
+    assert meal.missing_products == ["рис"]
+    with pytest.raises(RecipeRequestError, match="без цены"):
+        generate_recipe(req, StructuredRecipeGenerator(Provider(payload(source=["томат"], names=["гречка"]))))
+    with pytest.raises(RecipeRequestError, match="По настроению"):
+        generate_recipe(command(purchase_budget=budget), StructuredRecipeGenerator(Provider()))
+
+
+def test_budget_does_not_override_exclusions():
+    from app.application.purchase_budget import Budget, Offer
+
+    req = command(mode="preferences", products_text=None, exclusions=["рис"],
+                  purchase_budget=Budget(1000, (Offer("рис", 400, "г", 100),)))
+    with pytest.raises(RecipeRequestError) as caught:
+        generate_recipe(req, StructuredRecipeGenerator(Provider(payload(source=[], names=["рис"]))))
+    assert "лимит" not in str(caught.value)

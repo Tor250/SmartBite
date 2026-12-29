@@ -110,7 +110,7 @@ function harness(options = {}) {
   };
   const dependencies = {
     "./SkipLink": load("SkipLink.tsx"),
-    react: hooks, "./DifficultyRange": { default: Difficulty }, "./recipe-library": library, "./design-presets": { DEFAULT_DESIGN: "synthetic" },
+    react: hooks, "./DifficultyRange": { default: Difficulty }, "./recipe-library": library, "./purchase-budget": load("purchase-budget.ts"), "./design-presets": { DEFAULT_DESIGN: "synthetic" },
     "./library-filters": load("library-filters.ts"), "./recipe-context": load("recipe-context.ts"),
     "./product-input": { PRODUCT_INPUT_HINT: "Укажите продукты через запятую." }, "./ProfilePage": { default: Profile, EMPTY_PROFILE: PROFILE },
     "./AccountDialog": { default: ({ children }) => children },
@@ -1298,5 +1298,47 @@ test("Разовые обязательные продукты берутся и
   assert.equal(body.max_minutes, 20);
   assert.deepEqual(body.exclusions, []);
   assert.equal(body.products_text, "рис, морковь");
+  h.unmount();
+});
+
+test("Бюджет: копейки, целые упаковки, разные товары и неполные строки", () => {
+  const { blankPrice, budgetForm, displayPrice } = load("purchase-budget.ts");
+  const row = { ...blankPrice(), name: " Рис  белый ", price: "99,90", size:"400" };
+  assert.deepEqual(JSON.parse(JSON.stringify(budgetForm("200",[row]))), {
+    max_kopecks:20000, offers:[{name:"Рис белый", size:400, unit:"г", price_kopecks:9990}],
+  });
+  assert.equal(displayPrice(1055),"10,55 ₽");
+  assert.equal(displayPrice(0),"0 ₽");
+  for (const bad of ["", "0", "0.001", "-1", "1e2", "1000001", "1,23₽"])
+    assert.equal(budgetForm(bad,[row]),null);
+  for (const patch of [{size:"1.2"}, {price:"-55"}, {unit:"кг"}, {name:""}]) {
+    assert.equal(budgetForm("30",[{...row,...patch}]),null);
+  }
+  assert.equal(budgetForm("30",[row,{...row,name:"рис белый"}]),null);
+});
+
+test("Разовый лимит уходит в первичный подбор отдельными числами после заполнения всех цен", async () => {
+  const h = await ready({owner:null, storage:new Map()});
+  await h.navigate("/"); await h.mood();
+  h.wishes().props.onChange({ target: { value: "Плов" } }); await h.settle();
+  await h.click("Указать лимит и цены");
+  const write = async (id,value) => {
+    walk(h.render()).find(n => n.props.id === id).props.onChange({target:{value}}); await h.settle();
+  };
+  await write("purchase-limit","500");
+  void h.form().props.onSubmit({preventDefault(){}}); await h.settle();
+  assert.ok(!h.calls.some(c => c.url === "/api/v1/recipes/generate"));
+  await write("purchase-name-0","Рис");
+  await write("purchase-size-0","400");
+  await write("purchase-price-0","75,30");
+  void h.form().props.onSubmit({preventDefault(){}}); await h.settle();
+  const call = h.calls.findLast(c => c.url === "/api/v1/recipes/generate");
+  const data = JSON.parse(call.init.body);
+  assert.deepEqual(data.purchase_budget,{max_kopecks:50000,offers:[{name:"Рис",size:400,unit:"г",price_kopecks:7530}]});
+  assert.equal(data.description,"Плов");
+  await h.resolve(call, { ...recipe, mode:"preferences", purchase_kopecks:7530 });
+  assert.equal(h.navigations.at(-1), "/recipes/current");
+  await h.navigate(h.navigations.at(-1));
+  assert.match(h.html(), /Докупить по вашим ценам: 75,30 ₽/);
   h.unmount();
 });
