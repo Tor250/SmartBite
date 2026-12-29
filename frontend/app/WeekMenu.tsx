@@ -187,7 +187,7 @@ function Planner({ token, choices, onOpen }: Props) {
       <h3>Покупки на неделю</h3>
       <p>Без уже приготовленных блюд. Отметьте запасы вручную.</p>
       {list.unavailable > 0 && <p role="status">Неполный список: пропущено недоступных блюд — {list.unavailable}.</p>}
-      {list.items.length ? <RecipeIngredients key={JSON.stringify([week, list.items])} ingredients={list.items} /> :
+      {list.items.length ? <RecipeIngredients key={JSON.stringify([week, list.items])} ingredients={list.items} incomplete={list.unavailable > 0} /> :
         !list.unavailable && <p>Все блюда приготовлены.</p>}
     </div>}
   </div>;

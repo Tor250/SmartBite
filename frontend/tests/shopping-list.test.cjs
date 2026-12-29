@@ -50,6 +50,7 @@ function load(hooks, clipboard) {
   vm.runInNewContext(component, { exports, navigator: { clipboard },
     require(name) {
       if (name === "./shopping-list") return logic;
+      if (name === "./ShoppingCost") return { default: () => null };
       if (name === "react") return hooks;
       if (name === "react/jsx-runtime") return require(name);
       throw new Error("Неожиданный импорт: " + name);

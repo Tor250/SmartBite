@@ -17,7 +17,7 @@ let uuidSequence = 0;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const AccountStub = () => React.createElement("p", null, "Форма входа");
 const ActionsStub = () => React.createElement("p", null, "Сохранение рецепта");
-const Ingredients = load("RecipeIngredients.tsx", { "./shopping-list": load("shopping-list.ts", {}, {}, true) });
+const Ingredients = load("RecipeIngredients.tsx", { "./ShoppingCost": { default: () => null }, "./shopping-list": load("shopping-list.ts", {}, {}, true) });
 
 function load(filename, dependencies, globals = {}, named = false) {
   const source = readFileSync(path.join(__dirname, "../app", filename), "utf8");

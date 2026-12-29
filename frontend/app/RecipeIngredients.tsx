@@ -1,16 +1,18 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import ShoppingCost from "./ShoppingCost";
 import { initialMarks, shoppingText, type Ingredient } from "./shopping-list";
 
 type Props = {
   ingredients: readonly Ingredient[];
   missing?: readonly string[];
+  incomplete?: boolean;
 };
 
-export default function RecipeIngredients({ ingredients, missing }: Props) {
+export default function RecipeIngredients({ ingredients, missing, incomplete }: Props) {
   const panelId = useId();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<boolean | null>(null);
   const defaults = initialMarks(ingredients, missing);
   const [overrides, setOverrides] = useState<boolean[] | null>(null);
   const marks = overrides ?? defaults;
@@ -44,7 +46,7 @@ export default function RecipeIngredients({ ingredients, missing }: Props) {
   return <section className="recipe-section shopping" aria-labelledby="recipe-ingredients">
     <div className="shopping-heading">
       <h2 id="recipe-ingredients"><span aria-hidden="true">01</span> Ингредиенты</h2>
-      <button className="shopping-toggle" type="button" aria-expanded={open} aria-controls={panelId}
+      <button className="shopping-toggle" type="button" aria-expanded={!!open} aria-controls={panelId}
         onClick={() => { clearCopy(); setOpen(value => !value); }}>
         <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
           strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
@@ -84,6 +86,9 @@ export default function RecipeIngredients({ ingredients, missing }: Props) {
       {copy === "manual" && <textarea readOnly aria-label="Список для копирования"
         rows={Math.min(remaining + 1, 7)} value={shoppingText(ingredients, marks)}
         onFocus={event => event.currentTarget.select()} />}
+    </div>}
+    {open !== null && <div hidden={!open}>
+      <ShoppingCost ingredients={ingredients} marks={marks} incomplete={incomplete} />
     </div>}
   </section>;
 }

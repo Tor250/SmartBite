@@ -50,7 +50,7 @@ function load(filename, dependencies = {}, globals = {}) {
   return exports;
 }
 const library = load("recipe-library.ts");
-const Ingredients = load("RecipeIngredients.tsx", { react: React, "./shopping-list": load("shopping-list.ts") }).default;
+const Ingredients = load("RecipeIngredients.tsx", { react: React, "./ShoppingCost": { default: Empty }, "./shopping-list": load("shopping-list.ts") }).default;
 function walk(value) {
   if (Array.isArray(value)) return value.flatMap(walk);
   return React.isValidElement(value) ? [value, ...walk(value.props.children)] : [];
