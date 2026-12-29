@@ -8,6 +8,7 @@ import { DEFAULT_DESIGN } from "../../design-presets";
 import { api, ApiError } from "../../api";
 import { DIFFICULTY } from "../../recipe-context";
 import SharedRecipeActions from "../../SharedRecipeActions";
+import ServingCard from "../../ServingCard";
 import { isShareToken, publicRecipe, type SharedRecipe, type Snapshot } from "./public-recipe";
 
 const unavailable = "Эта ссылка больше не работает или рецепт удалён.";
@@ -71,6 +72,7 @@ export default function SharedRecipeClient({ initial }: Props) {
       {recipe.preparation_time_minutes && <p className="shared-time">◷ Примерно {recipe.preparation_time_minutes} минут</p>}
       <div className="shared-columns"><section className="recipe-section"><h2><span>01</span> Ингредиенты</h2><ul>{recipe.ingredients.map((item, index) => <li key={`${item.name}-${index}`}><span>{item.name}</span>{item.quantity && <small>{item.quantity}</small>}</li>)}</ul>{recipe.missing_products.length > 0 && <p className="shared-missing">Можно докупить: {recipe.missing_products.join(", ")}</p>}</section>
         <section className="recipe-section"><h2><span>02</span> Приготовление</h2><ol>{recipe.steps.map((step, index) => <li key={`${index}-${step.instruction}`}><i>{String(index + 1).padStart(2, "0")}</i><div>{step.instruction}{step.duration_minutes && <small>{step.duration_minutes} мин</small>}</div></li>)}</ol></section></div>
+      <ServingCard key={token} title={recipe.title} minutes={recipe.preparation_time_minutes ?? null} steps={recipe.steps.length} />
       <p className="recipe-warning">{recipe.warning}</p>
       <SharedRecipeActions key={token} shareToken={token} />
       <a className="button button-dark shared-cta" href="/">Собрать свой рецепт <span>↗</span></a>

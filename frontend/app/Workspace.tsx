@@ -13,6 +13,7 @@ import RecipeLibrary from "./RecipeLibrary";
 import BookSuggestions from "./BookSuggestions";
 import CookingOptions from "./CookingOptions";
 import PhotoInput from "./PhotoInput";
+import ServingCard from "./ServingCard";
 import RecipeFeedback from "./RecipeFeedback";
 import RecipeDifficulty from "./RecipeDifficulty";
 import DifficultyRange from "./DifficultyRange";
@@ -1148,6 +1149,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
               </>}
             </div>}
             {token && recipe.id && shareMessage && <div className="share-row"><small role="status">{shareMessage}</small>{shareLink && <a className="share-link" href={shareLink}>{shareLink}</a>}</div>}
+            <ServingCard key={JSON.stringify([photoSession, recipe.id, recipe.title, recipe.steps])}
+              title={recipe.title} minutes={recipe.preparation_time_minutes} steps={recipe.steps.length} />
             <div className="edition-recipe-layout">
               <div className="edition-recipe-index" role="group" aria-label="Разделы рецепта">
                 {RECIPE_SECTIONS.map(([section, title]) => <button key={section} type="button" aria-pressed={recipeSection === section}

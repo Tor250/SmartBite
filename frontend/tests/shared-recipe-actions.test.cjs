@@ -105,6 +105,7 @@ function harness(options = {}) {
     "next/navigation": { useParams: () => ({ token: share }), useRouter: () => ({ push: (href) => navigations.push(href) }) },
     "./AccountAccess": { default: AccountStub },
     "../../SharedRecipeActions": { default: ActionsStub },
+    "../../ServingCard": { default: () => null },
     "../../design-presets": { DEFAULT_DESIGN: "synthetic-design" },
     "../../recipe-context": { DIFFICULTY: ["Легко", "Несложно", "Средне", "Сложно", "Очень сложно"] },
   };

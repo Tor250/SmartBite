@@ -141,6 +141,7 @@ function harness(options = {}) {
   dependencies["./FeedbackDialog"] = { default: Feedback };
   dependencies["./NutritionPanel"] = { default: Nutrition };
   dependencies["./PhotoInput"] = { default: Photo };
+  dependencies["./ServingCard"] = { default: Empty };
   const Workspace = load("Workspace.tsx", dependencies, {
     window, crypto: { randomUUID: nextKey }, navigator: { clipboard: { writeText: async () => {} } },
     document: { body: { dataset: {} }, getElementById: (id) => ({

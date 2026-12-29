@@ -1380,3 +1380,22 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .photo-input-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
 .photo-input input { max-width: 100%; font: inherit; }
 .photo-input .button { white-space: normal; height: auto; }
+
+.serving-card { margin-block: .6rem 1rem; text-align: left; }
+.serving-editor {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  padding: clamp(1rem, 3vw, 2rem); align-items: center; gap: 1.25rem;
+  background: var(--surface); border-radius: 1.25rem; border: 1px solid var(--input-border);
+}
+.serving-editor > div { min-width: 0; display: grid; gap: .9rem; }
+.serving-editor strong { font: bold 1.8rem Georgia, serif; color: var(--ink); }
+.serving-editor p { font-size: 1rem; line-height: 1.5; margin: 0; color: var(--ink-muted); }
+.serving-editor input { width: 100%; min-width: 0; }
+.serving-editor img {
+  width: min(100%, 20rem); height: auto; justify-self: center;
+  box-shadow: 0 8px 26px rgb(21 41 34 / 15%);
+}
+.serving-swatches { display: flex; flex-wrap: wrap; gap: .6rem; }
+.serving-swatches .button[aria-pressed=true] {
+  border-color: var(--olive-dark); outline: 2px solid var(--olive); outline-offset: 2px;
+}
