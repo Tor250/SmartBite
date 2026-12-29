@@ -12,6 +12,7 @@ import FeedbackReports from "./FeedbackReports";
 import RecipeLibrary from "./RecipeLibrary";
 import BookSuggestions from "./BookSuggestions";
 import CookingOptions from "./CookingOptions";
+import RecipeReference from "./RecipeReference";
 import RecipeFeedback from "./RecipeFeedback";
 import RecipeDifficulty from "./RecipeDifficulty";
 import DifficultyRange from "./DifficultyRange";
@@ -160,6 +161,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [profileExclusions, setProfileExclusions] = useState("");
   const [requestExclusions, setRequestExclusions] = useState("");
   const [requestPanel, setRequestPanel] = useState<RequestPanel | null>(null);
+  const [adapting, setAdapting] = useState(false);
+  const [adaptedWishes, setAdaptedWishes] = useState<string | null>(null);
   const [profileSetup, setProfileSetup] = useState(false);
   const [description, setDescription] = useState("");
   const [context, setContext] = useState("");
@@ -406,7 +409,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     if (!token || loading) return;
     try { if (window.sessionStorage.getItem("smartbite-token") !== token) return; }
     catch { return; }
-    setDescription(personalRecipeIdeaWishes(description, preferences, context));
+    setAdapting(false); setAdaptedWishes(null);
+    setDescription(personalRecipeIdeaWishes(adaptedWishes ?? description, adaptedWishes === null ? preferences : "", adaptedWishes === null ? context : ""));
     setPreferences(""); setContext(""); setMode("preferences");
     setError(""); setNotice("Проверьте пожелания: при подборе применятся текущие настройки профиля. Продукты, исключения и сложность сохранены.");
     pendingIdeaFocus.current = token;
@@ -442,7 +446,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       mode,
       products: [],
       products_text: products.trim() || null,
-      description: (mode === "preferences" ? combineRecipeWishes(description, preferences, context) : description.trim()) || null,
+      description: (mode === "preferences" ? (adaptedWishes ?? combineRecipeWishes(description, preferences, context)).trim() : description.trim()) || null,
       preferences: mode === "preferences" ? [] : splitPreferences(preferences),
       exclusions: splitPreferences(requestExclusions),
       difficulty: difficultyMin === difficultyMax ? toApiDifficulty(difficultyMin) : null,
@@ -501,6 +505,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (adapting && mode === "preferences") return;
     await generateRecipe();
   }
 
@@ -519,6 +524,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     window.sessionStorage.setItem("smartbite-token", result.access_token);
     window.sessionStorage.setItem("smartbite-email", result.email);
     setNeedsVerification(false);
+    setAdapting(false); setAdaptedWishes(null);
     setToken(result.access_token);
     setEmail(result.email);
     setAccountOpen(false);
@@ -568,6 +574,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     invalidateRecipeSave();
     window.sessionStorage.removeItem("smartbite-token");
     window.sessionStorage.removeItem("smartbite-email");
+    setAdapting(false); setAdaptedWishes(null);
     setToken(""); setEmail("");
     setHistory([]);
     setHistoryLoading(false);
@@ -846,6 +853,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
   function restoreForm(current: Recipe, source: RecipeRequest) {
     setProvider(source.provider ?? "default");
+    setAdapting(false); setAdaptedWishes(null);
     setMode(source.mode); setPreferences(source.preferences.join(", "));
     setRequestExclusions(source.exclusions.join(", ")); setProducts(source.products.join(", "));
     setDescription(source.description ?? "");
@@ -918,7 +926,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setEditReturnHref(null);
   }
 
-  const wishes = preferences || context ? combineRecipeWishes(description, preferences, context) : description;
+  const wishes = adaptedWishes ?? (preferences || context ? combineRecipeWishes(description, preferences, context) : description);
   const cookingWishes = preferences ? combineRecipeWishes("", preferences, context) : context;
   const readingDifficulty = recipe ? effectiveDifficulty(recipe) : null;
   const requestField = mode === "from_products" ? "request-products" : "recipe-wishes";
@@ -929,11 +937,12 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   function useRequestExample(example: string) {
     if ((mode === "from_products" ? products : wishes).trim()) return;
     if (mode === "from_products") setProducts(example);
-    else { setDescription(example); setPreferences(""); setContext(""); }
+    else { setAdaptedWishes(null); setDescription(example); setPreferences(""); setContext(""); }
     document.getElementById(requestField)?.focus({ preventScroll: true });
   }
 
   function changeRequestMode(next: Mode) {
+    if (next !== mode) setAdapting(false);
     setMode(next);
     if (next === "from_products" && requestPanel === "products") setRequestPanel(null);
   }
@@ -1039,8 +1048,18 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
               <button aria-pressed={mode === "preferences"} className={mode === "preferences" ? "mode-tab active" : "mode-tab"} onClick={() => changeRequestMode("preferences")} type="button"><strong>По настроению</strong></button>
             </div>
             {mode === "from_products" ? <label className="field edition-primary-field"><span>Из каких продуктов готовим?</span><textarea id="request-products" value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Картофель, яйца, зелень…" rows={2} maxLength={4000} required /></label> :
-              <label className="field edition-primary-field"><span>Пожелания к рецепту</span><textarea id="recipe-wishes" value={wishes} maxLength={1000} rows={2} onChange={(event) => { setDescription(event.target.value); setPreferences(""); setContext(""); }} placeholder="Например: неострый ужин на двоих за полчаса" /></label>}
-            {!((mode === "from_products" ? products : wishes).trim()) && <div className="edition-examples" role="group" aria-label="Примеры запроса">
+              <label className="field edition-primary-field"><span>Пожелания к рецепту</span><textarea id="recipe-wishes" value={wishes} maxLength={1000} rows={adaptedWishes === null ? 2 : 5} onChange={(event) => {
+                if (adaptedWishes !== null) setAdaptedWishes(event.target.value);
+                else { setDescription(event.target.value); setPreferences(""); setContext(""); }
+              }} placeholder="Например: неострый ужин на двоих за полчаса" /></label>}
+            {mode === "preferences" && !loading && (adapting ?
+              <RecipeReference wishes={wishes} onApply={value => {
+                setAdaptedWishes(value); setAdapting(false); document.getElementById("recipe-wishes")?.focus();
+              }} onCancel={() => setAdapting(false)} /> :
+              <div>{adaptedWishes === null ?
+                <button className="text-button" type="button" onClick={() => setAdapting(true)}>Адаптировать рецепт из текста</button> :
+                <button className="text-button" type="button" onClick={() => setAdaptedWishes(null)}>Вернуть прежние пожелания</button>}</div>)}
+            {!adapting && !((mode === "from_products" ? products : wishes).trim()) && <div className="edition-examples" role="group" aria-label="Примеры запроса">
               <span>Попробовать:</span>
               {requestExamples.map((example) => <button key={example} type="button" onClick={() => useRequestExample(example)}>{example}</button>)}
             </div>}
@@ -1089,7 +1108,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
               </div>
             </div>
             {view === "form" && error && !accountOpen && <div className={reportableError ? "error-box" : "request-note"} role={reportableError ? "alert" : "status"}>{error}<small>Ваш запрос остался в форме.</small>{reportableError && <button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button>}</div>}
-            <button className="button button-primary submit-button" type="submit" disabled={loading || recipeAction}>{loading ? <><span className="spinner" aria-hidden="true" /> Готовим идею…</> : <>Подобрать рецепт <span aria-hidden="true">→</span></>}</button>
+            <button className="button button-primary submit-button" type="submit" disabled={loading || recipeAction || (mode === "preferences" && adapting)}>{loading ? <><span className="spinner" aria-hidden="true" /> Готовим идею…</> : <>Подобрать рецепт <span aria-hidden="true">→</span></>}</button>
           </form>
           <div className="edition-request-notes">
             <p className="account-hint">Ввод и результат проверки сохраняются в закрытом журнале диагностики до 7 дней. Не указывайте пароли и коды доступа.</p>

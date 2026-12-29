@@ -1371,3 +1371,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .journal-shell .library-filter-bar .library-search { flex-basis: 100%; }
   .journal-shell .library-filter-pickers { grid-template-columns: minmax(0, 1fr); }
 }
+
+.recipe-reference { display: grid; gap: .85rem; padding: 1.15rem; background: var(--surface-soft); border-radius: 1.25rem; }
+.recipe-reference > * { min-width: 0; overflow-wrap: anywhere; }
+.recipe-reference p { margin: 0; line-height: 1.45; }
+.recipe-reference-preview { white-space: pre-wrap; max-height: 14rem; overflow: auto; margin-block: .5rem; }
+.recipe-reference > div:last-of-type { display: flex; flex-wrap: wrap; gap: .6rem 1rem; }
+.recipe-reference button { height: auto; white-space: normal; }

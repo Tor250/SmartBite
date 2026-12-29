@@ -33,6 +33,7 @@ const PersonalDifficulty = () => null;
 const Profile = () => null;
 const Feedback = () => null;
 const Nutrition = () => null;
+const Reference = () => null;
 const PROFILE = { email: OWNER.email, preferences: [], exclusions: [], allergies: [], provider: "default",
   ai_review_enabled: false, save_history: false };
 function load(filename, dependencies = {}, globals = {}) {
@@ -139,6 +140,7 @@ function harness(options = {}) {
   dependencies["./RecipeDifficulty"] = { default: PersonalDifficulty };
   dependencies["./FeedbackDialog"] = { default: Feedback };
   dependencies["./NutritionPanel"] = { default: Nutrition };
+  dependencies["./RecipeReference"] = { default: Reference };
   const Workspace = load("Workspace.tsx", dependencies, {
     window, crypto: { randomUUID: nextKey }, navigator: { clipboard: { writeText: async () => {} } },
     document: { body: { dataset: {} }, getElementById: (id) => ({
@@ -1277,3 +1279,39 @@ test("Ошибка открытия видна в избранном; после
   assert.equal(new URL(h.navigations.at(-1), "https://synthetic.example.test").pathname, "/recipes/41");
   h.unmount();
 });
+
+test("Черновик рецепта сохраняет пожелания, явно применяется и не выполняет запрос сам", async () => {
+  const h = await ready(); await h.navigate("/"); await h.mood();
+  h.wishes().props.onChange({ target: {value:"На двоих"} }); await h.settle();
+  await h.click("Адаптировать рецепт из текста");
+  const editor = () => walk(h.form()).find(n=>n.type===Reference);
+  assert.equal(editor().props.wishes, "На двоих");
+  assert.equal(h.submitBusy(), true);
+  await h.form().props.onSubmit({preventDefault(){}});
+  editor().props.onCancel(); await h.settle();
+  assert.equal(h.wishes().props.value, "На двоих");
+  await h.click("Адаптировать рецепт из текста");
+  editor().props.onApply("Томатный суп на двоих"); await h.settle();
+  assert.equal(h.wishes().props.value, "Томатный суп на двоих");
+  assert.equal(h.submitBusy(),false);
+  assert.equal(h.calls.filter(c=>c.url.includes("/generate")).length,0);
+  await h.click("Вернуть прежние пожелания");
+  assert.equal(h.wishes().props.value, "На двоих");
+  h.unmount();
+});
+
+for (const mode of ["preferences","from_products"]) {
+  test("Передача подтверждённого текста только в выбранном режиме: " + mode, async () => {
+    const h = await ready({owner:null}); await h.navigate("/"); await h.mood();
+    await h.click("Адаптировать рецепт из текста");
+    walk(h.form()).find(n=>n.type===Reference).props.onApply("Томатный суп"); await h.settle();
+    if (mode==="from_products") {
+      await h.click("Из того, что есть"); h.editProducts("рис"); await h.settle();
+    }
+    void h.form().props.onSubmit({preventDefault(){}}); await h.settle();
+    const payload = JSON.parse(h.calls.find(c=>c.url==="/api/v1/recipes/generate").init.body);
+    assert.equal(payload.mode,mode);
+    assert.equal(payload.description==="Томатный суп",mode==="preferences");
+    h.unmount();
+  });
+}
