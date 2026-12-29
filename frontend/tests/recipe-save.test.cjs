@@ -1277,3 +1277,26 @@ test("Ошибка открытия видна в избранном; после
   assert.equal(new URL(h.navigations.at(-1), "https://synthetic.example.test").pathname, "/recipes/41");
   h.unmount();
 });
+
+test("Разовые обязательные продукты берутся из текущих запасов, время передаётся числом", async () => {
+  const h = await ready({ owner: null, storage: new Map() });
+  await h.navigate("/");
+  const find = id => walk(h.render()).find(node => node.props.id === id);
+  const write = async (id, value) => {
+    find(id).props.onChange({ target: { value } });
+    await h.settle();
+  };
+  await write("request-products", "рис, укроп, морковь");
+  await h.click("укроп");
+  await h.click("рис");
+  await write("request-products", "рис, морковь");
+  await write("request-max-minutes", "20");
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const call = h.calls.findLast(c => c.url === "/api/v1/recipes/generate");
+  const body = JSON.parse(call.init.body);
+  assert.deepEqual(body.use_first, ["рис"]);
+  assert.equal(body.max_minutes, 20);
+  assert.deepEqual(body.exclusions, []);
+  assert.equal(body.products_text, "рис, морковь");
+  h.unmount();
+});

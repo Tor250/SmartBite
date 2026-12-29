@@ -154,6 +154,11 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
   const [mode, setMode] = useState<Mode>("from_products");
   const [products, setProducts] = useState("");
+  const [first, setFirst] = useState<string[]>([]);
+  const [maxMinutes, setMaxMinutes] = useState("");
+  const pantry = [...new Set(products.split(/[,;\n]+/).map(x => x.trim())
+    .filter(x => x.length > 0 && x.length <= 100 && !/^(?:вода|кипяток)$/i.test(x)))].slice(0, 40);
+  const required = mode === "from_products" ? first.filter(x => pantry.includes(x)) : [];
   const [preferences, setPreferences] = useState("");
   const [profilePreferences, setProfilePreferences] = useState("");
   const [profileError, setProfileError] = useState("");
@@ -463,6 +468,10 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     let feedbackFlight: typeof lastGeneration.current = null;
     try {
       const payload = requestPayload();
+      const limits = {
+        ...(required.length ? { use_first: required } : {}),
+        ...(maxMinutes ? { max_minutes: Number(maxMinutes) } : {}),
+      };
       const endpoint = token ? "/api/recipes/generate" : "/api/v1/recipes/generate";
       feedbackFlight = { owner: token, context: { input: { ...payload }, occurredAt: new Date().toISOString() } };
       lastGeneration.current = feedbackFlight;
@@ -471,7 +480,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       if ((payload.description?.length ?? 0) > 1000) { setError("Сократите пожелания до 1000 символов.", false); return; }
       const result = await api<Recipe>(endpoint, {
         method: "POST",
-        body: JSON.stringify(payload), signal: flight.controller.signal,
+        body: JSON.stringify({ ...payload, ...limits }), signal: flight.controller.signal,
       }, token || undefined);
       if (!recipeFlightCurrent(flight)) return;
       editionFocus.current = "recipe";
@@ -589,7 +598,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     router.push(destination);
     setProfileExclusions("");
     setRequestExclusions("");
-    setProducts("");
+    setProducts(""); setFirst([]); setMaxMinutes("");
     setDescription("");
     setContext("");
     setReview("");
@@ -848,7 +857,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setProvider(source.provider ?? "default");
     setMode(source.mode); setPreferences(source.preferences.join(", "));
     setRequestExclusions(source.exclusions.join(", ")); setProducts(source.products.join(", "));
-    setDescription(source.description ?? "");
+    setDescription(source.description ?? ""); setFirst([]); setMaxMinutes("");
     const savedContext = readRecipeContext(source.request_context, source.difficulty, { minimum: source.difficulty_min, maximum: source.difficulty_max });
     setDifficultyMin(savedContext.min); setDifficultyMax(savedContext.max);
     setEquipment(source.equipment); setContext(savedContext.text);
@@ -1038,7 +1047,12 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
               <button aria-pressed={mode === "from_products"} className={mode === "from_products" ? "mode-tab active" : "mode-tab"} onClick={() => changeRequestMode("from_products")} type="button"><strong>Из того, что есть</strong></button>
               <button aria-pressed={mode === "preferences"} className={mode === "preferences" ? "mode-tab active" : "mode-tab"} onClick={() => changeRequestMode("preferences")} type="button"><strong>По настроению</strong></button>
             </div>
-            {mode === "from_products" ? <label className="field edition-primary-field"><span>Из каких продуктов готовим?</span><textarea id="request-products" value={products} onChange={(event) => setProducts(event.target.value)} placeholder="Картофель, яйца, зелень…" rows={2} maxLength={4000} required /></label> :
+            {mode === "from_products" ? <label className="field edition-primary-field"><span>Из каких продуктов готовим?</span><textarea id="request-products" value={products} onChange={(event) => {
+                const value = event.target.value;
+                setProducts(value);
+                const names = value.split(/[,;\n]+/).map(x => x.trim());
+                setFirst(previous => previous.filter(x => names.includes(x)));
+              }} placeholder="Картофель, яйца, зелень…" rows={2} maxLength={4000} required /></label> :
               <label className="field edition-primary-field"><span>Пожелания к рецепту</span><textarea id="recipe-wishes" value={wishes} maxLength={1000} rows={2} onChange={(event) => { setDescription(event.target.value); setPreferences(""); setContext(""); }} placeholder="Например: неострый ужин на двоих за полчаса" /></label>}
             {!((mode === "from_products" ? products : wishes).trim()) && <div className="edition-examples" role="group" aria-label="Примеры запроса">
               <span>Попробовать:</span>
@@ -1051,7 +1065,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
                   Аллергии и ограничения{(requestExclusions.trim() || token && profileExclusions.trim()) && <small>указаны</small>}
                 </button>
                 <button type="button" aria-expanded={requestPanel === "options"} aria-controls="request-panel-options" onClick={() => toggleRequestPanel("options")}>
-                  <span>{mode === "from_products" ? "Пожелания и настройки" : "Настройки"}</span><small>Сложность: {activeDifficulty.toLowerCase()}</small>
+                  <span>{mode === "from_products" ? "Пожелания и настройки" : "Настройки"}</span><small>Сложность: {activeDifficulty.toLowerCase()}{required.length ? " · в первую очередь: " + required.length : ""}{maxMinutes && " · до " + maxMinutes + " мин"}</small>
                 </button>
                 {mode === "preferences" && <button type="button" aria-expanded={requestPanel === "products"} aria-controls="request-panel-products" onClick={() => toggleRequestPanel("products")}>
                   Продукты дома{products.trim() && <small>указаны</small>}
@@ -1077,6 +1091,23 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
                     {REQUEST_WISH_PRESETS.map((preset) => <button key={preset} type="button" onClick={() => appendCookingWish(preset)}>{preset}</button>)}
                   </div>
                 </div>}
+                {mode === "from_products" && pantry.length > 0 && <fieldset className="use-first">
+                  <legend>Использовать в первую очередь</legend>
+                  <small>Выберите до пяти обязательных продуктов. В списке выше разделяйте названия запятыми, без количества.</small>
+                  <div>{pantry.map(item => <button key={item} type="button" className="button button-outline"
+                    aria-pressed={required.includes(item)} disabled={loading || (required.length >= 5 && !required.includes(item))}
+                    onClick={() => setFirst(required.includes(item) ? required.filter(x => x !== item) : [...required, item])}>
+                    {item}
+                  </button>)}</div>
+                </fieldset>}
+                <label className="field">
+                  <span>Общее время приготовления</span>
+                  <select id="request-max-minutes" value={maxMinutes} onChange={event => setMaxMinutes(event.target.value)}>
+                    <option value="">Не ограничивать</option>
+                    {[10, 15, 20, 30, 45, 60, 90, 120].map(n => <option key={n} value={n}>До {n} мин</option>)}
+                  </select>
+                  <small>Оценка времени и выбор обязательных продуктов действуют только для этого подбора.</small>
+                </label>
                 <div className="edition-setting-grid">
                   <div className="field range-field"><div className="field-title"><span>Сложность</span><strong>{activeDifficulty}</strong></div><DifficultyRange minimum={difficultyMin} maximum={difficultyMax} onChange={(minimum, maximum) => { setDifficultyMin(minimum); setDifficultyMax(maximum); }} /><div className="range-ends"><span>Легко</span><span>Сложно</span></div></div>
                   <div className="field"><label htmlFor="request-provider">Генератор</label><select id="request-provider" value={provider} onChange={(event) => setProvider(event.target.value as ProviderName)}>{providers.map((value) => <option key={value.id} value={value.id} disabled={!value.available}>{value.name}{value.available ? "" : " — не подключён"}</option>)}</select></div>

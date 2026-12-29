@@ -249,3 +249,54 @@ def test_parsed_products_round_trip_postgres_in_a_new_session():
                 if user is not None:
                     session.delete(user)
                     session.commit()
+
+
+@pytest.mark.parametrize("account", [True, False])
+def test_meal_constraints_before_showing_and_recording(api_client, monkeypatch, account):
+    headers = authenticated(api_client) if account else {}
+    endpoint = "/api/recipes/generate" if account else "/api/v1/recipes/generate"
+    provider = Provider(payload(names=["рис"]))
+    monkeypatch.setattr(main, "generator", StructuredRecipeGenerator(provider))
+    body = {"mode": "from_products", "products_text": "риса, помидоры", "use_first": ["помидоры"], "max_minutes": 20}
+    refused = api_client.post(endpoint, headers=headers, json=body)
+    assert refused.status_code == 422
+    assert "не все выбранные" in refused.text.lower()
+    assert len(provider.calls) == 1
+    assert "помидоры" in provider.calls[0][1]["description"]
+    assert "20" in provider.calls[0][1]["description"]
+    if account:
+        assert api_client.get("/api/recipes/history", headers=headers).json() == []
+    provider.response = payload()
+    response = api_client.post(endpoint, headers=headers, json=body)
+    assert response.status_code == 200
+    assert response.json()["preparation_time_minutes"] == 20
+
+
+@pytest.mark.parametrize("changes", [
+    {"preparation_time_minutes": None},
+    {"preparation_time_minutes": 21},
+    {"steps": [{"instruction": "Готовьте на плите.", "duration_minutes": 21}]},
+])
+def test_time_must_be_known_and_fit(changes):
+    with pytest.raises(RecipeRequestError, match="время"):
+        generate_recipe(command(max_minutes=20), StructuredRecipeGenerator(Provider(payload(**changes))))
+
+
+@pytest.mark.parametrize("changes", [
+    {"use_first": ("огурцы",)}, {"use_first": ("вода",)},
+    {"use_first": ("помидоры",), "exclusions": ["томат"]},
+    {"use_first": ("рис",), "mode": "preferences"},
+    {"max_minutes": True}, {"max_minutes": 0},
+])
+def test_bad_limit_or_priority_rejected_before_provider(changes):
+    provider = Provider()
+    with pytest.raises(RecipeRequestError):
+        generate_recipe(command(**changes), StructuredRecipeGenerator(provider))
+    assert not provider.calls
+
+
+def test_oat_products_must_not_cover_each_other():
+    names = ["овсяные хлопья", "овсяная мука"]
+    provider = Provider(payload(source=names, names=[names[1]]))
+    with pytest.raises(RecipeRequestError, match="Не все выбранные"):
+        generate_recipe(command(products_text=", ".join(names), use_first=(names[0],)), StructuredRecipeGenerator(provider))

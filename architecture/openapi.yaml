@@ -1721,6 +1721,21 @@ components:
             minimum: 1.0
           - type: 'null'
           title: Difficulty Max
+        use_first:
+          items:
+            type: string
+            maxLength: 100
+            minLength: 1
+          type: array
+          maxItems: 5
+          title: Use First
+        max_minutes:
+          anyOf:
+          - type: integer
+            maximum: 1440.0
+            minimum: 1.0
+          - type: 'null'
+          title: Max Minutes
         mode:
           type: string
           enum:
@@ -1924,6 +1939,21 @@ components:
             minimum: 1.0
           - type: 'null'
           title: Difficulty Max
+        use_first:
+          items:
+            type: string
+            maxLength: 100
+            minLength: 1
+          type: array
+          maxItems: 5
+          title: Use First
+        max_minutes:
+          anyOf:
+          - type: integer
+            maximum: 1440.0
+            minimum: 1.0
+          - type: 'null'
+          title: Max Minutes
         provider:
           type: string
           enum:

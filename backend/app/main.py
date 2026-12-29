@@ -143,6 +143,8 @@ class ProductSelection(BaseModel):
 
 
 class GenerateRequest(DifficultySelection, ProductSelection):
+    use_first: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default_factory=list, max_length=5)
+    max_minutes: int | None = Field(default=None, ge=1, le=1440, strict=True)
     mode: Literal["from_products", "preferences"]
     description: str | None = Field(default=None, max_length=1000)
     preferences: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default_factory=list, max_length=30)
@@ -155,6 +157,8 @@ class GenerateRequest(DifficultySelection, ProductSelection):
 
 
 class MvpGenerateRequest(DifficultySelection, ProductSelection):
+    use_first: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default_factory=list, max_length=5)
+    max_minutes: int | None = Field(default=None, ge=1, le=1440, strict=True)
     provider: ProviderName = "default"
     model_config = ConfigDict(extra="forbid")
 
@@ -614,6 +618,7 @@ async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request
             mode=request.mode,
             products=[item.strip() for item in request.products if item.strip()],
             products_text=request.products_text,
+            use_first=tuple(request.use_first), max_minutes=request.max_minutes,
             description=request.description.strip() if request.description else None,
             preferences=[item.strip() for item in request.preferences if item.strip()],
             exclusions=[item.strip() for item in request.exclusions if item.strip()],
@@ -783,6 +788,7 @@ async def generate_recipe(
                 mode=request.mode,
                 products=products,
                 products_text=request.products_text,
+                use_first=tuple(request.use_first), max_minutes=request.max_minutes,
                 description=description,
                 preferences=preferences + [item.strip() for item in request.preferences if item.strip()],
                 exclusions=exclusions + [item.strip() for item in request.exclusions if item.strip()],

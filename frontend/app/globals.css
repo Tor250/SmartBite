@@ -1371,3 +1371,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .journal-shell .library-filter-bar .library-search { flex-basis: 100%; }
   .journal-shell .library-filter-pickers { grid-template-columns: minmax(0, 1fr); }
 }
+
+.use-first { padding: .8rem 0 0; border: 0; margin: 0 0 1rem; min-width: 0; }
+.use-first legend { font-weight: 650; }
+.use-first small { display: block; font-size: .95rem; line-height: 1.5; color: var(--muted); }
+.use-first > div { display: flex; flex-wrap: wrap; gap: .45rem; margin-block: .6rem; }
+.use-first .button { min-height: 44px; padding: .48rem .85rem; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.use-first .button[aria-pressed=true] { border-color: var(--olive-dark); color: var(--ink); background: var(--selected-bg); }
+.use-first .button[aria-pressed=true]::before { content: "✓ "; }

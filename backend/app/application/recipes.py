@@ -79,6 +79,8 @@ class GenerateRecipeCommand:
     difficulty_min: int | None = None
     difficulty_max: int | None = None
     products_text: str | None = None
+    use_first: tuple[str, ...] = ()
+    max_minutes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -201,6 +203,51 @@ def _checked_draft(draft: RecipeDraft, command: GenerateRecipeCommand,
     return ingredients, steps
 
 
+def _product_key(value: str) -> str:
+    # Не приравниваем «рис (сухой)» к «рису» после удаления скобок.
+    if "(" in value or ")" in value:
+        return " ".join(value.casefold().replace("ё", "е").split())
+    return canonical_name(value) or normalize_ingredient_name(value)
+
+
+def _require_priorities(command: GenerateRecipeCommand, products: list[str], raw: str | None) -> list[str]:
+    requested = command.use_first
+    if not requested:
+        return []
+    if command.mode != "from_products" or len(requested) > 5:
+        raise RecipeRequestError("Выберите до пяти продуктов из домашних запасов.")
+    selected = [item.strip() for item in requested]
+    if any(not _product_key(item) or len(item) > 100 or is_plain_water(item) for item in selected):
+        raise RecipeRequestError("Укажите конкретные продукты, которые нужно использовать, кроме воды.")
+    if raw:
+        try:
+            interpreted_products(raw, selected)
+        except ValueError as error:
+            raise RecipeRequestError("Выберите приоритетные продукты из вашего списка.") from error
+    elif not set(map(_product_key, selected)) <= set(map(_product_key, products)):
+        raise RecipeRequestError("Выберите приоритетные продукты из вашего списка.")
+    check = check_ingredients(selected, command.exclusions)
+    if not check.allowed:
+        raise RecipeRequestError("Не удалось совместить обязательные продукты с ограничениями. Проверьте ваш выбор.",
+                                 reason_code=check.reason_code or "excluded_ingredient")
+    return selected
+
+
+def _check_limits(command: GenerateRecipeCommand, products: list[str], selected: list[str],
+                  ingredients: list[RecipeIngredient], draft: RecipeDraft) -> None:
+    if selected:
+        used = {_product_key(item.name) for item in ingredients}
+        inventory = {_product_key(item) for item in products}
+        if not set(map(_product_key, selected)) <= used & inventory:
+            raise RecipeRequestError("Не все выбранные продукты вошли в состав. Уточните названия или повторите подбор.")
+    if command.max_minutes is not None:
+        total = draft.preparation_time_minutes
+        if total is None or total > command.max_minutes or any(
+            (step.duration_minutes or 0) > command.max_minutes for step in draft.steps
+        ):
+            raise RecipeRequestError("Не удалось подобрать блюдо за указанное время. Увеличьте лимит или повторите подбор.")
+
+
 def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, reviewer: RecipeReviewer | None = None) -> GeneratedRecipe:
     products = [item.strip() for item in command.products if item.strip()]
     products_text = command.products_text.strip() if command.products_text else None
@@ -263,6 +310,14 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
                             "Сохрани весь исходный запас в source_products. "
                             + json.dumps(choices, ensure_ascii=False))
 
+    selected = _require_priorities(command, products, products_text)
+    if selected:
+        description = (description or "") + "\nОбязательно включи в ингредиенты каждый из этих продуктов запаса: " + json.dumps(selected, ensure_ascii=False)
+    if command.max_minutes is not None:
+        if type(command.max_minutes) is not int or not 1 <= command.max_minutes <= 1440:
+            raise RecipeRequestError("Укажите общее время от 1 до 1440 минут.")
+        description = (description or "") + f"\nПодбери блюдо с общим временем до {command.max_minutes} минут включительно. Укажи preparation_time_minutes."
+
     with recipe_call(generator) as (active, correct):
         if products_text:
             generate_from_text = getattr(active, "generate_from_text", None)
@@ -299,6 +354,7 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
             draft = revised
             ingredients, steps = _checked_draft(draft, command, inventory)
 
+    _check_limits(command, products, selected, ingredients, draft)
     candidate = GeneratedRecipe(
         input_products=products,
         title=draft.title.strip(),
