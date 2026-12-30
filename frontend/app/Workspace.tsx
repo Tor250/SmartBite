@@ -180,7 +180,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       ? previous : { message, reportable });
   }
   function showGenerationError(caught: unknown, fallback: string) {
-    const rejection = caught instanceof ApiError && caught.status >= 400 && caught.status < 500 && caught.status !== 429;
+    const rejection = caught instanceof ApiError && caught.status >= 400 && caught.status < 500
+      && (caught.status !== 429 || caught.code === "MODEL_ATTEMPT_LIMIT");
     setError(generationErrorMessage(caught, fallback), !rejection);
   }
   const [recipeOpenError, setRecipeOpenError] = useState<{ scope: RecipeFlightScope; message: string } | null>(null);

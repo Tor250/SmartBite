@@ -3,6 +3,7 @@ from dataclasses import asdict
 import json
 from typing import Protocol
 
+from .attempt_budget import AttemptLimit
 from .generator import RecipeJsonClient
 from .operation_metrics import observe_review
 
@@ -57,6 +58,8 @@ class JsonRecipeReviewer:
             verdict, message = value["verdict"], value["message"]
             if verdict not in {"approved", "rejected", "uncertain"} or not isinstance(message, str) or not 1 <= len(message.strip()) <= 500:
                 raise ValueError
+        except AttemptLimit:
+            raise
         except Exception as error:
             raise ReviewUnavailable("Дополнительная проверка недоступна. Рецепт не показан; попробуйте ещё раз.") from error
         if verdict != "approved":

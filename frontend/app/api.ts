@@ -147,6 +147,9 @@ export async function api<T>(path: string, init: RequestInit = {}, token?: strin
 export function generationErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof ApiError)) return fallback;
   if (error.status === 504) return "Сервис подбора не ответил вовремя. Попробуйте ещё раз.";
+  if (error.status === 429 && error.code === "MODEL_ATTEMPT_LIMIT") {
+    return error.message || "Достигнут лимит обращений к ИИ за последние 24 часа. Попробуйте позже.";
+  }
   if (error.status === 429) return "Слишком много запросов. Подождите немного и попробуйте ещё раз.";
   if (error.status >= 500 && error.message === "Не удалось выполнить запрос. Попробуйте ещё раз.") return fallback;
   return error.message;

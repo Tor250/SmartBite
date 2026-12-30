@@ -1,5 +1,6 @@
 from dataclasses import dataclass, replace
 import json
+from ..attempt_budget import AttemptLimit
 from ..recipe_review import RecipeReviewer, ReviewRejected
 
 from ..generator import (
@@ -322,6 +323,8 @@ def generate_recipe(command: GenerateRecipeCommand, generator: RecipeGenerator, 
         try:
             reviewer.check(candidate, exclusions=sorted(rules.blocked), preferences=preferences,
                            equipment=equipment, context=request_context, health_context=command.health_context or [])
+        except AttemptLimit:
+            raise
         except ReviewRejected as error:
             raise RecipeRequestError(str(error), reason_code="review_rejected") from error
         except Exception as error:

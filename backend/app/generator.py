@@ -8,6 +8,7 @@ import re
 import time
 from typing import Protocol
 
+from .attempt_budget import AttemptLimit
 from .observability import generator_logger, request_id_context
 from .recipe_schema import RECIPE_OUTPUT_INSTRUCTION
 from .provider_response import PROVIDER_RESPONSE_REASONS, ProviderResponseError
@@ -318,6 +319,8 @@ class StructuredRecipeGenerator:
             if len(content) > _MAX_PROVIDER_RESPONSE_CHARS:
                 raise ValueError("Provider response is too large")
             recipe = self._parse_recipe(json.loads(content))
+        except AttemptLimit:
+            raise
         except RecipeRefusedError:
             self._log_call("rejected", started)
             raise

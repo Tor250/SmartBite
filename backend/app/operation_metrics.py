@@ -15,6 +15,7 @@ from time import perf_counter
 from datetime import datetime, timedelta
 from sqlalchemy import delete, select
 
+from . import attempt_budget
 from .generation_diagnostics import snapshot_input, add_diagnostic, prune_diagnostics, forget_diagnostics
 from .feedback_api import prune_feedback, forget_feedback
 from .observability import request_id_context, operation_logger
@@ -129,7 +130,7 @@ def outcome_for(error):
     from .recipe_review import ReviewRejected
     if isinstance(error, asyncio.CancelledError):
         return "cancelled"
-    if isinstance(error, GenerationBusy):
+    if isinstance(error, (GenerationBusy, attempt_budget.AttemptLimit)):
         return "busy"
     if isinstance(error, GenerationTimedOut):
         return "timeout"
@@ -280,7 +281,8 @@ async def measured_run(db, user, runner, function, command, generator, reviewer,
     token = current_trace.set(trace)
     outcome = "success"
     try:
-        return await runner.run(function, command, generator, reviewer)
+        with attempt_budget.budget.scope(user.id if user is not None else None):
+            return await runner.run(function, command, generator, reviewer)
     except BaseException as error:
         outcome = outcome_for(error)
         from .application.recipes import RecipeRequestError

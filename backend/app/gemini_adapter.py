@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 
 from .generation_runner import remaining_generation_seconds
 from .recipe_schema import RECIPE_RESPONSE_SCHEMA
+from . import attempt_budget
 from .operation_metrics import provider_call, provider_attempt, provider_usage
 from .provider_http import proxy_opener
 from .observability import generator_logger, request_id_context
@@ -196,7 +197,6 @@ class _GeminiCall:
             raise RuntimeError("Gemini request attempts exhausted")
         request = self.client._request(system_instruction, input_json)
         if not self.attempts:
-            provider_call()
             self.deadline = time.monotonic() + REQUEST_TIMEOUT_SECONDS
         else:
             generator_logger.info(json.dumps({
@@ -213,6 +213,9 @@ class _GeminiCall:
                 timeout = self._remaining() if attempt else min(REQUEST_TIMEOUT_SECONDS, remaining_generation_seconds())
                 if timeout <= 0:
                     raise TimeoutError("Generation window closed")
+                attempt_budget.budget.take()
+                if not attempt:
+                    provider_call()
                 self.attempts += 1
                 try:
                     raw_response = self.client._read_response(request, timeout)

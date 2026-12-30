@@ -351,3 +351,16 @@ test("Человеческое бизнес-сообщение сервера и
   const api = client(async () => response({ detail: [{ loc: ["body", "description"], type: "missing" }] }, 503));
   await assert.rejects(api.api("/api/recipes/generate"), { message: "Не удалось выполнить запрос. Попробуйте ещё раз.", status: 503 });
 });
+
+test("Местный предел ИИ показывает срок повторной попытки, остальные 429 не меняются", async () => {
+  const hint = "Достигнут лимит обращений к ИИ за последние 24 часа. Попробуйте примерно через 1 ч 5 мин.";
+  const api = client(async () => response({ code: "MODEL_ATTEMPT_LIMIT", message: hint }, 429));
+  await assert.rejects(api.api("/api/v1/recipes/generate"), error => {
+    assert.equal(api.generationErrorMessage(error, "Ошибка"), hint);
+    return true;
+  });
+  const empty = new api.ApiError("", 429, "MODEL_ATTEMPT_LIMIT");
+  assert.match(api.generationErrorMessage(empty, "Ошибка"), /24 часа/);
+  const supplier = new api.ApiError("Не показывать", 429);
+  assert.equal(api.generationErrorMessage(supplier, "Ошибка"), "Слишком много запросов. Подождите немного и попробуйте ещё раз.");
+});

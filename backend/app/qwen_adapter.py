@@ -6,6 +6,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from .recipe_schema import RECIPE_RESPONSE_SCHEMA
+from . import attempt_budget
 from .operation_metrics import provider_call, provider_attempt, provider_usage
 
 
@@ -50,7 +51,6 @@ class QwenRecipeJsonClient:
         return QwenRecipeJsonClient(self._api_key, self._model, self._base_url, self._opener, schema)
 
     def request_json(self, system_instruction: str, input_json: str) -> str:
-        provider_call()
         request_body = {
             "model": self._model,
             "messages": [
@@ -76,6 +76,8 @@ class QwenRecipeJsonClient:
             method="POST",
         )
         try:
+            attempt_budget.budget.take()
+            provider_call()
             with provider_attempt():
                 with self._opener(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
                     raw_response = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)

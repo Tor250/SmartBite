@@ -51,6 +51,7 @@ from .nutrition_store import SavedNutrition, read_settings, save_settings
 from .recipe_imports import ImportOperationError, import_identity, imported_recipe, remember_import
 from .recipe_library import library_conditions, library_order
 from .book_suggestions import CANDIDATE_LIMIT, select_from_book
+from . import attempt_budget
 from .operation_metrics import measured_run, forget_metrics, metrics_lifespan, PresentationReceipt
 from .product_activity import add_activity, acknowledge_presentation, activity_summary, RATING_FIELDS, lock_activity_owner
 from .operation_report import OperationReport, operation_report
@@ -62,6 +63,22 @@ from .providers import ProviderUnavailable, options as provider_options, select_
 
 configure_logging()
 app = FastAPI(title="SmartBite API", version="1.0.0", lifespan=metrics_lifespan)
+ATTEMPT_LIMIT_RESPONSE = {429: {"description": "Исчерпан лимит обращений к моделям за последние 24 часа"}}
+
+
+@app.exception_handler(attempt_budget.AttemptLimit)
+async def model_limit_response(request: Request, error: attempt_budget.AttemptLimit):
+    minutes = (error.retry_after + 59) // 60
+    hours, leftover = divmod(minutes, 60)
+    wait = " ".join(part for part in (f"{hours} ч" if hours else "", f"{leftover} мин" if leftover else "") if part)
+    return JSONResponse(
+        status_code=429,
+        headers={"Retry-After": str(error.retry_after), "Cache-Control": "no-store"},
+        content={"code": "MODEL_ATTEMPT_LIMIT",
+                 "message": f"Достигнут лимит обращений к ИИ за последние 24 часа. Попробуйте примерно через {wait}."},
+    )
+
+
 app.include_router(account_router)
 app.include_router(nutrition_router)
 app.include_router(product_input_router)
@@ -602,7 +619,7 @@ def _recipe_request_message(error: RecipeRequestError) -> str:
     return messages.get(error.reason_code, str(error))
 
 
-@app.post("/api/v1/recipes/generate", response_model=MvpRecipeResponse)
+@app.post("/api/v1/recipes/generate", response_model=MvpRecipeResponse, responses=ATTEMPT_LIMIT_RESPONSE)
 async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request,
                               db: Session = Depends(get_db),
                               stats_user: User | None = Depends(optional_metrics_user)) -> JSONResponse:
@@ -699,7 +716,7 @@ async def generate_mvp_recipe(request: MvpGenerateRequest, http_request: Request
     return JSONResponse(content=response.model_dump(mode="json"))
 
 
-@app.post("/api/v1/mvp/recipes/generate", response_model=MvpRecipeResponse)
+@app.post("/api/v1/mvp/recipes/generate", response_model=MvpRecipeResponse, responses=ATTEMPT_LIMIT_RESPONSE)
 async def generate_presentation_mvp_recipe(
     request: PresentationMvpRequest,
     http_request: Request,
@@ -758,11 +775,13 @@ async def update_profile(values: ProfileUpdate, user: User = Depends(current_use
 async def delete_account(user: User = Depends(current_user), db: Session = Depends(get_db)) -> None:
     lock_activity_owner(db, user)
     forget_metrics(db, user.id)
+    owner = user.id
     db.delete(user)
     db.commit()
+    attempt_budget.budget.forget(owner)
 
 
-@app.post("/api/recipes/generate", response_model=RecipeResponse)
+@app.post("/api/recipes/generate", response_model=RecipeResponse, responses=ATTEMPT_LIMIT_RESPONSE)
 async def generate_recipe(
     request: GenerateRequest,
     user: User = Depends(current_user),
@@ -1026,7 +1045,7 @@ def _store_import(db, user, request, candidate, identity, *, shared=False):
     return response
 
 
-@app.post("/api/recipes/import", response_model=RecipeResponse, status_code=201)
+@app.post("/api/recipes/import", response_model=RecipeResponse, status_code=201, responses=ATTEMPT_LIMIT_RESPONSE)
 async def save_transient_recipe(request: SaveTransientRequest, user: User = Depends(current_user),
                                 db: Session = Depends(get_db),
                                 idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None) -> RecipeResponse:
@@ -1034,7 +1053,8 @@ async def save_transient_recipe(request: SaveTransientRequest, user: User = Depe
     replay = _replayed_import(db, user, identity)
     if replay is not None:
         return replay
-    candidate = await _validate_import(request, user.profile)
+    with attempt_budget.budget.scope(user.id):
+        candidate = await _validate_import(request, user.profile)
     profile = _lock_import_owner(db, user)
     replay = _replayed_import(db, user, identity)
     if replay is not None:
@@ -1047,7 +1067,7 @@ class SharedImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-@app.post("/api/shared/recipes/{share_token}/import", response_model=RecipeResponse, status_code=201)
+@app.post("/api/shared/recipes/{share_token}/import", response_model=RecipeResponse, status_code=201, responses=ATTEMPT_LIMIT_RESPONSE)
 async def import_shared_recipe(share_token: str, request: SharedImportRequest, user: User = Depends(current_user),
                                 db: Session = Depends(get_db),
                                 idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None) -> RecipeResponse:
@@ -1061,7 +1081,8 @@ async def import_shared_recipe(share_token: str, request: SharedImportRequest, u
         recipe=RefinementSource(title=public.title, ingredients=[item.model_dump() for item in public.ingredients],
             steps=[item.model_dump() for item in public.steps],
             preparation_time_minutes=public.preparation_time_minutes, estimated_difficulty=public.estimated_difficulty))
-    candidate = await _validate_import(copy_request, user.profile)
+    with attempt_budget.budget.scope(user.id):
+        candidate = await _validate_import(copy_request, user.profile)
     profile = _lock_import_owner(db, user)
     replay = _replayed_import(db, user, identity)
     if replay is not None:
@@ -1116,7 +1137,7 @@ async def _run_refinement(command: RefineRecipeCommand, db: Session, user: User 
         raise HTTPException(status_code=503, detail="Генератор не ответил вовремя. Попробуйте позже.") from error
 
 
-@app.post("/api/v1/recipes/refine", response_model=MvpRecipeResponse, responses={503: {"description": "Генератор или проверка временно недоступны"}})
+@app.post("/api/v1/recipes/refine", response_model=MvpRecipeResponse, responses={**ATTEMPT_LIMIT_RESPONSE, 503: {"description": "Генератор или проверка временно недоступны"}})
 async def refine_anonymous_recipe(request: AnonymousRefineRequest, db: Session = Depends(get_db),
                                   stats_user: User | None = Depends(optional_metrics_user)) -> MvpRecipeResponse:
     source = request.source
@@ -1141,7 +1162,7 @@ async def refine_anonymous_recipe(request: AnonymousRefineRequest, db: Session =
     )
 
 
-@app.post("/api/recipes/refine-transient", response_model=MvpRecipeResponse)
+@app.post("/api/recipes/refine-transient", response_model=MvpRecipeResponse, responses=ATTEMPT_LIMIT_RESPONSE)
 async def refine_transient_recipe(request: AnonymousRefineRequest, user: User = Depends(current_user), db: Session = Depends(get_db)) -> MvpRecipeResponse:
     source = request.source
     profile = user.profile
@@ -1162,7 +1183,7 @@ async def refine_transient_recipe(request: AnonymousRefineRequest, user: User = 
         generator="demo" if (source.provider == "default" and isinstance(generator, DemoRecipeGenerator)) else "ai")
 
 
-@app.post("/api/recipes/{recipe_id}/refine", response_model=RecipeResponse, responses={404: {"description": "Рецепт не найден"}, 503: {"description": "Генератор или проверка временно недоступны"}})
+@app.post("/api/recipes/{recipe_id}/refine", response_model=RecipeResponse, responses={**ATTEMPT_LIMIT_RESPONSE, 404: {"description": "Рецепт не найден"}, 503: {"description": "Генератор или проверка временно недоступны"}})
 async def refine_recipe(
     recipe_id: int,
     request: RefineRecipeRequest,
