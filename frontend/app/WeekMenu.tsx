@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { recipeOwner, type HistoryItem } from "./recipe-library";
-import { pantryChoices, planThree, groceries, monday, place, readWeek, shift, slotLabel, usable, type Entry } from "./week-menu";
+import { remainingStock, pantryChoices, planThree, groceries, monday, place, readWeek, shift, slotLabel, usable, type Entry } from "./week-menu";
 import RecipeIngredients from "./RecipeIngredients";
 
 type Props = { token: string; choices: HistoryItem[]; onOpen: (item: HistoryItem) => void };
@@ -43,6 +43,7 @@ function Planner({ token, choices, onOpen }: Props) {
   const [selected, setSelected] = useState("");
   const [batches, setBatches] = useState(1);
   const [pantry, setPantry] = useState<string[]>([]);
+  const [amounts, setAmounts] = useState(new Map<string, string>());
   const [skipped, setSkipped] = useState<number[]>([]);
   const original = useRef<string | null>(null);
 
@@ -79,7 +80,9 @@ function Planner({ token, choices, onOpen }: Props) {
   const options = choices.filter(usable);
   const availableKeys = pantryChoices(options);
   const chosen = pantry.filter(key => availableKeys.some(([name]) => name === key));
-  const preview = chosen.length ? planThree(slot, rows, books, options.filter(r => !skipped.includes(r.id)), chosen) : [];
+  const { free, error: stockError } = remainingStock(chosen, amounts, rows, books);
+  const preview = !stockError && chosen.length
+    ? planThree(slot, rows, books, options.filter(r => !skipped.includes(r.id)), chosen, free) : [];
   const picked = options.find(r => String(r.id) === selected);
   const occupied = rows.some(row => row.slot === slot);
   const list = groceries(rows, books);
@@ -107,7 +110,7 @@ function Planner({ token, choices, onOpen }: Props) {
   function loadWeek(date: string) {
     if (dirty && !window.confirm("Отменить несохранённые изменения меню?")) return;
     setLoading(true); setKey(""); setWeek(date); setRows([]); setBooks(new Map());
-    setPantry([]); setSkipped([]);
+    setPantry([]); setSkipped([]); setAmounts(new Map());
     setSelected(""); setSlot(0); setBatches(1); setDirty(false); setNote(""); setReload(v => v + 1);
   }
 
@@ -160,7 +163,7 @@ function Planner({ token, choices, onOpen }: Props) {
     <details className="week-ideas">
       <summary>Придумать меню на три дня</summary>
       <p>Начнём с выбранного дня и предложим по одному блюду на этот же приём пищи до конца недели.
-        Выберите продукты из рецептов на текущей странице избранного. Количество проверьте по списку покупок.</p>
+        Выберите продукты из рецептов на текущей странице избранного. При желании укажите количество, которое есть дома.</p>
       <div className="week-row">
         <label className="field">Первый день и приём пищи
           <select value={slot} onChange={event => setSlot(Number(event.target.value))}>
@@ -177,13 +180,29 @@ function Planner({ token, choices, onOpen }: Props) {
           </select>
         </label>
       </div>
-      <div className="week-row">{chosen.map(key => <button key={key} type="button" className="button button-outline"
-        aria-label={"Исключить из приоритета: " + key} onClick={() => setPantry(chosen.filter(k => k !== key))}>{key} ×</button>)}</div>
-      {chosen.length > 0 && !preview.length && <p role="status">Нет новых совпадений на свободные дни. Измените продукты, дату или страницу избранного.</p>}
-      {preview.map(({ entry, dish, hits, other }) => <div key={entry.slot} className="week-entry">
+      {chosen.length > 0 && <small>Без количества учитываем только название. Из указанного запаса сначала вычитаем
+        блюда этой недели, которые ещё не приготовлены. Остальные продукты проверьте по списку покупок.</small>}
+      {chosen.map(key => <div key={key} className="week-row">
+        <label className="field">{key} · есть дома
+          <input type="text" maxLength={24} placeholder="Например, 250 г, 1 л или 3 шт."
+            value={amounts.get(key) ?? ""}
+            onChange={event => setAmounts(new Map(amounts).set(key, event.currentTarget.value))} />
+        </label>
+        <button type="button" className="button button-outline" aria-label={"Исключить из приоритета: " + key} onClick={() => {
+          const next = new Map(amounts);
+          next.delete(key);
+          setAmounts(next); setPantry(chosen.filter(k => k !== key));
+        }}>Убрать</button>
+      </div>)}
+      {stockError && <p role="status">{stockError}</p>}
+      {!stockError && chosen.length > 0 && !preview.length && <p role="status">Нет новых совпадений на свободные дни. Проверьте запас, дату и единицы в рецептах.</p>}
+      {free.size > 0 && !stockError && <small>Пропускаем варианты, если запаса не хватит или неясно,
+        сколько уйдёт. Учитываем продукты с одинаковым названием. Количество на устройстве не сохраняется.</small>}
+      {preview.map(({ entry, dish, hits, other, balances }) => <div key={entry.slot} className="week-entry">
         <strong>{slotLabel(week, entry.slot)}</strong>
         <span>{dish.title}</span>
         <small>Подходит: {hits.join(", ")} · ещё продуктов: {other}</small>
+        {balances.map(line => <small key={line}>{line}</small>)}
         <button type="button" className="text-button" aria-label={"Пропустить: " + dish.title}
           onClick={() => setSkipped([...skipped, dish.id])}>Пропустить</button>
       </div>)}
@@ -196,7 +215,7 @@ function Planner({ token, choices, onOpen }: Props) {
             next.set(dish.id, dish);
             plan = place(plan, entry);
           }
-          setBooks(next); change(plan); setPantry([]); setSkipped([]);
+          setBooks(next); change(plan); setPantry([]); setSkipped([]); setAmounts(new Map());
           setNote("Добавлено блюд: " + preview.length + ". Проверьте покупки и сохраните план.");
         }}>Включить в меню · {preview.length}</button>}
         {skipped.length > 0 && <button className="text-button" type="button" onClick={() => setSkipped([])}>Вернуть пропущенные</button>}

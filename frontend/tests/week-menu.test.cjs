@@ -104,3 +104,56 @@ test("Без прямых совпадений, с одной водой и с �
   assert.ok(menu.pantryChoices(all).every(([key])=>!["банан","вода"].includes(key)));
   assert.equal(menu.pantryChoices(all).filter(([key])=>key==="яйцо").length,1);
 });
+
+function portion(id, ...amounts) {
+  return { ...meal(id, amounts.map(quantity => ({ name: "Творог", quantity }))), title: "Блюдо " + id };
+}
+
+test("400 г не расходуются дважды: выбираем 250 + 150 г, а не одно блюдо на всю пачку", () => {
+  const dishes = [portion(1, "400 г"), portion(2, "0,25 кг"), portion(3, "100 г", "50 г"), portion(4,"10 г")];
+  const { free, error } = menu.remainingStock(["творог"], new Map([["творог", "0,4 кг"]]), [], new Map());
+  assert.equal(error, "");
+  const draft = choices => menu.planThree(2, [], new Map(), choices, ["творог"], free);
+  const items = draft(dishes);
+  assert.deepEqual(plain(items.map(p => p.entry.id)), [2,3]);
+  assert.deepEqual(plain(items[0].balances), ["творог: нужно 250 г, останется 150 г"]);
+  assert.deepEqual(plain(items[1].balances), ["творог: нужно 150 г, останется 0 г"]);
+  assert.deepEqual(plain(draft(dishes.slice().reverse())), plain(items));
+  assert.equal(free.get("творог").milli, 400000);
+});
+
+test("Сначала резерв на уже запланированное число целых блюд, кроме приготовленного", () => {
+  const book = new Map([[11, portion(11, "100 г")]]);
+  const rows = [{ ...first, batches: 2 }, { ...second, done:true }];
+  const stock = raw => menu.remainingStock(["творог"], new Map([["творог", raw]]), rows, book);
+  const { free } = stock("300 г");
+  assert.equal(free.get("творог").milli, 100000);
+  const draft = menu.planThree(0,rows,book,[portion(3,"100 г"),portion(4,"200 г")],["творог"],free);
+  assert.deepEqual(plain(draft.map(p=>[p.entry.slot,p.dish.id])), [[3,3]]);
+  assert.ok(stock("199 г").error);
+  assert.ok(stock("1 л").error);
+  rows[1].done = false;
+  assert.ok(stock("3 кг").error);
+  assert.equal(stock("").error,"");
+});
+
+test("Масса, объём и штуки не подменяют друг друга, ложки и пропуски не нули", () => {
+  const stock = raw => menu.remainingStock(["творог"], new Map([["творог", raw]]), [], new Map());
+  const choices = ["100 мл", "1 шт.", null, "пара ложек", "0 г", "21 г", "0,020 кг"].map((q,i) => portion(i+1,q));
+  const result = menu.planThree(0, [], new Map(), choices, ["творог"],stock("20 г").free);
+  assert.deepEqual(plain(result.map(p => p.entry.id)), [7]);
+  for (const raw of ["0 г","-3 кг","0.0001 кг","2", "100 г молока"]) assert.ok(stock(raw).error);
+  assert.equal(stock("1,2 л").free.get("творог").milli,1200000);
+});
+
+test("Отказ по второму продукту не списывает первый, занятые и пропущенные дни не возвращаются", () => {
+  const a = portion(15, "40 г");
+  a.ingredients.push({name:"яйцо",quantity:"3 шт."});
+  const b = portion(16, "40 г");
+  b.ingredients.push({name:"яйцо",quantity:"2 шт."});
+  const names = ["творог","яйцо"];
+  const {free} = menu.remainingStock(names, new Map([["творог","40 г"],["яйцо","2 шт"]]), [], new Map());
+  const result = menu.planThree(20, [], new Map(), [a,b], names, free);
+  assert.deepEqual(plain(result.map(p => p.entry.id)), [16]);
+  assert.equal(result[0].balances.length,2);
+});

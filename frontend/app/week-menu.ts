@@ -49,6 +49,61 @@ export function usable(recipe: HistoryItem | undefined): recipe is HistoryItem {
   return !!recipe && recipe.is_saved && libraryAvailability(recipe) === "available" && !!recipe.ingredients?.length;
 }
 
+type Measure = { unit: string; milli: number };
+
+function measure(quantity: string | null) {
+  const match = /^(\d{1,5})(?:[.,](\d{1,3}))?\s*(г|кг|мл|л|шт\.?)$/i.exec(quantity?.trim() || "");
+  if (!match) return null;
+  const amount = Number(match[1] + (match[2] || "").padEnd(3, "0"));
+  if (!amount) return null;
+  const raw = match[3].toLowerCase().replace(".", "");
+  const unit = raw === "кг" ? "г" : raw === "л" ? "мл" : raw;
+  return { unit, milli: amount * (unit === raw ? 1 : 1000) };
+}
+
+function quantityLabel(value: Measure) {
+  return String(value.milli / 1000).replace(".", ",") + " " + value.unit;
+}
+
+// Списание атомарно: если хотя бы одна строка не подходит, баланс не меняется.
+function consume(free: Map<string, Measure>, dish: HistoryItem, batches: number) {
+  const left = new Map(free);
+  for (const { name, quantity } of dish.ingredients) {
+    const key = normalized(name);
+    const limit = left.get(key);
+    if (!limit) continue;
+    const part = measure(quantity);
+    if (!part || limit.unit !== part.unit) return null;
+    const milli = limit.milli - part.milli * batches;
+    if (milli < 0) return null;
+    left.set(key, { unit: part.unit, milli });
+  }
+  return left;
+}
+
+export function remainingStock(pantry: string[], amounts: Map<string, string>, rows: Entry[],
+  books: Map<number, HistoryItem>): { free: Map<string, Measure>; error: string } {
+  let free = new Map<string, Measure>();
+  for (const key of pantry) {
+    const raw = amounts.get(key)?.trim();
+    if (!raw) continue;
+    const value = measure(raw);
+    if (!value) return { free: new Map(), error: "Уточните количество: " + key + ". Например, 250 г, 0,5 л или 3 шт." };
+    free.set(key, value);
+  }
+  if (free.size) {
+    for (const row of rows) {
+      if (row.done) continue;
+      const dish = books.get(row.id);
+      if (!usable(dish)) return { free: new Map(), error: "В плане есть недоступный рецепт. Проверьте его, прежде чем учитывать остатки." };
+      const after = consume(free, dish, row.batches);
+      if (!after) return { free: new Map(), error: "Проверьте запас для блюда «" + dish.title + "»: не хватает продукта или указаны другие единицы." };
+      free = after;
+    }
+  }
+  return { free, error: "" };
+}
+
 // Складываем только одинаково названные товары в однозначных единицах.
 export function groceries(rows: Entry[], recipes: Map<number, HistoryItem>) {
   const sums = new Map<string, { name: string; milli: number; unit: string }>();
@@ -59,22 +114,20 @@ export function groceries(rows: Entry[], recipes: Map<number, HistoryItem>) {
     const recipe = recipes.get(row.id);
     if (!usable(recipe)) { unavailable++; continue; }
     for (const { name, quantity } of recipe.ingredients) {
-      const match = /^(\d{1,5})(?:[.,](\d{1,3}))?\s*(г|кг|мл|л|шт\.?)$/i.exec(quantity?.trim() || "");
-      const amount = match && Number(match[1] + (match[2] || "").padEnd(3, "0"));
-      if (!amount || !match) {
+      const part = measure(quantity);
+      if (!part) {
         items.push({ name, quantity: row.batches === 1 ? quantity : (quantity || "по рецепту") + " × " + row.batches });
         continue;
       }
-      const raw = match[3].toLowerCase().replace(".", "");
-      const unit = raw === "кг" ? "г" : raw === "л" ? "мл" : raw;
+      const { unit } = part;
       const key = JSON.stringify([name.trim().toLowerCase(), unit]);
       const sum = sums.get(key) ?? { name, milli: 0, unit };
-      sum.milli += amount * row.batches * (unit === raw ? 1 : 1000);
+      sum.milli += part.milli * row.batches;
       sums.set(key, sum);
     }
   }
   for (const { name, milli, unit } of sums.values()) {
-    items.push({ name, quantity: String(milli / 1000).replace(".", ",") + " " + unit });
+    items.push({ name, quantity: quantityLabel({ milli, unit }) });
   }
   return { items, unavailable };
 }
@@ -98,9 +151,46 @@ export function pantryChoices(choices: HistoryItem[]) {
   return [...options].sort((a,b) => a[1].localeCompare(b[1], "ru"));
 }
 
+type Option = { dish: HistoryItem; names: string[]; title: string };
+
+// На странице не более 50 блюд. Перебираем только наборы до трёх, без перестановок.
+function fitStock(options: Option[], stock: Set<string>, free: Map<string, Measure>, slots: number) {
+  const candidates = options.filter(o => o.names.some(name => stock.has(name))).sort((a, b) => a.dish.id - b.dish.id);
+  let best: Option[] = [];
+  let bestCoverage = 0, bestUsed = 0, bestOther = 0;
+  function search(first: number, picked: Option[], left: Map<string, Measure>) {
+    if (picked.length === slots) return;
+    for (let i = first; i < candidates.length; i++) {
+      const o = candidates[i];
+      if (picked.some(p => p.dish.id === o.dish.id || p.title === o.title)) continue;
+      const after = consume(left, o.dish, 1);
+      if (!after) continue;
+      const next = picked.concat(o);
+      const names = new Set(next.flatMap(p => p.names));
+      const coverage = [...names].filter(key => stock.has(key)).length;
+      const used = [...free].reduce((sum, [k, start]) =>
+        sum + (start.milli ? 1 - after.get(k)!.milli / start.milli : 0), 0);
+      const other = names.size - coverage;
+      if (next.length > best.length || (next.length === best.length && (
+        coverage > bestCoverage || (coverage === bestCoverage && (
+          used > bestUsed || (used === bestUsed && other < bestOther)
+        ))
+      ))) {
+        best = next;
+        bestCoverage = coverage;
+        bestUsed = used;
+        bestOther = other;
+      }
+      search(i + 1, next, after);
+    }
+  }
+  search(0, [], free);
+  return best;
+}
+
 export function planThree(start: number, rows: Entry[], books: Map<number, HistoryItem>,
-  choices: HistoryItem[], pantry: string[]) {
-  type Pick = { entry: Entry; dish: HistoryItem; hits: string[]; other: number };
+  choices: HistoryItem[], pantry: string[], free = new Map<string, Measure>()) {
+  type Pick = { entry: Entry; dish: HistoryItem; hits: string[]; other: number; balances: string[] };
   const draft: Pick[] = [];
   if (!Number.isInteger(start) || start < 0 || start >= 21) return draft;
   const stock = new Set(pantry.map(normalized));
@@ -110,9 +200,15 @@ export function planThree(start: number, rows: Entry[], books: Map<number, Histo
     const current = books.get(row.id);
     if (usable(current)) titles.add(normalized(current.title));
   }
-  const options = choices.filter(usable).map(dish => ({
+  let options = choices.filter(usable).map(dish => ({
     dish, names: [...ingredientKeys(dish)], title: normalized(dish.title),
   }));
+  let remaining = free;
+  if (free.size) {
+    const slots = [start, start + 3, start + 6].filter(slot => slot < 21 && !rows.some(r => r.slot === slot));
+    const eligible = options.filter(o => !scheduled.has(o.dish.id) && !titles.has(o.title));
+    options = fitStock(eligible, stock, free, slots.length);
+  }
   const used = new Set<string>();
   // Тот же приём пищи, максимум три календарных дня в текущей неделе.
   for (let slot = start; slot < Math.min(21, start + 9); slot += 3) {
@@ -130,7 +226,19 @@ export function planThree(start: number, rows: Entry[], books: Map<number, Histo
     scheduled.add(dish.id);
     titles.add(title);
     for (const name of hits) used.add(name);
-    draft.push({ entry: { slot, id: dish.id, batches: 1, done: false }, dish, hits, other });
+    const balances: string[] = [];
+    if (free.size) {
+      const after = consume(remaining, dish, 1);
+      if (!after) return [];
+      for (const [name, left] of after) {
+        const before = remaining.get(name)!;
+        if (before.milli === left.milli) continue;
+        const spent = quantityLabel({ unit: left.unit, milli: before.milli - left.milli });
+        balances.push(name + ": нужно " + spent + ", останется " + quantityLabel(left));
+      }
+      remaining = after;
+    }
+    draft.push({ entry: { slot, id: dish.id, batches: 1, done: false }, dish, hits, other, balances });
   }
   return draft;
 }
