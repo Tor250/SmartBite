@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { recipeOwner, type HistoryItem } from "./recipe-library";
+import { shoppingStock } from "./shopping-list";
 import { remainingStock, pantryChoices, planThree, groceries, monday, place, readWeek, shift, slotLabel, usable, type Entry } from "./week-menu";
 import RecipeIngredients from "./RecipeIngredients";
 
@@ -43,6 +44,7 @@ function Planner({ token, choices, onOpen }: Props) {
   const [selected, setSelected] = useState("");
   const [batches, setBatches] = useState(1);
   const [pantry, setPantry] = useState<string[]>([]);
+  const [shoppingSeed, setShoppingSeed] = useState<Record<number, string>>({});
   const [amounts, setAmounts] = useState(new Map<string, string>());
   const [skipped, setSkipped] = useState<number[]>([]);
   const original = useRef<string | null>(null);
@@ -88,7 +90,8 @@ function Planner({ token, choices, onOpen }: Props) {
   const list = groceries(rows, books);
   const slots = Array.from({ length: 21 }, (_, i) => i);
 
-  function change(plan: Entry[]) {
+  function change(plan: Entry[], seed: Record<number, string> = {}) {
+    setShoppingSeed(seed);
     setRows(plan); setDirty(true); setNote("");
   }
 
@@ -109,6 +112,7 @@ function Planner({ token, choices, onOpen }: Props) {
 
   function loadWeek(date: string) {
     if (dirty && !window.confirm("Отменить несохранённые изменения меню?")) return;
+    setShoppingSeed({});
     setLoading(true); setKey(""); setWeek(date); setRows([]); setBooks(new Map());
     setPantry([]); setSkipped([]); setAmounts(new Map());
     setSelected(""); setSlot(0); setBatches(1); setDirty(false); setNote(""); setReload(v => v + 1);
@@ -197,7 +201,7 @@ function Planner({ token, choices, onOpen }: Props) {
       {stockError && <p role="status">{stockError}</p>}
       {!stockError && chosen.length > 0 && !preview.length && <p role="status">Нет новых совпадений на свободные дни. Проверьте запас, дату и единицы в рецептах.</p>}
       {free.size > 0 && !stockError && <small>Пропускаем варианты, если запаса не хватит или неясно,
-        сколько уйдёт. Учитываем продукты с одинаковым названием. Количество на устройстве не сохраняется.</small>}
+        сколько уйдёт. Учитываем продукты с одинаковым названием. При добавлении меню учтём запас в покупках. После обновления страницы количества сбросятся.</small>}
       {preview.map(({ entry, dish, hits, other, balances }) => <div key={entry.slot} className="week-entry">
         <strong>{slotLabel(week, entry.slot)}</strong>
         <span>{dish.title}</span>
@@ -215,7 +219,10 @@ function Planner({ token, choices, onOpen }: Props) {
             next.set(dish.id, dish);
             plan = place(plan, entry);
           }
-          setBooks(next); change(plan); setPantry([]); setSkipped([]); setAmounts(new Map());
+          // Список включает старые и новые блюда, поэтому переносим весь исходный запас.
+          const originalStock = remainingStock(chosen, amounts, [], new Map()).free;
+          const seed = shoppingStock(groceries(plan, next).items, originalStock);
+          setBooks(next); change(plan, seed); setPantry([]); setSkipped([]); setAmounts(new Map());
           setNote("Добавлено блюд: " + preview.length + ". Проверьте покупки и сохраните план.");
         }}>Включить в меню · {preview.length}</button>}
         {skipped.length > 0 && <button className="text-button" type="button" onClick={() => setSkipped([])}>Вернуть пропущенные</button>}
@@ -255,9 +262,11 @@ function Planner({ token, choices, onOpen }: Props) {
     <span role="status">{note}</span>
     {rows.length > 0 && <div>
       <h3>Покупки на неделю</h3>
-      <p>Без уже приготовленных блюд. Отметьте запасы вручную.</p>
+      <p>Без уже приготовленных блюд. {Object.keys(shoppingSeed).length
+        ? "При добавлении меню учли ваш запас. Проверьте количества в списке. После изменения плана их нужно будет указать заново."
+        : "Отметьте запасы вручную."}</p>
       {list.unavailable > 0 && <p role="status">Неполный список: пропущено недоступных блюд — {list.unavailable}.</p>}
-      {list.items.length ? <RecipeIngredients key={JSON.stringify([week, list.items])} ingredients={list.items} /> :
+      {list.items.length ? <RecipeIngredients key={JSON.stringify([week, list.items, shoppingSeed])} initialStock={shoppingSeed} ingredients={list.items} incomplete={list.unavailable > 0} /> :
         !list.unavailable && <p>Все блюда приготовлены.</p>}
     </div>}
   </div>;

@@ -157,3 +157,29 @@ test("Отказ по второму продукту не списывает п
   assert.deepEqual(plain(result.map(p => p.entry.id)), [16]);
   assert.equal(result[0].balances.length,2);
 });
+
+test("Переносим исходное количество на всю неделю, включая уже зарезервированное", () => {
+  const shopping = load("shopping-list.ts");
+  const book = new Map([[11, portion(11,"100 г")], [12, portion(12,"150 г")]]);
+  const stock = new Map([["творог", "0,25 кг"]]);
+  const reserved = menu.remainingStock(["творог"],stock,[first],book);
+  assert.equal(reserved.free.get("творог").milli,150000);
+  const items = menu.groceries([first,{...second,batches:1}],book).items;
+  const seed = shopping.shoppingStock(items,menu.remainingStock(["творог"],stock,[],book).free);
+  assert.deepEqual(plain(seed),{"0":"250"});
+  assert.equal(shopping.stockBalance(items,[false],seed)[0].covered,true);
+});
+
+test("Разные написания не удваивают остаток; несовместимые меры не участвуют", () => {
+  const shopping = load("shopping-list.ts");
+  const items = ["1 ст. л.", "2 мл", "150 г", "200 г", "25 г"].map((quantity,i) =>
+    ({ name: i % 2 ? "свёкла" : "Свекла ", quantity }));
+  const stock = new Map([["свекла", "0,25 кг"]]);
+  const starting = menu.remainingStock(["свекла"],stock,[],new Map()).free;
+  const seed = shopping.shoppingStock(items,starting);
+  assert.deepEqual(plain(seed),{"2":"150","3":"100"});
+  assert.equal(starting.get("свекла").milli,250000);
+  const cost = shopping.stockBalance(items,items.map(()=>false),seed);
+  assert.equal(cost[3].item.quantity,"100 г");
+  assert.ok(cost[2].covered && !cost[4].covered);
+});
