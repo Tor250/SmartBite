@@ -214,7 +214,11 @@ def test_admin_only_and_parameter_validation(api_client, monkeypatch):
     monkeypatch.setenv("SMARTBITE_ADMIN_EMAILS", account["email"])
     for query in ("period=bad", "timezone=Bad/Zone", "period=custom", "start=invalid"):
         assert api_client.get("/api/admin/operations?"+query, headers=headers).status_code == 422
-    assert api_client.get("/api/admin/operations", headers=headers).json()["totals"]["success_rate"] is None
+    report = api_client.get("/api/admin/operations", headers=headers).json()
+    assert report["totals"]["success_rate"] is None
+    assert report["repeat_presentations"] == {
+        "one_or_more": 0, "two_or_more": 0, "three_or_more": 0, "multiple_days": 0,
+    }
 
 
 @pytest.mark.parametrize("error", [SQLAlchemyError("private database contents"), TypeError("private database contents")])

@@ -2347,6 +2347,8 @@ components:
           title: Equipment
         product_activity:
           $ref: '#/components/schemas/ProductActivitySummary'
+        repeat_presentations:
+          $ref: '#/components/schemas/RepeatPresentations'
         settings_by_mode:
           items:
             $ref: '#/components/schemas/ModeSettings'
@@ -2368,6 +2370,7 @@ components:
       - requested_difficulty
       - equipment
       - product_activity
+      - repeat_presentations
       - settings_by_mode
       title: OperationReport
     PasswordResetRequest:
@@ -3083,6 +3086,27 @@ components:
       - message
       - email
       title: RegistrationResponse
+    RepeatPresentations:
+      properties:
+        one_or_more:
+          type: integer
+          title: One Or More
+        two_or_more:
+          type: integer
+          title: Two Or More
+        three_or_more:
+          type: integer
+          title: Three Or More
+        multiple_days:
+          type: integer
+          title: Multiple Days
+      type: object
+      required:
+      - one_or_more
+      - two_or_more
+      - three_or_more
+      - multiple_days
+      title: RepeatPresentations
     SaveTransientRequest:
       properties:
         source:

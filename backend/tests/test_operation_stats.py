@@ -92,6 +92,8 @@ def test_readonly_path_really_works_under_sqlite_query_only_without_commit_or_mu
         assert report.totals.requests == 2
         assert report.totals.input_tokens == 0 and report.totals.output_tokens is None
         assert report.product_activity.presented == 1
+        assert report.repeat_presentations.one_or_more == 1
+        assert report.repeat_presentations.two_or_more == 0
         assert report.product_activity.rated == 1 and report.product_activity.taste.mean == 4
         assert report.first_record_at == NOW - timedelta(hours=2)
         assert count(stats_db, OperationMetric) == 3 and count(stats_db, ProductActivity) == 2
@@ -116,6 +118,7 @@ def test_readonly_retention_matches_default_cleanup_including_stale_presentation
     readonly = operation_report(stats_db, "today", "UTC", now=NOW, cleanup=False)
     assert count(stats_db, OperationMetric) == 5 and count(stats_db, ProductActivity) == 4
     assert readonly.first_record_at == NOW - timedelta(minutes=30)
+    assert readonly.repeat_presentations.one_or_more == 0
     cleaned = operation_report(stats_db, "today", "UTC", now=NOW)
     assert readonly.model_dump() == cleaned.model_dump()
     assert count(stats_db, OperationMetric) == count(stats_db, ProductActivity) == 2
@@ -245,6 +248,9 @@ def test_cli_human_format_keeps_null_zero_and_server_units(stats_db):
     seed(stats_db)
     value = operation_report(stats_db, "today", "UTC", now=NOW, cleanup=False).model_dump(mode="json")
     output = stats.human_report(value)
+    assert "1+ — 1, 2+ — 0, 3+ — 0; в разные дни — 0" in output
+    del value["repeat_presentations"]
+    assert "Аккаунты с показами" not in stats.human_report(value)
     assert "0 / нет данных" in output and "p50 / p95, мс" in output
     assert "доля 0–1" in output and "не конверсия одной группы" in output
     assert "stats-synthetic@example.test" not in output and "Синтетический рис" not in output
@@ -340,3 +346,68 @@ def test_cli_internal_deadline_has_closed_message_without_raw_process_data(monke
     result = capsys.readouterr()
     assert result.out == "" and "процесс отчёта остановлен" in result.err
     assert "PRIVATE_" not in result.out + result.err
+
+
+def test_repeat_groups_use_display_days_and_successful_new_generations_only(stats_db):
+    members = [User(email=f"repeat-{i}@example.test", password_salt="s", password_hash="h") for i in range(3)]
+    stats_db.add_all(members)
+    stats_db.flush()
+    a, b, c = (user.id for user in members)
+    # Московская полночь, но всё ещё один и тот же день по UTC.
+    midnight = NOW.replace(hour=21) - timedelta(days=1)
+    minute = timedelta(minutes=1)
+
+    def shown(owner, when, **fields):
+        return metric(user_id=owner, occurred_at=when - minute, presented_at=when, **fields)
+
+    stats_db.add_all([
+        shown(a, midnight - minute), shown(a, midnight), shown(a, midnight + minute, mode="preferences"),
+        shown(b, midnight), shown(b, midnight + minute),
+        shown(c, midnight), shown(c, midnight + minute, operation="adjust"),
+        shown(c, midnight + minute, operation="replace"), shown(c, midnight + minute, operation="clarify"),
+        shown(c, midnight + minute, operation="ai_review"), shown(c, midnight + minute, outcome="refused"),
+        metric(user_id=c), shown(None, midnight), shown(None, midnight + minute),
+    ])
+    stats_db.commit()
+    observed = operation_report(stats_db, "7d", "Europe/Moscow", now=NOW, cleanup=False)
+    assert observed.repeat_presentations.model_dump() == {
+        "one_or_more": 3, "two_or_more": 2, "three_or_more": 1, "multiple_days": 1,
+    }
+    assert operation_report(stats_db, "7d", "UTC", now=NOW).repeat_presentations.multiple_days == 0
+    day = operation_report(stats_db, "today", "Europe/Moscow", now=NOW)
+    assert day.repeat_presentations.model_dump() == {
+        "one_or_more": 3, "two_or_more": 2, "three_or_more": 0, "multiple_days": 0,
+    }
+    yesterday = (NOW - timedelta(days=1)).date()
+    prev = operation_report(stats_db, "custom", "Europe/Moscow", start=yesterday, end=yesterday, now=NOW)
+    assert prev.repeat_presentations.one_or_more == 1
+    assert prev.repeat_presentations.two_or_more == 0
+    stats_db.delete(members[0])
+    stats_db.commit()
+    assert operation_report(stats_db, "7d", now=NOW).repeat_presentations.model_dump() == {
+        "one_or_more": 2, "two_or_more": 1, "three_or_more": 0, "multiple_days": 0,
+    }
+
+
+@pytest.mark.skipif(configured_engine.dialect.name != "postgresql", reason="Нужна изолированная PostgreSQL")
+def test_postgres_repeats_count_once_per_account_across_midnight():
+    from uuid import uuid4
+
+    with Session(configured_engine) as db:
+        def snapshot():
+            return operation_report(db, "7d", "Europe/Moscow", now=NOW, cleanup=False).repeat_presentations
+
+        before = snapshot()
+        member = User(email=f"repeat-{uuid4().hex}@example.test", password_salt="s", password_hash="h")
+        db.add(member)
+        db.flush()
+        for hour in (20, 21):
+            t = NOW.replace(hour=hour) - timedelta(days=1)
+            db.add(metric(user_id=member.id, occurred_at=t, presented_at=t))
+        db.flush()
+        after = snapshot()
+        assert after.one_or_more == before.one_or_more + 1
+        assert after.two_or_more == before.two_or_more + 1
+        assert after.three_or_more == before.three_or_more
+        assert after.multiple_days == before.multiple_days + 1
+        db.rollback()

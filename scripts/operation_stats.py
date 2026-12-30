@@ -192,6 +192,13 @@ def human_report(report):
     ]
     for row in report["by_operation"]:
         lines.append(f"  {row['operation']} / {row['mode']} / {row['provider']}: операций={row['operations']}, успешных={row['successes']}, HTTP-попыток={row['provider_attempts']}")
+    repeat = report.get("repeat_presentations")
+    if repeat is not None:
+        lines.append(
+            f"Аккаунты с показами новых подборов за период: 1+ — {repeat['one_or_more']}, "
+            f"2+ — {repeat['two_or_more']}, 3+ — {repeat['three_or_more']}; "
+            f"в разные дни — {repeat['multiple_days']}. Только подтверждённые показы, без гостей и доработок; это не D7."
+        )
     activity = report["product_activity"]
     lines.append("Действия: " + ", ".join(f"{key}={activity[key]}" for key in ("presented", "saved", "rated", "share_created", "liked", "suitable")))
     for name in ("taste", "clarity"):

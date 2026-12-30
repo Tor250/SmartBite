@@ -279,3 +279,24 @@ test("Кнопка CSV есть только у успешного актуал�
     assert.doesNotMatch(html, /Скачать CSV|Точные агрегаты загруженного отчёта/);
   }
 });
+
+test("Повторы: четыре агрегата в отчёте и CSV, без дополнительных полей и без подмены пропусков", () => {
+  const value = report({ repeat_presentations: {
+    one_or_more: 8, two_or_more: 3, three_or_more: 0, multiple_days: 2,
+    people: ["private-user@example.test"],
+  } });
+  const html = renderReport({ report: value });
+  assert.match(html, /Повторные показы/);
+  assert.match(html, /<strong>0<\/strong><span>три показа и более/);
+  assert.match(html, /<strong>2<\/strong><span>показы в разные дни/);
+  assert.match(html, /Гости и доработки не входят/);
+  assert.match(html, /Группы не складываются/);
+  const { content } = csv.operationsCsvFile(value);
+  const rows = parseCsv(content);
+  assert.equal(rows.filter(row => row[0] === "повторные_показы").length, 4);
+  assert.deepEqual(["one_or_more", "two_or_more", "three_or_more", "multiple_days"]
+    .map(key => metric(rows, "повторные_показы", key)), ["8", "3", "0", "2"]);
+  assert.doesNotMatch(html + content, /private-user/);
+  assert.doesNotMatch(renderReport({ report: value, loading: true }), /Повторные показы/);
+  assert.doesNotMatch(renderReport() + csv.operationsCsvFile(report()).content, /Повторные показы|повторные_показы/);
+});

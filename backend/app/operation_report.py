@@ -102,6 +102,36 @@ def settings_summary(rows):
     return result
 
 
+class RepeatPresentations(BaseModel):
+    one_or_more: int
+    two_or_more: int
+    three_or_more: int
+    multiple_days: int
+
+
+def repeat_presentations(db, visible, lower, upper, zone):
+    """Подтверждённые показы новых подборов по местным дням за доступный период."""
+    statement = select(OperationMetric.user_id, OperationMetric.presented_at).where(
+        visible, OperationMetric.user_id.is_not(None), OperationMetric.operation == "generate",
+        OperationMetric.outcome == "success", OperationMetric.presented_at >= lower,
+        OperationMetric.presented_at < upper,
+    ).execution_options(yield_per=1000)
+    counts, first_day, multiple_days = Counter(), {}, set()
+    for owner, shown in db.execute(statement):
+        if shown.tzinfo is None:  # В SQLite значения UTC хранятся без смещения.
+            shown = shown.replace(tzinfo=timezone.utc)
+        day = shown.astimezone(zone).date()
+        counts[owner] += 1
+        if first_day.setdefault(owner, day) != day:
+            multiple_days.add(owner)
+    return RepeatPresentations(
+        one_or_more=len(counts),
+        two_or_more=sum(n >= 2 for n in counts.values()),
+        three_or_more=sum(n >= 3 for n in counts.values()),
+        multiple_days=len(multiple_days),
+    )
+
+
 class OperationReport(BaseModel):
     period: str
     timezone: str
@@ -117,6 +147,7 @@ class OperationReport(BaseModel):
     requested_difficulty: dict[str, int]
     equipment: dict[str, int]
     product_activity: ProductActivitySummary
+    repeat_presentations: RepeatPresentations
     settings_by_mode: list[ModeSettings]
 
 
@@ -220,4 +251,5 @@ def operation_report(db, period="7d", timezone_name="Europe/Moscow", start=None,
         by_operation=[OperationBucket(operation=key[0], mode=key[1], provider=key[2], **summarize(value))
                       for key, value in sorted(groups.items())],
         requested_difficulty=dict(sorted(difficulty.items())), equipment=dict(sorted(equipment.items())),
-        product_activity=activity, settings_by_mode=settings_summary(rows))
+        product_activity=activity, settings_by_mode=settings_summary(rows),
+        repeat_presentations=repeat_presentations(db, visible, lower, upper, ZoneInfo(timezone_name)))

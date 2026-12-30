@@ -23,6 +23,9 @@ export type Report = {
   requested_difficulty?: Record<string, number>; equipment?: Record<string, number>;
   timezone: string; start_date: string; end_date: string; retention_days: number; coverage: string; totals: Summary;
   product_activity: Activity;
+  repeat_presentations?: {
+    one_or_more: number; two_or_more: number; three_or_more: number; multiple_days: number;
+  };
   settings_by_mode: ModeSettings[];
   by_operation: (Summary & { operation: string; mode: string; provider: string })[];
 };
@@ -113,6 +116,18 @@ export default function OperationsReport({ token }: { token: string }) {
         return <p key={label as string}>{label as string}: {score.count} значений, среднее — {formatMetric(score.mean, 2)}. Распределение: {Object.entries(score.distribution).map(([mark, count]) => `${mark}: ${count}`).join(" · ")}.</p>;
       })}
       <small>{report.product_activity.coverage}</small>
+      {report.repeat_presentations && <section aria-label="Повторные показы">
+        <h3>Сколько аккаунтов получили новые рецепты</h3>
+        <div className="analytics-cards">
+          <div><strong>{report.repeat_presentations.one_or_more}</strong><span>хотя бы один показ</span></div>
+          <div><strong>{report.repeat_presentations.two_or_more}</strong><span>два показа и более</span></div>
+          <div><strong>{report.repeat_presentations.three_or_more}</strong><span>три показа и более</span></div>
+          <div><strong>{report.repeat_presentations.multiple_days}</strong><span>показы в разные дни</span></div>
+        </div>
+        <p>Считаем подтверждённые показы новых подборов за выбранный период ({report.timezone}).
+          Гости и доработки не входят. Группы не складываются: например, три показа входят и в число «два и более».</p>
+        <small>Доступны только сохранившиеся подтверждения. Два показа в один день не означают возврат в другой день. Это не удержание на седьмой день (D7).</small>
+      </section>}
       <p>Токены: вход — {formatMetric(total.input_tokens)}, выход — {formatMetric(total.output_tokens)}; на рассуждения — {formatMetric(total.thought_tokens)}, всего — {formatMetric(total.total_tokens)}. Не получен расход входа для {total.unknown_input_calls} вызовов, выхода — для {total.unknown_output_calls}. Стоимость не рассчитывается: тариф не задан.</p>
       <small>{report.coverage}</small>
     </>}

@@ -128,6 +128,12 @@ export function operationsCsvFile(report: Report): { filename: string; content: 
       add("настройки", "equipment", number(count), "выборов", "", mode, "", code(equipment, equipmentCodes));
     }
   }
+  if (report.repeat_presentations) {
+    for (const key of ["one_or_more", "two_or_more", "three_or_more", "multiple_days"] as const) {
+      add("повторные_показы", key, number(report.repeat_presentations[key]), "аккаунтов");
+    }
+    add("пояснения", "repeat_presentations", "Подтверждённые показы новых подборов по местным дням периода. Без гостей и доработок. Группы пересекаются; не D7");
+  }
   const activity = report.product_activity;
   for (const metric of ["presented", "saved", "rated", "share_created", "liked", "suitable"] as const) {
     add("действия", metric, number(activity[metric]), "действий");
