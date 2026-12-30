@@ -1,6 +1,6 @@
 # SmartBite
 
-[Открыть SmartBite](https://mysmartbite.ru/) · [Архитектура](architecture/README.md) · [Что выпущено](deploy/CURRENT_RELEASE.md)
+[Открыть SmartBite](https://mysmartbite.ru/) · [Архитектура](architecture/README.md) · [Что выпущено](deploy/CURRENT_RELEASE.md) · [Карта экспериментов](EXPERIMENTS.md)
 
 SmartBite помогает решить, что приготовить. Перечислите продукты, которые есть дома, или опишите, чего хочется. Подбор доступен без аккаунта.
 
