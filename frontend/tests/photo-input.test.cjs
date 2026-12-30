@@ -168,3 +168,23 @@ test("После смены владельца или отказа читать 
     assert.deepEqual(p.edits,[]);
   }
 });
+
+test("Внутри своей этикетки — только КБЖУ, без добавления продуктов и автоматического переноса", async () => {
+  const p = panel(true), lines = [];
+  p.props.onLabel = line => lines.push(line);
+  delete p.props.products; delete p.props.onChange;
+  assert.equal(p.find("button","Добавить по фото"), undefined);
+  await p.choose("Прочитать этикетку");
+  assert.equal(p.calls.length, 0);
+  p.click("Отправить в Gemini и распознать"); p.reply({facts:{...values, carbs: ""}});
+  await Promise.resolve();
+  assert.equal(p.find("button","Перенести для сверки"), undefined);
+  p.numbers()[3].props.onChange({ target: {value:"3,2"} });
+  assert.equal(p.find("button","Сверил с упаковкой"), undefined);
+  assert.deepEqual(lines,[]);
+  p.click("Перенести для сверки");
+  assert.deepEqual(lines, [pack.packText(values)]);
+  assert.equal(p.numbers().length,0);
+  assert.deepEqual(p.edits,[]);
+  assert.equal(p.calls.length,1);
+});

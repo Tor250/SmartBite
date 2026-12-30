@@ -6,7 +6,10 @@ import { frame, mergedProducts, prepare } from "./photo-input";
 
 import { asPack, packFields, packKeys, packText, type PackNumbers } from "./photo-label";
 
-type Props = { labelEnabled?: boolean; token: string; current: () => boolean; products: string; onChange: (value: string) => void };
+type Props = { labelEnabled?: boolean; token: string; current: () => boolean } & (
+  | { products: string; onChange: (value: string) => void; onLabel?: never }
+  | { products?: never; onChange?: never; onLabel: (value: string) => void }
+);
 
 function Preview({ pixels }: { pixels: ImageData }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -16,7 +19,7 @@ function Preview({ pixels }: { pixels: ImageData }) {
   return <canvas aria-label="Снимок для распознавания" role="img" width={pixels.width} height={pixels.height} ref={ref} />;
 }
 
-export default function PhotoInput({ labelEnabled, token, current, products, onChange }: Props) {
+export default function PhotoInput({ labelEnabled, token, current, products, onChange, onLabel }: Props) {
   const [label, setLabel] = useState(false);
   const [numbers, setNumbers] = useState<PackNumbers | null>(null);
   const [confirmed, setConfirmed] = useState(false);
@@ -66,7 +69,7 @@ export default function PhotoInput({ labelEnabled, token, current, products, onC
   }
 
   async function recognize() {
-    if (!pixels || flight.current || !stillHere() || (label && !labelEnabled)) return;
+    if (!pixels || flight.current || !stillHere() || (label && !labelEnabled) || (onLabel && !label)) return;
     const job = new AbortController();
     flight.current = job;
     setNotice("");
@@ -97,11 +100,11 @@ export default function PhotoInput({ labelEnabled, token, current, products, onC
     }
   }
 
-  const merged = mergedProducts(products, draft || "");
+  const merged = mergedProducts(products ?? "", draft || "");
   return <div className="photo-input">
-    {!open ? <><button className="text-button" type="button" onClick={() => { setOpen(true); setNotice(""); }}>
+    {!open ? <>{!onLabel && <button className="text-button" type="button" onClick={() => { setOpen(true); setNotice(""); }}>
       Добавить по фото
-    </button>
+    </button>}
       {labelEnabled && <button className="text-button" type="button" onClick={() => {
         setLabel(true); setOpen(true); setNotice("");
       }}>Прочитать этикетку</button>}
@@ -133,14 +136,19 @@ export default function PhotoInput({ labelEnabled, token, current, products, onC
               }} />
           </label>)}</div>
         {!line && <p role="status">Нужны все четыре числа на 100 г. Проверьте сумму белков, жиров и углеводов: до 100 г.</p>}
-        {line && !confirmed && <button className="button button-secondary" type="button"
+        {line && onLabel && <button className="button button-secondary" type="button" onClick={() => {
+          if (!stillHere()) return;
+          onLabel(line);
+          close();
+        }}>Перенести для сверки</button>}
+        {line && !onLabel && !confirmed && <button className="button button-secondary" type="button"
           onClick={() => { if (stillHere()) setConfirmed(true); }}>Сверил с упаковкой</button>}
-        {line && confirmed && <label className="field">
+        {line && !onLabel && confirmed && <label className="field">
           <span>Готово для копирования в свою этикетку</span>
           <textarea rows={2} readOnly value={line} onFocus={event => event.currentTarget.select()} />
         </label>}
       </>}
-      {draft !== null && <>
+      {draft !== null && onChange && <>
         <label className="field"><span>Проверьте список и исправьте неточности</span>
           <textarea rows={2} maxLength={4000} value={draft} onChange={e => { setDraft(e.target.value); setNotice(""); }} />
           <small>Фото не подтверждает состав и отсутствие аллергенов. Укажите ограничения отдельно.</small>

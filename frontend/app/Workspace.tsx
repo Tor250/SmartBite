@@ -14,6 +14,7 @@ import BookSuggestions from "./BookSuggestions";
 import CookingOptions from "./CookingOptions";
 import PhotoInput from "./PhotoInput";
 import RecipeFeedback from "./RecipeFeedback";
+import NutritionPanel from "./NutritionPanel";
 import RecipeDifficulty from "./RecipeDifficulty";
 import DifficultyRange from "./DifficultyRange";
 import OperationsReport from "./OperationsReport";
@@ -1157,6 +1158,11 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
               </div>
               <div className="edition-recipe-panels">
                 <div id="recipe-panel-cooking" hidden={recipeSection !== "cooking"}>
+                  <NutritionPanel recipe={recipe} token={token || undefined}
+                    renderPhoto={photoEnabled && labelEnabled && token && authReady && !loading ? accept =>
+                      <PhotoInput key={photoSession} labelEnabled token={token} onLabel={accept}
+                        current={() => recipeFlightAlive.current && sameRecipeFlightScope(recipeFlightScope.current, currentRecipeFlightScope)
+                          && storedRecipeFlightOwner(currentRecipeFlightScope)} /> : undefined} />
                   {!!recipe.input_products?.length && <p className="recipe-input-summary"><strong>Распознаны продукты:</strong> {recipe.input_products.join(", ")}</p>}
                   {recipe.missing_products.length > 0 && <div className="missing-box"><strong>Можно докупить</strong><span>{recipe.missing_products.join(" · ")}</span></div>}
                   <div className="result-columns"><div className="recipe-section"><h2 id="recipe-ingredients"><span aria-hidden="true">01</span> Ингредиенты</h2><ul>{recipe.ingredients.map((item, index) => <li key={`${item.name}-${index}`}><span>{item.name}</span>{item.quantity && <small>{item.quantity}</small>}</li>)}</ul></div>

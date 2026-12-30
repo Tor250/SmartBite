@@ -239,13 +239,14 @@ const saves = (h) => h.calls.filter((call) => call.url.endsWith("/save") && call
 const key = (call) => call.init.headers["Idempotency-Key"];
 const saved = (id = 41, is_saved = true) => ({ ...recipe, id, is_saved });
 
-test("Рецепт открывает приготовление; отзыв и доработка доступны, КБЖУ не рендерится", async () => {
+test("Рецепт открывает приготовление; КБЖУ внутри приготовления, без отдельной вкладки", async () => {
   const h = await ready();
   assert.equal(h.panel("cooking").props.hidden, false);
   assert.equal(h.button("Приготовление").props["aria-pressed"], true);
   assert.equal(h.panel("nutrition"), undefined);
   assert.doesNotMatch(h.html(), />КБЖУ</);
-  assert.equal(h.nutrition(), undefined);
+  assert.equal(h.nutrition().props.recipe.title, recipe.title);
+  assert.equal(h.nutrition().props.token, OWNER.token);
   await h.click("Отзыв");
   assert.equal(h.panel("review").props.hidden, false);
   assert.equal(h.panel("cooking").props.hidden, true);
@@ -256,7 +257,7 @@ test("Рецепт открывает приготовление; отзыв и 
   assert.equal(h.panel("refine").props.hidden, false);
   await h.generateAgain();
   assert.equal(h.panel("cooking").props.hidden, false);
-  assert.equal(h.nutrition(), undefined);
+  assert.equal(h.nutrition().props.recipe.title, recipe.title);
   h.unmount();
 });
 
@@ -1292,6 +1293,23 @@ test("Фото только при разрешении сервера и вхо
       assert.equal(control().props.current(), true);
       await h.mood();
       assert.equal(control(), undefined);
+    }
+    h.unmount();
+  }
+});
+
+test("Фото для КБЖУ доступно внутри блюда только при двух разрешениях и входе", async () => {
+  for (const options of [{}, {photo:true}, {label:true}, {photo:true,label:true,owner:null}, {photo:true,label:true}]) {
+    const h = await ready(options);
+    const render = h.nutrition().props.renderPhoto;
+    assert.equal(!!render, !!options.photo && !!options.label && options.owner !== null);
+    if (render) {
+      const transfer = () => {};
+      const card = render(transfer);
+      assert.equal(card.type, Photo);
+      assert.equal(card.props.onLabel, transfer);
+      assert.equal(card.props.current(), true);
+      assert.equal(card.props.token, OWNER.token);
     }
     h.unmount();
   }
