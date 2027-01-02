@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.database import engine
 from app.models import Recipe, User, WeekPlan, WeekPlanEntry
-from app.week_plans import Entry, PlanConflict, plan_page, read_plan, replace_plan
+from app.week_plans import Entry, InvalidPlan, PlanConflict, plan_page, read_plan, replace_plan
 
 pytestmark = pytest.mark.skipif(engine.dialect.name != "postgresql", reason="Нужна изолированная PostgreSQL")
 WEEK = date(2027, 1, 4)
@@ -83,4 +83,36 @@ def test_read_only_storage_and_sql_cascades_do_not_keep_deleted_content():
         finally:
             admin.rollback()
             admin.execute(delete(User).where(User.id == owner))
+            admin.commit()
+
+
+def test_retaining_unsaved_rows_preserves_ownership_and_rolls_back_rejected_changes():
+    with Session(engine, expire_on_commit=False) as admin:
+        owner, first = setup(admin)
+        other, foreign = setup(admin)
+        try:
+            second = Recipe(user_id=owner, mode="from_products", title="Вторая синтетическая запись", is_saved=True)
+            admin.add(second)
+            admin.flush()
+            initial = (Entry(0, first, 1, False), Entry(1, second.id, 1, False))
+            replace_plan(admin, owner, WEEK, 0, initial)
+            admin.commit()
+            admin.get(Recipe, first).is_saved = False
+            second.is_saved = False
+            admin.commit()
+            with Session(engine) as client:
+                result = replace_plan(client, owner, WEEK, 1, (initial[1],))
+                client.commit()
+                assert result.entries == (initial[1],) and result.version == 2
+            for bad in [Entry(1, second.id, 2, False), Entry(4, second.id, 1, False), Entry(1, foreign, 1, False)]:
+                with Session(engine) as client:
+                    with pytest.raises(InvalidPlan):
+                        replace_plan(client, owner, WEEK, 2, (bad,))
+                    client.rollback()
+            with Session(engine) as reader:
+                result = read_plan(reader, owner, WEEK)
+                assert result.version == 2 and result.entries == (initial[1],)
+        finally:
+            admin.rollback()
+            admin.execute(delete(User).where(User.id.in_([owner, other])))
             admin.commit()

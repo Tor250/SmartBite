@@ -116,10 +116,29 @@ export function validateLibraryFilters(filters: LibraryFilters): string {
 
 export function libraryReturn(value: string | null): string | null {
   if (value === "/recommendations") return value;
+  if (value === "/menu") return value;
+  if (value?.startsWith("/menu?")) {
+    if (value.length > 100) return null;
+    const parsed = new URL(value, "https://smartbite.invalid");
+    const day = parsed.searchParams.get("date");
+    return !parsed.hash && parsed.pathname === "/menu" && parsed.searchParams.size === 1 && menuDay(day)
+      ? menuUrl(day) : null;
+  }
   if (!value || !/^\/(history|favorites)(\?|$)/.test(value)) return null;
   const parsed = new URL(value, "https://smartbite.invalid");
   if (parsed.hash) return null;
   const page = Number(parsed.searchParams.get("page") || 1);
   return libraryUrl(parsed.pathname as "/history" | "/favorites", parsed.searchParams.get("q") || "",
     Number.isSafeInteger(page) && page > 0 ? page : 1, readLibraryFilters(parsed.searchParams));
+}
+
+export function menuDay(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < "0001-01-01") return false;
+  const ms = Date.parse(value + "T00:00:00Z");
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+}
+
+export function menuUrl(day: string): string {
+  if (!menuDay(day)) throw new Error("Укажите существующий календарный день.");
+  return "/menu?date=" + day;
 }

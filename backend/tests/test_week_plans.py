@@ -169,6 +169,41 @@ def test_domain_rejects_bad_entries_before_writing(db_session):
         week_plans.replace_plan(db_session, 1, date(2027, 1, 4), 0, (week_plans.Entry(0, 1, 0, False),))
 
 
+def test_unsaved_positions_can_remain_unchanged_while_other_positions_change(api_client, db_session, context):
+    owner, _, headers, _, first, foreign = context
+    second = make_recipe(db_session, owner["user_id"])
+    third = make_recipe(db_session, owner["user_id"])
+    rows = [entry(first), entry(second, slot=1), entry(third, slot=2)]
+    assert api_client.put(PATH, headers=headers, json={"expected_version": 0, "entries": rows}).status_code == 200
+    for identity in [first, second]:
+        db_session.get(Recipe, identity).is_saved = False
+    db_session.commit()
+    changed = [rows[0], rows[1], {**rows[2], "done": True}]
+    response = api_client.put(PATH, headers=headers, json={"expected_version": 1, "entries": changed})
+    assert response.status_code == 200 and response.json()["entries"] == changed
+    remaining = changed[1:]
+    response = api_client.put(PATH, headers=headers, json={"expected_version": 2, "entries": remaining})
+    assert response.status_code == 200 and response.json()["entries"] == remaining
+    for replacement in [entry(second, slot=1, batches=2), entry(second, slot=1, done=True),
+        entry(second, slot=4), entry(first), entry(foreign, slot=1)]:
+        bad = [replacement, remaining[1]]
+        rejected = api_client.put(PATH, headers=headers, json={"expected_version": 3, "entries": bad})
+        assert rejected.status_code == 422
+        assert api_client.get(PATH, headers=headers).json() == response.json()
+    assert api_client.put(PATH, headers=headers, json={"expected_version": 3, "entries": [remaining[1]]}).status_code == 200
+
+
+def test_unsaved_reference_cannot_be_added_to_a_different_week(api_client, db_session, context):
+    headers, identity = context[2], context[4]
+    assert api_client.put(PATH, headers=headers, json=payload(identity)).status_code == 200
+    db_session.get(Recipe, identity).is_saved = False
+    db_session.commit()
+    other = "/api/week-plans/2027-01-11"
+    assert api_client.put(other, headers=headers, json=payload(identity)).status_code == 422
+    assert api_client.get(other, headers=headers).json()["version"] == 0
+    assert api_client.get(PATH, headers=headers).json()["entries"] == [entry(identity)]
+
+
 def test_version_and_positions_are_read_in_one_database_snapshot(api_client, db_session, context):
     assert api_client.put(PATH, headers=context[2], json=payload(context[4])).status_code == 200
     statements = []

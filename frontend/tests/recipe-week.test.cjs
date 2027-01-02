@@ -20,6 +20,7 @@ const library = load("recipe-library.ts");
 const menu = load("week-menu.ts", { "./recipe-library": library });
 const archive = load("week-archive.ts", { "./week-menu": menu });
 const account = load("week-account.ts", { "./week-archive": archive });
+const filters = load("library-filters.ts", {}, { URL, URLSearchParams });
 const planning = load("recipe-week.ts", { "./week-archive": archive });
 const WEEK = "2027-01-04", DAY = "2027-01-06";
 const entry = (slot = 0, id = 5, extra = {}) => ({ slot, id, batches: 1, done: false, ...extra });
@@ -104,7 +105,7 @@ function harness(initial = {}) {
     },
   };
   const component = load("RecipeWeekPlanner.tsx", { react: hooks, "./week-menu": menu,
-    "./week-account": account, "./recipe-week": planning,
+    "./week-account": account, "./recipe-week": planning, "./library-filters": filters,
     "./api": { ApiError, api: (url, init, account) => new Promise((resolve, reject) => requests.push({ url, init, token: account, resolve, reject })) },
   }, { sessionStorage: { getItem: () => token },
     window: { confirm: prompt => { prompts.push(prompt); return allowConfirm; } } }).default;
@@ -170,6 +171,7 @@ test("Добавление сначала читает версию, сохра�
   assert.equal(h.requests[1].init.method, "PUT");
   await respond(h, 1, plan(4, rows));
   assert.match(h.html(), /Добавлено в меню: 2027-01-06, обед/);
+  assert.match(h.html(), /href="\/menu\?date=2027-01-06"/);
   assert.equal(h.button(ADD).props.disabled, true);
   await h.change("Приём пищи", "2"); assert.equal(h.button(ADD).props.disabled, false);
   assert.equal(h.requests.length, 2); h.unmount();
@@ -308,7 +310,8 @@ test("Пустые или дробные поля блокируют дейст�
 
 test("SSR показывает только кнопку, без даты, сети и содержимого меню", () => {
   const Component = load("RecipeWeekPlanner.tsx", { react: React, "./week-menu": menu,
-    "./week-account": account, "./recipe-week": planning, "./api": { ApiError, api: () => assert.fail("HTTP при SSR") } }).default;
+    "./week-account": account, "./recipe-week": planning, "./library-filters": filters,
+    "./api": { ApiError, api: () => assert.fail("HTTP при SSR") } }).default;
   const html = renderToStaticMarkup(React.createElement(Component, { token: "synthetic-token", recipeId: 9, saved: true, disabled: false }));
   assert.match(html, /aria-expanded="false"/); assert.doesNotMatch(html, /synthetic-token|type="date"/);
 });

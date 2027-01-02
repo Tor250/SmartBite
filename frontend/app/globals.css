@@ -1448,6 +1448,24 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .recipe-week-panel h2 { margin-top: 0; }
 .recipe-week-panel .week-row { margin-block: 1rem; align-items: flex-start; }
 .recipe-week-panel .field :is(input, select) { min-height: 44px; font-size: 1rem; }
+.week-account-page { max-width: 76rem; margin-inline: auto; }
+.week-page-heading, .week-page-period { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+.week-page-heading h1 { margin-top: 0; }
+.week-page-dates { justify-content: flex-start; align-items: flex-end; margin-block: 1.5rem; }
+.week-page-dates .field { flex: 0 1 16rem; }
+.account-week-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; margin-block: 1rem; }
+.account-week-day { border: 1px solid var(--input-border); background: var(--surface); padding: 1rem; min-width: 0; }
+.account-week-day h3 { margin-top: 0; }
+.account-week-meal { border-top: 1px solid var(--input-border); padding-block: 1rem; }
+.account-week-meal h4 { margin: 0 0 .75rem; font-size: 1rem; }
+.account-week-meal .field, .account-week-done { margin-block: 1rem; }
+.account-week-done { display: flex; align-items: center; gap: .75rem; min-height: 44px; }
+.account-week-done input { width: 1.25rem; height: 1.25rem; accent-color: var(--olive); }
+.account-week-recipe { text-align: left; font-size: 1.1rem; font-weight: 600; overflow-wrap: anywhere; }
+.account-week-empty { color: var(--muted); }
+.account-week-history { border-top: 1px solid var(--input-border); margin-top: 2rem; padding-top: 1rem; }
+.account-week-history ul { list-style: none; padding: 0; }
+.account-week-history li { margin-block: .5rem; }
 .week-row .field select { width: 100%; }
 .week-entry { border-top: 1px solid var(--line); padding-top: .75rem; }
 .week-entry button { text-align: left; min-height: 44px; white-space: normal; }

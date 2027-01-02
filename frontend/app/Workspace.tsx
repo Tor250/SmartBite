@@ -15,11 +15,12 @@ import CookingOptions from "./CookingOptions";
 import RecipeFeedback from "./RecipeFeedback";
 import RecipeDifficulty from "./RecipeDifficulty";
 import RecipeWeekPlanner from "./RecipeWeekPlanner";
+import WeekPlansPage from "./WeekPlansPage";
 import RecipeIngredients from "./RecipeIngredients";
 import DifficultyRange from "./DifficultyRange";
 import OperationsReport from "./OperationsReport";
 import RecipePresented from "./RecipePresented";
-import { DEFAULT_LIBRARY_TIMEZONE, libraryTimezone, libraryReturn, libraryUrl, readLibraryFilters } from "./library-filters";
+import { DEFAULT_LIBRARY_TIMEZONE, libraryTimezone, libraryReturn, libraryUrl, readLibraryFilters, menuUrl } from "./library-filters";
 import { PRODUCT_INPUT_HINT } from "./product-input";
 import HelpPage from "./HelpPage";
 import RequestRestrictions from "./RequestRestrictions";
@@ -87,6 +88,7 @@ const WORKSPACE_ICONS = {
   cook: "M5 3v6a3 3 0 0 0 6 0V3M8 3v18m11 0V3c-3 2-4 5-4 9h4",
   book: "M6 4h12v17l-6-4-6 4z",
   history: "M3 11a9 9 0 1 1 2 7m-2-7V5m0 6h6m3-4v5l3 2",
+  calendar: "M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h2m4 0h2m-8 3h2m4 0h2",
   profile: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2",
   login: "M14 4h6v16h-6m-2-12 4 4-4 4m4-4H3",
   feedback: "M20 5H4v12h4v4l5-4h7zM8 9h8m-8 4h6",
@@ -112,7 +114,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const libraryFilters = readLibraryFilters(searchParams, navigationTimezone);
   const favoritesHref = inLibrary ? libraryUrl("/favorites", searchParams.get("q") || "", 1, libraryFilters) : "/favorites";
   const historyHref = inLibrary ? libraryUrl("/history", searchParams.get("q") || "", 1, libraryFilters) : "/history";
-  const view = pathname === "/help" ? "help" : pathname === "/profile" ? "profile" : pathname === "/feedback" ? "feedback" : pathname === "/recommendations" ? "recommendations" : pathname === "/history" || pathname === "/favorites" ? "library" : pathname.startsWith("/recipes/") ? "recipe" : "form";
+  const view = pathname === "/help" ? "help" : pathname === "/menu" ? "menu" : pathname === "/profile" ? "profile" : pathname === "/feedback" ? "feedback" : pathname === "/recommendations" ? "recommendations" : pathname === "/history" || pathname === "/favorites" ? "library" : pathname.startsWith("/recipes/") ? "recipe" : "form";
   const [authReady, setAuthReady] = useState(false);
   const [profileData, setProfileData] = useState<ProfileData>(EMPTY_PROFILE);
   const [providers, setProviders] = useState<ProviderOption[]>([{ id: "default", name: "По настройкам сервера", available: true }]);
@@ -987,6 +989,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
                 aria-label="Избранное" data-tip="Избранное"><WorkspaceIcon name="book" /><span>Избранное</span></Link>
               <Link className="workspace-nav-item" href={historyHref} aria-current={pathname === "/history" ? "page" : undefined} onClick={closeMobileMenu} onNavigate={cancelRecipeOpen}
                 aria-label="История" data-tip="История"><WorkspaceIcon name="history" /><span>История</span></Link>
+              <Link className="workspace-nav-item" href="/menu" aria-current={view === "menu" ? "page" : undefined} onClick={closeMobileMenu} onNavigate={cancelRecipeOpen}
+                aria-label="Меню недели" data-tip="Меню недели"><WorkspaceIcon name="calendar" /><span>Меню недели</span></Link>
               <Link className="workspace-nav-item" href="/profile" aria-current={view === "profile" ? "page" : undefined} onClick={closeMobileMenu} onNavigate={cancelRecipeOpen}
                 aria-label="Мой профиль" data-tip="Мой профиль"><WorkspaceIcon name="profile" /><span>Мой профиль</span></Link>
             </>}
@@ -1021,14 +1025,16 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
       {visibleRecipeOpenError && <div className="error-box" role="alert">{visibleRecipeOpenError}</div>}
       {view === "recipe" && error && !accountOpen && !recipeMatchesRoute && <div className="error-box" role="alert">{error}<button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
-      {view === "help" ? <HelpPage /> : view === "profile" || view === "library" || view === "feedback" || view === "recommendations" || (view === "recipe" && pathname !== "/recipes/current") && !token ? (
+      {view === "help" ? <HelpPage /> : view === "menu" || view === "profile" || view === "library" || view === "feedback" || view === "recommendations" || (view === "recipe" && pathname !== "/recipes/current") && !token ? (
         !authReady || historyLoading ? <p role="status">Загружаем личные данные…</p> : !token ? <section className="library-empty"><h1>Войдите в аккаунт</h1><p>Профиль, история, избранное и обращения доступны после входа.</p><button className="button button-primary" onClick={() => setAccountOpen(true)}>Войти</button></section> : view === "feedback" ? <FeedbackReports token={token} onNew={newFeedbackFromHistory} onLogin={repeatFeedbackLogin} /> : view === "profile" ? <ProfilePage profile={profileData} providers={providers} healthContextAvailable={healthContextAvailable} onSave={saveFullProfile} onDelete={deleteFullAccount} onLogout={logout} onViewFeedback={openMyFeedback} loading={loading || profileData.email !== email} /> : view === "recommendations" ? (
           <section aria-labelledby="recommendations-title" className="library-panel">
             <Link href="/favorites" className="button button-outline library-back">← К избранному</Link>
             <h1 id="recommendations-title">Идеи из книги</h1>
             <BookSuggestions token={token} returnTo="/recommendations" onOpen={openHistory} onIdea={startPersonalIdea} />
           </section>
-        ) : <RecipeLibrary token={token} kind={pathname === "/favorites" ? "saved" : "history"} onOpen={openHistory} onNew={() => setView("form")} />
+        ) : view === "menu" ? <WeekPlansPage token={token} date={searchParams.get("date")} disabled={loading || recipeAction}
+          onDate={date => router.push(menuUrl(date))} onOpen={openHistory} />
+          : <RecipeLibrary token={token} kind={pathname === "/favorites" ? "saved" : "history"} onOpen={openHistory} onNew={() => setView("form")} />
       ) : view === "form" ? <div className={`content-grid journal-grid edition-cover show-form${showRecent ? " edition-with-recent" : ""}`} id="top">
         <section className="form-panel" aria-labelledby="request-title">
           <div className="edition-request-heading">
@@ -1121,7 +1127,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         {recipe && recipeMatchesRoute ? <section className="result-panel" aria-labelledby="recipe-title">
           <article className="recipe-result" id="recipe-result">
             <RecipePresented receipt={recipe.presentation_receipt} token={token || undefined} elementId="recipe-result" />
-            {returnToLibrary && <button className="text-button recipe-library-back" type="button" onClick={() => router.push(returnToLibrary)}>{returnToLibrary === "/recommendations" ? "← К идеям из книги" : "← К списку с фильтрами"}</button>}
+            {returnToLibrary && <button className="text-button recipe-library-back" type="button" onClick={() => router.push(returnToLibrary)}>{returnToLibrary.startsWith("/menu") ? "← К меню недели" : returnToLibrary === "/recommendations" ? "← К идеям из книги" : "← К списку с фильтрами"}</button>}
             <div className="recipe-navigation"><button className="text-button" type="button" disabled={loading || recipeAction} onClick={editRequest}>← Изменить запрос</button><button className="button button-outline" type="button" onClick={() => void refineRecipe("replace")} disabled={!recipeRequest || loading || recipeAction}>{loading ? "Готовим…" : "Другой рецепт по тем же вводным"}</button></div>
             {view === "recipe" && error && !accountOpen && <div className={reportableError ? "error-box" : "request-note"} role={reportableError ? "alert" : "status"}>{error}<small>Текущий рецепт остался на экране.</small>{reportableError && <button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button>}</div>}
             <div className="edition-recipe-heading">

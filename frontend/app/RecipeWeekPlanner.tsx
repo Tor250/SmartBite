@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
+import { menuUrl } from "./library-filters";
 import { meals } from "./week-menu";
 import { readAccountPlan, writeAccountPlan } from "./week-account";
 import { containsTarget, localDay, recipeTarget, sameTarget, withRecipe, type RecipeTarget } from "./recipe-week";
@@ -130,7 +131,7 @@ export default function RecipeWeekPlanner({ token, recipeId, saved, disabled }: 
       </button>
       {!target && <p role="status">Укажите корректный день и количество от 1 до 10.</p>}
       {notice?.scope === scope && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
-      <p><a href="/favorites">Открыть недельное меню в избранном</a></p>
+      <p><a href={target ? menuUrl(target.date) : "/menu"}>Открыть меню на эту неделю</a></p>
     </div>}
   </section>;
 }

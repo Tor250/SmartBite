@@ -31,6 +31,7 @@ const Account = () => null;
 const Difficulty = () => null;
 const PersonalDifficulty = () => null;
 const WeekPlanner = () => null;
+const WeekPage = () => null;
 const Profile = () => null;
 const Feedback = () => null;
 const Nutrition = () => null;
@@ -140,6 +141,7 @@ function harness(options = {}) {
     "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions", "FeedbackReports"]) dependencies["./" + name] = { default: Empty };
   dependencies["./RecipeDifficulty"] = { default: PersonalDifficulty };
   dependencies["./RecipeWeekPlanner"] = { default: WeekPlanner };
+  dependencies["./WeekPlansPage"] = { default: WeekPage };
   dependencies["./FeedbackDialog"] = { default: Feedback };
   dependencies["./NutritionPanel"] = { default: Nutrition };
   const Workspace = load("Workspace.tsx", dependencies, {
@@ -240,6 +242,28 @@ const imports = (h) => h.calls.filter((call) => call.url === "/api/recipes/impor
 const saves = (h) => h.calls.filter((call) => call.url.endsWith("/save") && call.init.method === "PUT");
 const key = (call) => call.init.headers["Idempotency-Key"];
 const saved = (id = 41, is_saved = true) => ({ ...recipe, id, is_saved });
+
+test("Меню аккаунта имеет отдельную страницу, навигацию и возврат из рецепта к дате", async () => {
+  const h = await ready(); await h.navigate("/menu?date=2027-01-06");
+  const page = () => walk(h.render()).find(node => node.type === WeekPage).props;
+  assert.equal(page().token, OWNER.token); assert.equal(page().date, "2027-01-06");
+  const link = walk(h.render()).find(node => node.props.href === "/menu" && node.props["aria-label"] === "Меню недели");
+  assert.equal(link.props["aria-current"], "page");
+  page().onDate("2027-01-13"); assert.equal(h.navigations.at(-1), "/menu?date=2027-01-13");
+  void page().onOpen(saved(41), "/menu?date=2027-01-06"); await h.settle();
+  await h.resolve(h.calls.filter(call => call.url === "/api/recipes/41").at(-1), saved(41));
+  const href = h.navigations.at(-1);
+  assert.equal(new URL(href, "https://synthetic.example.test").searchParams.get("return_to"), "/menu?date=2027-01-06");
+  await h.navigate(href); await h.click("← К меню недели");
+  assert.equal(h.navigations.at(-1), "/menu?date=2027-01-06"); h.unmount();
+});
+
+test("Гостевой адрес меню открывает вход, не компонент личного плана", async () => {
+  const h = await ready({ owner: null }); await h.navigate("/menu?date=2027-01-06");
+  assert.equal(walk(h.render()).some(node => node.type === WeekPage), false);
+  assert.match(h.html(), /Войдите в аккаунт/);
+  assert.equal(h.calls.filter(call => call.url.startsWith("/api/week-plans")).length, 0); h.unmount();
+});
 
 test("Планирование получает сохранённый ID только после подтверждения импорта", async () => {
   const h = await ready();

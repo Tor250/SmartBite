@@ -85,10 +85,14 @@ def replace_plan(db: Session, owner: int, week: date, expected: int, entries: tu
     if current.version != expected:
         raise PlanConflict()
     ids = {entry.id for entry in entries if entry.id is not None}
-    owned = set(db.scalars(select(Recipe.id).where(Recipe.user_id == owner, Recipe.is_saved.is_(True),
-        Recipe.id.in_(ids)))) if ids else set()
+    owned = dict(db.execute(select(Recipe.id, Recipe.is_saved).where(Recipe.user_id == owner,
+        Recipe.id.in_(ids))).all()) if ids else {}
     deleted_slots = {entry.slot for entry in current.entries if entry.id is None}
-    if ids != owned or any(entry.id is None and entry.slot not in deleted_slots for entry in entries):
+    # Убранное из книги блюдо можно сохранить только в прежнем неизменённом виде.
+    # Иначе две такие записи не позволят удалить одну, не очищая всю неделю.
+    retained = set(current.entries)
+    if (ids != set(owned) or any(entry.id is not None and not owned[entry.id] and entry not in retained
+        for entry in entries) or any(entry.id is None and entry.slot not in deleted_slots for entry in entries)):
         raise InvalidPlan("Выберите доступные рецепты из своей книги; удалённое блюдо можно убрать из плана.")
     if current.version == 0:
         count = db.scalar(select(func.count()).select_from(WeekPlan).where(WeekPlan.user_id == owner))

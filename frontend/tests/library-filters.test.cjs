@@ -10,6 +10,19 @@ const filters = {};
 vm.runInNewContext(compiled, { exports: filters, URLSearchParams, URL });
 const read = (value = "") => filters.readLibraryFilters(new URLSearchParams(value));
 
+test("Меню возвращает точную календарную неделю без посторонних параметров и внешних адресов", () => {
+  assert.equal(filters.menuUrl("2027-01-03"), "/menu?date=2027-01-03");
+  assert.equal(filters.libraryReturn("/menu"), "/menu");
+  assert.equal(filters.libraryReturn("/menu?date=2027-01-03"), "/menu?date=2027-01-03");
+  assert.equal(filters.libraryReturn("/menu?date=2027%2D01%2D03"), "/menu?date=2027-01-03");
+  for (const value of ["/menu?date=2027-02-29", "/menu?date=0000-01-01", "/menu?date=2027-01-03#x",
+    "/menu?date=2027-01-03&date=2027-01-04", "/menu?date=2027-01-03&token=secret", "/menu?",
+    "//evil.test/menu?date=2027-01-03", "/menu/other?date=2027-01-03"]) assert.equal(filters.libraryReturn(value), null);
+  for (const value of ["", "2027-02-29", "0000-12-31", "2027-1-01", null, 1]) assert.equal(filters.menuDay(value), false);
+  assert.equal(filters.menuDay("2028-02-29"), true);
+  assert.throws(() => filters.menuUrl("2027-02-29"));
+});
+
 test("Комбинированные фильтры, ноль калорий и поиск сохраняются между страницами", () => {
   const values = read("difficulty_min=2&difficulty_max=4&kcal_min=0&kcal_max=500.5&time_max=30&kcal_state=complete");
   const url = filters.libraryUrl("/history", "  Рис с луком  ", 3, values);
