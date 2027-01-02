@@ -5,6 +5,7 @@ import { api } from "./api";
 import { recipeOwner, type HistoryItem } from "./recipe-library";
 import { shoppingStock } from "./shopping-list";
 import { loadMenuBook, type MenuBook } from "./menu-book";
+import { savedWeeks, weekForDate, type WeekArchive } from "./week-archive";
 import { remainingStock, pantryChoices, planThree, groceries, monday, place, readWeek, shift, slotLabel, usable, type Entry } from "./week-menu";
 import RecipeIngredients from "./RecipeIngredients";
 
@@ -40,6 +41,10 @@ export function Planner({ token, active = true, onOpen }: Props & { active?: boo
   const [books, setBooks] = useState(new Map<number, HistoryItem>());
   const [loading, setLoading] = useState(true);
   const [key, setKey] = useState("");
+  const [keyOwner, setKeyOwner] = useState("");
+  const [weekDate, setWeekDate] = useState(week);
+  const [archiveRevision, setArchiveRevision] = useState(0);
+  const [archive, setArchive] = useState<{ token: string; key: string; data: WeekArchive | null; error: string } | null>(null);
   const [note, setNote] = useState("");
   const [dirty, setDirty] = useState(false);
   const [reload, setReload] = useState(0);
@@ -59,6 +64,27 @@ export function Planner({ token, active = true, onOpen }: Props & { active?: boo
   bookIdentity.current = { token, search: bookQuery, revision: bookRevision };
   const currentBook = bookSnapshot?.token === token && bookSnapshot.search === bookQuery
     && bookSnapshot.revision === bookRevision ? bookSnapshot : null;
+  const currentArchive = keyOwner === token && archive?.token === token && archive.key === key ? archive : null;
+
+  useEffect(() => {
+    if (!key || keyOwner !== token || !sameSession(token)) return;
+    const update = () => {
+      if (!sameSession(token)) return;
+      try { setArchive({ token, key, data: savedWeeks(localStorage, key), error: "" }); }
+      catch { setArchive({ token, key, data: null, error: "Не удалось прочитать список сохранённых недель." }); }
+    };
+    update();
+    const changed = (event: StorageEvent) => {
+      if (!sameSession(token) || (event.storageArea && event.storageArea !== localStorage)) return;
+      if (event.key !== null && !event.key.startsWith(key)) return;
+      update();
+      if (event.key === null || event.key === key + week) {
+        setNote("Сохранённая неделя изменилась в другой вкладке. Нажмите «Обновить», прежде чем сохранять план.");
+      }
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [token, key, keyOwner, week, archiveRevision]);
 
   useEffect(() => {
     if (!active) return;
@@ -103,7 +129,7 @@ export function Planner({ token, active = true, onOpen }: Props & { active?: boo
       }
       if (!current()) return;
       original.current = raw;
-      setKey(storage); setRows(plan); setBooks(available); setLoading(false);
+      setKey(storage); setKeyOwner(token); setRows(plan); setBooks(available); setLoading(false);
     }
     read().catch(() => {
       if (!controller.signal.aborted) {
@@ -131,7 +157,7 @@ export function Planner({ token, active = true, onOpen }: Props & { active?: boo
   }
 
   function save() {
-    if (!sameSession(token) || !key) return;
+    if (!sameSession(token) || !key || keyOwner !== token) return;
     try {
       if (localStorage.getItem(key + week) !== original.current) {
         setNote("План изменён в другой вкладке. Здесь он не перезаписан.");
@@ -141,20 +167,22 @@ export function Planner({ token, active = true, onOpen }: Props & { active?: boo
       if (raw) localStorage.setItem(key + week, raw);
       else localStorage.removeItem(key + week);
       original.current = raw;
+      setArchiveRevision(v => v + 1);
       setDirty(false); setNote(rows.length ? "Меню сохранено на устройстве." : "Неделя очищена.");
     } catch { setNote("Не удалось сохранить. План остался открытым."); }
   }
 
   function loadWeek(date: string) {
+    if (weekForDate(date) !== date || !sameSession(token)) return;
     if (dirty && !window.confirm("Отменить несохранённые изменения меню?")) return;
     setShoppingSeed({});
-    setLoading(true); setKey(""); setWeek(date); setRows([]); setBooks(new Map());
+    setLoading(true); setKey(""); setKeyOwner(""); setWeek(date); setWeekDate(date); setRows([]); setBooks(new Map());
     setPantry([]); setSkipped([]); setAmounts(new Map());
     setSelected(""); setSlot(0); setBatches(1); setDirty(false); setNote(""); setReload(v => v + 1);
   }
 
   function copyNext() {
-    if (!key || !sameSession(token)) return;
+    if (!key || keyOwner !== token || !sameSession(token)) return;
     try {
       const next = shift(week, 7);
       if (localStorage.getItem(key + next) !== null) {
@@ -162,6 +190,7 @@ export function Planner({ token, active = true, onOpen }: Props & { active?: boo
         return;
       }
       localStorage.setItem(key + next, JSON.stringify(rows.map(row => ({ ...row, done: false }))));
+      setArchiveRevision(v => v + 1);
       setNote("Скопировано на следующую неделю без отметок о готовке.");
     } catch { setNote("Не удалось скопировать неделю."); }
   }
@@ -173,6 +202,29 @@ export function Planner({ token, active = true, onOpen }: Props & { active?: boo
       <strong>{week} — {shift(week, 6)}</strong>
       <button type="button" className="text-button" onClick={() => loadWeek(shift(week, 7))}>Следующая →</button>
     </div>
+    <div className="week-row">
+      <label className="field">Сохранённые недели
+        <select value={currentArchive?.data?.weeks.some(item => item.week === week) ? week : ""}
+          disabled={!currentArchive?.data?.weeks.length} onChange={event => loadWeek(event.currentTarget.value)}>
+          <option value="">Выберите неделю</option>
+          {currentArchive?.data?.weeks.map(item => <option key={item.week} value={item.week}>
+            {item.week} — {shift(item.week, 6)} · блюд: {item.dishes}
+          </option>)}
+        </select>
+      </label>
+      <label className="field">Любой день нужной недели
+        <input type="date" value={weekDate} onChange={event => setWeekDate(event.currentTarget.value)} />
+      </label>
+      <button className="button button-outline" type="button" onClick={() => {
+        const target = weekForDate(weekDate);
+        if (target) loadWeek(target); else setNote("Выберите существующую дату.");
+      }}>Открыть неделю</button>
+      <button className="text-button" type="button" onClick={() => loadWeek(monday(new Date()))}>Текущая неделя</button>
+    </div>
+    {currentArchive?.error && <p role="status">{currentArchive.error}</p>}
+    {currentArchive?.data && !currentArchive.data.weeks.length && <small>На устройстве пока нет сохранённых непустых недель.</small>}
+    {!!currentArchive?.data?.invalid && <small>Не удалось прочитать планов: {currentArchive.data.invalid}. Данные на устройстве сохранены.</small>}
+    {currentArchive?.data?.truncated && <small>Список недель показан не полностью. Откройте более раннюю неделю по дате.</small>}
     <p>Выберите блюдо из своей книги. Поиск и фильтры основного списка не меняют варианты для меню.</p>
     <form className="week-row" role="search" aria-label="Поиск рецептов для меню" onSubmit={event => {
       event.preventDefault();

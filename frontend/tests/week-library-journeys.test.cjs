@@ -21,6 +21,7 @@ const library = load("recipe-library.ts");
 const menu = load("week-menu.ts", { "./recipe-library": library });
 const shopping = load("shopping-list.ts");
 const book = load("menu-book.ts", { "./week-menu": menu });
+const archive = load("week-archive.ts", { "./week-menu": menu });
 const plain = value => JSON.parse(JSON.stringify(value));
 const recipe = (id, title = "Рис из всей книги") => ({ id, title, is_saved: true,
   ingredients: [{ name: "рис", quantity: "100 г" }], steps: [], availability: "available" });
@@ -39,6 +40,10 @@ function text(node) {
 function harness() {
   const slots = [], pending = new Map(), requests = [], timers = new Map(), storage = new Map();
   const session = new Map([["smartbite-token", "owner-a"], ["smartbite-email", "a@example.invalid"]]);
+  const listeners = new Set();
+  const storageApi = { get length() { return storage.size; }, key: i => [...storage.keys()][i] ?? null,
+    getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
+  let allowConfirm = true;
   let props = { token: "owner-a", active: true, onOpen() {} };
   let cursor = 0, dirty = true, tree, nextTimer = 0;
   const changed = (a, b) => !a || a.length !== b.length || a.some((v, i) => !Object.is(v, b[i]));
@@ -59,13 +64,15 @@ function harness() {
   };
   const component = load("WeekMenu.tsx", {
     react: hooks, "./recipe-library": library, "./week-menu": menu, "./shopping-list": shopping,
-    "./menu-book": book, "./RecipeIngredients": { default: () => null },
+    "./menu-book": book, "./week-archive": archive, "./RecipeIngredients": { default: () => null },
     "./api": { api: (url, init, token) => new Promise((resolve, reject) => requests.push({ url, init, token, resolve, reject })) },
   }, {
     sessionStorage: { getItem: key => session.get(key) ?? null },
-    localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
+    localStorage: storageApi,
     crypto: { subtle: { digest: async (_, bytes) => Uint8Array.from(crypto.createHash("sha256").update(bytes).digest()).buffer } },
-    window: { confirm: () => true },
+    window: { confirm: () => allowConfirm,
+      addEventListener: (type, callback) => { if (type === "storage") listeners.add(callback); },
+      removeEventListener: (type, callback) => { if (type === "storage") listeners.delete(callback); } },
     setTimeout: fn => { const id = ++nextTimer; timers.set(id, fn); return id; }, clearTimeout: id => timers.delete(id),
   }).Planner;
   function render() { cursor = 0; dirty = false; tree = component(props); return tree; }
@@ -97,6 +104,9 @@ function harness() {
     get tree() { return tree; }, html: () => renderToStaticMarkup(tree),
     update(changes) { props = { ...props, ...changes }; render(); },
     submit() { walk(tree).find(n => n.type === "form").props.onSubmit({ preventDefault() {} }); },
+    confirm(value) { allowConfirm = value; },
+    storageChanged(key) { for (const listener of [...listeners]) listener({ key, storageArea: storageApi }); },
+    get listenerCount() { return listeners.size; },
     expire() { const queued = [...timers.values()]; timers.clear(); for (const timer of queued) timer(); },
     unmount() { for (const slot of slots) slot?.cleanup?.(); pending.clear(); },
   };
@@ -172,4 +182,73 @@ test("Общий срок загрузки отменяет запрос и по
   assert.equal(h.button("Добавить").props.disabled, true);
   h.button("Обновить книгу").props.onClick(); await h.settle();
   assert.equal(h.requests.length, 2); h.unmount();
+});
+
+function ownerPrefix(email = "a@example.invalid") {
+  return "smartbite-week-v1:" + crypto.createHash("sha256").update("smartbite-week:" + email).digest("hex") + ":";
+}
+
+test("Из списка открываем старую неделю и копируем вперёд без отметок о готовке", async () => {
+  const h = harness();
+  const previous = menu.shift(menu.monday(new Date()), -14);
+  const saved = [{ slot: 2, id: 40, batches: 2, done: true }];
+  h.storage.set(ownerPrefix() + previous, JSON.stringify(saved));
+  await h.settle(); h.requests[0].resolve(result([recipe(40)])); await h.settle();
+  const picker = h.field("Сохранённые недели");
+  assert.ok(walk(picker).some(node => node.props.value === previous));
+  picker.props.onChange({ currentTarget: { value: previous } }); await h.settle();
+  assert.equal(h.requests.at(-1).url, "/api/recipes/40");
+  h.requests.at(-1).resolve(recipe(40)); await h.settle();
+  assert.equal(h.field("Любой день нужной недели").props.value, previous);
+  h.button("Скопировать на следующую неделю").props.onClick(); await h.settle();
+  const copied = JSON.parse(h.storage.get(ownerPrefix() + menu.shift(previous, 7)));
+  assert.deepEqual(copied, [{ ...saved[0], done: false }]);
+  assert.deepEqual(JSON.parse(h.storage.get(ownerPrefix() + previous)), saved);
+  assert.ok(walk(h.field("Сохранённые недели")).some(node => node.props.value === menu.shift(previous, 7)));
+  h.unmount(); assert.equal(h.listenerCount, 0);
+});
+
+test("Переходим к произвольной дате и возвращаемся к текущей неделе", async () => {
+  const h = harness(); await h.settle(); h.requests[0].resolve(result([])); await h.settle();
+  const current = menu.monday(new Date()), target = menu.shift(current, 21);
+  h.field("Любой день нужной недели").props.onChange({ currentTarget: { value: menu.shift(target, 2) } }); await h.settle();
+  h.button("Открыть неделю").props.onClick(); await h.settle();
+  assert.equal(h.field("Любой день нужной недели").props.value, target);
+  h.button("Текущая неделя").props.onClick(); await h.settle();
+  assert.equal(h.field("Любой день нужной недели").props.value, current);
+  h.field("Любой день нужной недели").props.onChange({ currentTarget: { value: "2027-02-29" } }); await h.settle();
+  h.button("Открыть неделю").props.onClick(); await h.settle();
+  assert.match(h.html(), /Выберите существующую дату/); h.unmount();
+});
+
+test("Отмена перехода сохраняет черновик, а другая вкладка не перезаписывается", async () => {
+  const h = harness(); await h.settle(); h.requests[0].resolve(result([recipe(8)])); await h.settle();
+  h.field("Из избранного").props.onChange({ target: { value: "8" } }); await h.settle();
+  h.button("Добавить").props.onClick(); await h.settle(); h.confirm(false);
+  const week = menu.monday(new Date());
+  h.field("Любой день нужной недели").props.onChange({ currentTarget: { value: menu.shift(week, 7) } }); await h.settle();
+  h.button("Открыть неделю").props.onClick(); await h.settle();
+  assert.match(h.html(), /Сейчас есть несохранённые изменения/);
+  const key = ownerPrefix() + week;
+  const foreignUpdate = JSON.stringify([{ slot: 4, id: 99, batches: 1, done: true }]);
+  h.storage.set(key, foreignUpdate); h.storageChanged(key); await h.settle();
+  assert.match(h.html(), /изменилась в другой вкладке/);
+  h.button("Сохранить на устройстве").props.onClick(); await h.settle();
+  assert.equal(h.storage.get(key), foreignUpdate);
+  assert.match(h.html(), /Здесь он не перезаписан/); h.unmount();
+});
+
+test("Архив нового аккаунта не показывает недели прежнего владельца", async () => {
+  const h = harness();
+  h.storage.set(ownerPrefix() + "2025-01-06", JSON.stringify([{ slot: 0, id: 8, batches: 1, done: false }]));
+  h.storage.set(ownerPrefix("b@example.invalid") + "2025-02-03", JSON.stringify([{ slot: 0, id: 9, batches: 1, done: false }]));
+  await h.settle(); h.requests[0].resolve(result([])); await h.settle();
+  assert.ok(walk(h.field("Сохранённые недели")).some(node => node.props.value === "2025-01-06"));
+  h.session.set("smartbite-token", "owner-b"); h.session.set("smartbite-email", "b@example.invalid");
+  h.update({ token: "owner-b" });
+  assert.doesNotMatch(h.html(), /2025-01-06/);
+  await h.settle(); h.requests.at(-1).resolve(result([])); await h.settle();
+  assert.doesNotMatch(h.html(), /2025-01-06/);
+  assert.ok(walk(h.field("Сохранённые недели")).some(node => node.props.value === "2025-02-03"));
+  h.unmount();
 });
