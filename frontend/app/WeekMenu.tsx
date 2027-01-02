@@ -8,6 +8,7 @@ import { loadMenuBook, type MenuBook } from "./menu-book";
 import { savedWeeks, weekForDate, type WeekArchive } from "./week-archive";
 import { remainingStock, pantryChoices, planThree, groceries, monday, place, readWeek, shift, slotLabel, usable, type Entry } from "./week-menu";
 import RecipeIngredients from "./RecipeIngredients";
+import WeekAccount from "./WeekAccount";
 
 type Props = { token: string; onOpen: (item: HistoryItem) => void };
 type BookSnapshot = { token: string; search: string; revision: number;
@@ -56,6 +57,7 @@ export function Planner({ token, active = true, onOpen }: Props & { active?: boo
   const [amounts, setAmounts] = useState(new Map<string, string>());
   const [skipped, setSkipped] = useState<number[]>([]);
   const original = useRef<string | null>(null);
+  const restored = useRef<{ token: string; week: string; rows: Entry[]; omitted: number } | null>(null);
   const [bookSearch, setBookSearch] = useState("");
   const [bookQuery, setBookQuery] = useState("");
   const [bookRevision, setBookRevision] = useState(0);
@@ -114,10 +116,12 @@ export function Planner({ token, active = true, onOpen }: Props & { active?: boo
     const controller = new AbortController();
     const current = () => !controller.signal.aborted && sameSession(token);
     async function read() {
-      const storage = await deviceKey(token);
+      let storage = "", raw: string | null = null;
+      try { storage = await deviceKey(token); raw = localStorage.getItem(storage + week); }
+      catch { storage = ""; }
       if (!current()) return;
-      const raw = localStorage.getItem(storage + week);
-      const plan = readWeek(raw);
+      const supplied = restored.current?.token === token && restored.current.week === week ? restored.current : null;
+      const plan = supplied?.rows ?? readWeek(raw);
       if (!plan) throw Error();
       const available = new Map<number, HistoryItem>();
       for (const id of new Set(plan.map(row => row.id))) {
@@ -129,7 +133,12 @@ export function Planner({ token, active = true, onOpen }: Props & { active?: boo
       }
       if (!current()) return;
       original.current = raw;
+      restored.current = null;
       setKey(storage); setKeyOwner(token); setRows(plan); setBooks(available); setLoading(false);
+      if (supplied) {
+        setDirty(true);
+        setNote("Открыта копия аккаунта." + (supplied.omitted ? " Удалённые рецепты не перенесены: " + supplied.omitted + "." : ""));
+      } else if (!storage) setNote("Хранилище устройства недоступно. Можно использовать копию аккаунта.");
     }
     read().catch(() => {
       if (!controller.signal.aborted) {
@@ -172,9 +181,10 @@ export function Planner({ token, active = true, onOpen }: Props & { active?: boo
     } catch { setNote("Не удалось сохранить. План остался открытым."); }
   }
 
-  function loadWeek(date: string) {
+  function loadWeek(date: string, supplied?: { rows: Entry[]; omitted: number }) {
     if (weekForDate(date) !== date || !sameSession(token)) return;
     if (dirty && !window.confirm("Отменить несохранённые изменения меню?")) return;
+    restored.current = supplied ? { token, week: date, ...supplied } : null;
     setShoppingSeed({});
     setLoading(true); setKey(""); setKeyOwner(""); setWeek(date); setWeekDate(date); setRows([]); setBooks(new Map());
     setPantry([]); setSkipped([]); setAmounts(new Map());
@@ -369,8 +379,10 @@ export function Planner({ token, active = true, onOpen }: Props & { active?: boo
       {!!key && !!rows.length && !dirty && <button className="text-button" type="button" onClick={copyNext}>Скопировать на следующую неделю</button>}
       <button className="text-button" type="button" onClick={() => loadWeek(week)}>Обновить</button>
     </div>
-    <small>План хранится только в этом браузере после сохранения. {dirty && "Сейчас есть несохранённые изменения."}</small>
+    <small>Кнопка «Сохранить на устройстве» хранит план в этом браузере. Для других устройств сохраните копию в аккаунте. {dirty && "Сейчас есть несохранённые изменения на устройстве."}</small>
     <span role="status">{note}</span>
+    <WeekAccount key={token + week} token={token} week={week} rows={rows} active={active}
+      onRestore={(date, plan, omitted) => loadWeek(date, { rows: plan, omitted })} />
     {rows.length > 0 && <div>
       <h3>Покупки на неделю</h3>
       <p>Без уже приготовленных блюд. {Object.keys(shoppingSeed).length

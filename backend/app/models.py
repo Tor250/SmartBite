@@ -1,6 +1,6 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -39,6 +39,35 @@ class User(Base):
     usage_events: Mapped[list["UsageEvent"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    week_plans: Mapped[list["WeekPlan"]] = relationship(cascade="all, delete-orphan")
+
+
+class WeekPlan(Base):
+    """Версия недели сохраняется и после её очистки: старый клиент не создаст её заново."""
+    __tablename__ = "week_plans"
+    __table_args__ = (
+        UniqueConstraint("user_id", "week", name="uq_week_plan_owner_week"),
+        CheckConstraint("version BETWEEN 1 AND 2147483647", name="ck_week_plan_version"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    week: Mapped[date] = mapped_column(Date)
+    version: Mapped[int] = mapped_column(Integer)
+    entries: Mapped[list["WeekPlanEntry"]] = relationship(cascade="all, delete-orphan", order_by="WeekPlanEntry.slot")
+
+
+class WeekPlanEntry(Base):
+    __tablename__ = "week_plan_entries"
+    __table_args__ = (
+        CheckConstraint("slot BETWEEN 0 AND 20", name="ck_week_entry_slot"),
+        CheckConstraint("batches BETWEEN 1 AND 10", name="ck_week_entry_batches"),
+    )
+    plan_id: Mapped[int] = mapped_column(ForeignKey("week_plans.id", ondelete="CASCADE"), primary_key=True)
+    slot: Mapped[int] = mapped_column(Integer, primary_key=True)
+    recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True, index=True)
+    batches: Mapped[int] = mapped_column(Integer)
+    done: Mapped[bool] = mapped_column(Boolean)
+    recipe: Mapped["Recipe | None"] = relationship(back_populates="week_entries")
 
 
 class OperationMetric(Base):
@@ -266,6 +295,7 @@ class Recipe(Base):
     )
 
     import_operations: Mapped[list["RecipeImportOperation"]] = relationship(back_populates="recipe")
+    week_entries: Mapped[list["WeekPlanEntry"]] = relationship(back_populates="recipe")
 
     nutrition_settings: Mapped["RecipeNutritionSettings | None"] = relationship(
         back_populates="recipe", cascade="all, delete-orphan", uselist=False,

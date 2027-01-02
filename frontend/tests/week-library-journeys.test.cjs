@@ -65,6 +65,7 @@ function harness() {
   const component = load("WeekMenu.tsx", {
     react: hooks, "./recipe-library": library, "./week-menu": menu, "./shopping-list": shopping,
     "./menu-book": book, "./week-archive": archive, "./RecipeIngredients": { default: () => null },
+    "./WeekAccount": { default: () => null },
     "./api": { api: (url, init, token) => new Promise((resolve, reject) => requests.push({ url, init, token, resolve, reject })) },
   }, {
     sessionStorage: { getItem: key => session.get(key) ?? null },
@@ -126,6 +127,37 @@ test("Из второй страницы книги добавляем блюд�
   const stored = [...h.storage.values()].map(raw => JSON.parse(raw));
   assert.deepEqual(plain(stored), [[{ slot: 0, id: 51, batches: 1, done: false }]]);
   assert.match(h.html(), /Меню сохранено на устройстве/); h.unmount();
+});
+
+test("Копия аккаунта открывается только явно, повторно читает рецепт и не записывается локально сама", async () => {
+  const h = harness(); await h.settle();
+  h.requests[0].resolve(result([])); await h.settle();
+  const panel = walk(h.tree).find(node => typeof node.props.onRestore === "function");
+  assert.ok(panel);
+  panel.props.onRestore("2027-01-11", [{ slot: 2, id: 77, batches: 2, done: true }], 1);
+  await h.settle();
+  const request = h.requests.find(row => row.url === "/api/recipes/77");
+  assert.ok(request); assert.equal(request.token, "owner-a");
+  request.resolve(recipe(77, "Заново проверенное блюдо")); await h.settle();
+  assert.match(h.html(), /Заново проверенное блюдо/);
+  assert.match(h.html(), /Удалённые рецепты не перенесены: 1/);
+  assert.equal(h.storage.size, 0);
+  h.button("Сохранить на устройстве").props.onClick(); await h.settle();
+  assert.equal(h.storage.size, 1);
+  assert.deepEqual(JSON.parse([...h.storage.values()][0]), [{ slot: 2, id: 77, batches: 2, done: true }]);
+  h.unmount();
+});
+
+test("Отмена открытия копии аккаунта оставляет несохранённый локальный план", async () => {
+  const h = harness(); await h.settle(); h.requests[0].resolve(result([recipe(1)])); await h.settle();
+  h.field("Из избранного").props.onChange({ target: { value: "1" } }); await h.settle();
+  h.button("Добавить").props.onClick(); await h.settle();
+  h.confirm(false);
+  const panel = walk(h.tree).find(node => typeof node.props.onRestore === "function");
+  panel.props.onRestore("2027-01-11", [], 0); await h.settle();
+  assert.match(h.html(), /Рис из всей книги/);
+  assert.doesNotMatch(h.html(), /Открыта копия аккаунта/);
+  assert.equal(h.requests.length, 1); h.unmount();
 });
 
 test("Поиск меню отменяет старую загрузку и не показывает её поздний ответ", async () => {

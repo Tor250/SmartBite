@@ -41,6 +41,7 @@ from .observability import RequestLoggingMiddleware, configure_logging
 from .feedback_api import create_router as create_feedback_router
 from .my_feedback_api import create_router as create_my_feedback_router
 from .saved_labels_api import create_router as create_saved_labels_router
+from .week_plans_api import create_router as create_week_plans_router
 from .safety import check_ingredients
 from .product_input_api import router as product_input_router
 from .exclusion_reference_api import router as exclusion_reference_router
@@ -492,6 +493,7 @@ async def current_readonly_user(
 
 app.include_router(create_my_feedback_router(current_readonly_user))
 app.include_router(create_saved_labels_router(current_readonly_user))
+app.include_router(create_week_plans_router(current_readonly_user))
 
 
 def _feedback_preferences(db: Session, user_id: int, *, include_recent: bool = False) -> list[str]:
