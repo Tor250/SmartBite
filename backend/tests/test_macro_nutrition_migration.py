@@ -102,7 +102,6 @@ def test_upgrade_uses_only_complete_snapshots_and_downgrade_preserves_original_d
         before = snapshot_tables(connection)
         old_settings = connection.execute(sa.text("SELECT recipe_id,servings,kcal_per_serving FROM recipe_nutrition_settings ORDER BY recipe_id")).all()
     command.upgrade(config, REVISION)
-    command.check(config)
     with separate.begin() as connection:
         assert snapshot_tables(connection) == before
         assert connection.execute(sa.text("SELECT recipe_id,servings,kcal_per_serving FROM recipe_nutrition_settings ORDER BY recipe_id")).all() == old_settings
@@ -120,6 +119,9 @@ def test_upgrade_uses_only_complete_snapshots_and_downgrade_preserves_original_d
         with pytest.raises(IntegrityError):
             with connection.begin_nested():
                 connection.execute(sa.text("UPDATE recipe_nutrition_settings SET fat_per_serving=NULL WHERE recipe_id=1"))
+    # Backfill и ограничения проверены на своей ревизии; всю ORM-схему сравниваем с текущей вершиной.
+    command.upgrade(config, "head")
+    command.check(config)
     command.downgrade(config, PARENT)
     with separate.connect() as connection:
         assert snapshot_tables(connection) == before
@@ -127,6 +129,7 @@ def test_upgrade_uses_only_complete_snapshots_and_downgrade_preserves_original_d
         columns = {column["name"] for column in sa.inspect(connection).get_columns("recipe_nutrition_settings")}
         assert not {key + "_per_serving" for key in MACROS} & columns
     command.upgrade(config, REVISION)
+    command.upgrade(config, "head")
     command.check(config)
     with separate.begin() as connection:
         if separate.dialect.name == "sqlite":

@@ -70,7 +70,8 @@ function text(node) {
 
 // Настоящие эффекты и обработчики; заменены только HTTP, сессия и часы React.
 function harness(initial = {}) {
-  const slots = [], pending = new Map(), requests = [], restored = [];
+  const slots = [], pending = new Map(), requests = [], restored = [], prompts = [];
+  let allowConfirm = true;
   let token = "owner-a", cursor = 0, dirty = true, tree;
   let props = { token, week: WEEK, rows: [entry()], active: true,
     onRestore: (...args) => restored.push(args), ...initial };
@@ -92,7 +93,8 @@ function harness(initial = {}) {
   };
   const component = load("WeekAccount.tsx", { react: hooks, "./week-menu": menu, "./week-account": store,
     "./api": { ApiError, api: (url, init, account) => new Promise((resolve, reject) => requests.push({ url, init, token: account, resolve, reject })) },
-  }, { sessionStorage: { getItem: () => token } }).default;
+  }, { sessionStorage: { getItem: () => token },
+    window: { confirm: prompt => { prompts.push(prompt); return allowConfirm; } } }).default;
   function render() { cursor = 0; dirty = false; tree = component(props); }
   async function settle() {
     for (let turn = 0, idle = 0; turn < 45; turn++) {
@@ -113,7 +115,8 @@ function harness(initial = {}) {
     const node = walk(tree).find(n => n.type === "button" && text(n) === label);
     assert.ok(node, "Нет кнопки: " + label); return node;
   };
-  return { requests, restored, settle, button, html: () => renderToStaticMarkup(tree),
+  return { requests, restored, prompts, settle, button, html: () => renderToStaticMarkup(tree),
+    confirm(value) { allowConfirm = value; },
     select(value) { walk(tree).find(n => n.type === "select").props.onChange({ currentTarget: { value } }); },
     update(changes) { props = { ...props, ...changes }; if (changes.token) token = changes.token; render(); },
     unmount() { for (const slot of slots) slot?.cleanup?.(); pending.clear(); },
@@ -207,4 +210,21 @@ test("Явный отказ валидации оставляет возможн
   assert.match(h.html(), /Уберите удалённое блюдо/);
   assert.equal(h.button(SAVE).props.disabled, false);
   assert.equal(h.requests.length, 3); h.unmount();
+});
+
+for (const clearing of [false, true]) test(clearing
+  ? "Пустой локальный план на новом устройстве не очищает аккаунт без подтверждения"
+  : "Другой локальный план не заменяет серверную копию без подтверждения", async () => {
+  const rows = clearing ? [] : [entry(2)];
+  const h = harness({ rows }); await opened(h, plan(3, [entry(1)]));
+  h.confirm(false); h.button(SAVE).props.onClick(); await h.settle();
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.button(SAVE).props.disabled, false);
+  assert.match(h.prompts[0], clearing ? /Очистить/ : /Заменить/);
+  h.confirm(true); h.button(SAVE).props.onClick(); await h.settle();
+  assert.equal(h.requests.length, 3);
+  assert.deepEqual(JSON.parse(h.requests[2].init.body), { expected_version: 3, entries: rows });
+  h.requests[2].resolve(plan(4, rows)); await h.settle();
+  h.requests[3].resolve(page()); await h.settle();
+  assert.equal(h.button(SAVE).props.disabled, true); h.unmount();
 });

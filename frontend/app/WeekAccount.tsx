@@ -57,10 +57,18 @@ export default function WeekAccount({ token, week, rows, active, onRestore }: Pr
     if (operation.current || !current?.plan || !current.page || !active) return;
     const controller = new AbortController();
     if (!live(controller)) return;
+    if (kind === "save") {
+      if (locked) return;
+      if (current.plan.entries.length && !samePlanEntries(current.plan.entries, rows)) {
+        const prompt = rows.length
+          ? "Заменить сохранённую в аккаунте неделю " + week + " текущим планом?"
+          : "Очистить сохранённую в аккаунте неделю " + week + "?";
+        if (!window.confirm(prompt) || !live(controller)) return;
+      }
+    }
     operation.current = controller; setBusy(true); setMessage("");
     try {
       if (kind === "save") {
-        if (locked) return;
         const plan = await writeAccountPlan(client, week, current.plan.version, rows, controller.signal);
         if (!live(controller)) return;
         setState({ ...current, plan }); setLocked(false);
