@@ -4,7 +4,7 @@ import SkipLink from "./SkipLink";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_DESIGN } from "./design-presets";
-import { api, ApiError, generationErrorMessage } from "./api";
+import { api, ApiError, generationErrorMessage, watchSessionRejections, type SessionRejection } from "./api";
 import AccountAccess from "./AccountAccess";
 import AccountDialog from "./AccountDialog";
 import FeedbackDialog, { type FeedbackContext } from "./FeedbackDialog";
@@ -21,11 +21,12 @@ import { DEFAULT_LIBRARY_TIMEZONE, libraryTimezone, libraryReturn, libraryUrl, r
 import { PRODUCT_INPUT_HINT } from "./product-input";
 import HelpPage from "./HelpPage";
 import RequestRestrictions from "./RequestRestrictions";
-import ProfilePage, { EMPTY_PROFILE, ProfileData, ProviderName, ProviderOption } from "./ProfilePage";
+import ProfilePage, { EMPTY_PROFILE, ProfileData, ProviderName, ProviderOption, type ProfileEditorDraft } from "./ProfilePage";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { HistoryItem, Recipe, RecipeRequest, effectiveDifficulty, requestFromRecipe, updateHistory, retainPresentation, requestAfterGeneration, recipeOwner, prepareRecipeImport, pendingRecipeImport } from "./recipe-library";
+import { HistoryItem, Recipe, RecipeRequest, effectiveDifficulty, requestFromRecipe, updateHistory, retainPresentation, requestAfterGeneration, recipeOwner, prepareRecipeImport, pendingRecipeImport, recipeImportBody } from "./recipe-library";
 import { DIFFICULTY, readRecipeContext, refinementInstruction, combineRecipeWishes, personalRecipeIdeaWishes } from "./recipe-context";
+import { copyRecovery, recoveryRoute, checkedRecoveryRecipe, EMPTY_RECOVERY_NOTES, type RecoveryContext } from "./session-recovery";
 
 type Mode = Recipe["mode"];
 type Refinement = "clarify" | "adjust";
@@ -140,17 +141,23 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   }
   async function deleteFullAccount() {
     if (!window.confirm("Удалить аккаунт, профиль, историю, избранное и отзывы? Публичные ссылки перестанут работать. Восстановить данные будет нельзя.")) return;
+    const owner = recipeOwner(email), expectedToken = token;
+    if (!currentActor(expectedToken, owner)) return;
     setLoading(true);
-    try { await api<void>("/api/account", { method: "DELETE" }, token); clearAccount(); setNotice("Аккаунт и связанные данные удалены."); }
-    finally { setLoading(false); }
+    try { await api<void>("/api/account", { method: "DELETE" }, token); if (currentActor(expectedToken, owner)) { clearAccount(); setNotice("Аккаунт и связанные данные удалены."); } }
+    finally { if (currentActor(expectedToken, owner)) setLoading(false); }
   }
   async function saveFullProfile(value: ProfileData) {
+    const owner = recipeOwner(email), expectedToken = token;
+    if (!currentActor(expectedToken, owner)) return;
     setLoading(true);
     try {
       const saved = await api<ProfileData>("/api/profile", { method: "PUT", body: JSON.stringify(value) }, token);
+      if (!currentActor(expectedToken, owner)) return;
       setProfileData(saved); setProfilePreferences(saved.preferences.join(", ")); setProfileExclusions([...saved.exclusions, ...saved.allergies].join(", "));
+      profileDraft.current = null; setRecoveredProfileDraft(null);
       setAiReview(saved.ai_review_enabled); setProvider(saved.provider);
-    } finally { setLoading(false); }
+    } finally { if (currentActor(expectedToken, owner)) setLoading(false); }
   }
   const [mode, setMode] = useState<Mode>("from_products");
   const [products, setProducts] = useState("");
@@ -205,6 +212,31 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
   const [canViewAnalytics, setCanViewAnalytics] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [theme, setTheme] = useState<ColorTheme>("day");
+  const recoveryContext = useRef<RecoveryContext | null>(null);
+  const profileDraft = useRef<{ owner: string; value: ProfileEditorDraft } | null>(null);
+  const [recoveredProfileDraft, setRecoveredProfileDraft] = useState<ProfileEditorDraft | null>(null);
+  const restoredRecipeRead = useRef<{ token: string; id: number } | null>(null);
+  const [sessionRecovery, setSessionRecovery] = useState<{ owner: string; reason: SessionRejection["reason"] | "pending" } | null>(null);
+  const [restoringSession, setRestoringSession] = useState(false);
+  const recoveryFlight = useRef<{ controller: AbortController; token: string; signature: string } | null>(null);
+  const currentRecoverySignature = JSON.stringify({ token, email, route: pathname + "?" + searchParams.toString(),
+    mode, products, description, preferences, requestExclusions, difficultyMin, difficultyMax, equipment, context,
+    provider, aiReview, recipe, recipeRequest, review, liked, suitable, tasteScore, clarityScore, instruction, refinement, recipeSection });
+  const recoverySignature = useRef(currentRecoverySignature);
+  recoverySignature.current = currentRecoverySignature;
+  const recoveryHandler = useRef<(event: SessionRejection) => void>(() => {});
+  recoveryHandler.current = event => startSessionRecovery(event.token, event.reason);
+  useEffect(() => {
+    const stop = watchSessionRejections(event => recoveryHandler.current(event));
+    return () => { stop(); recoveryFlight.current?.controller.abort(); recoveryFlight.current = null; recoveryContext.current = null; };
+  }, []);
+  useEffect(() => {
+    const flight = recoveryFlight.current;
+    if (flight && flight.signature !== currentRecoverySignature) {
+      flight.controller.abort(); recoveryFlight.current = null; setRestoringSession(false);
+      setNotice("Экран изменился. Восстановление отменено; его можно повторить вручную.");
+    }
+  }, [currentRecoverySignature]);
   const editionFocus = useRef<"request" | "recipe" | null>(null);
 
   const saveAlive = useRef(false);
@@ -259,6 +291,24 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     ? recipeOpenError.message : null;
   const recipeFlightScope = useRef(currentRecipeFlightScope);
   recipeFlightScope.current = currentRecipeFlightScope;
+
+  function currentActor(expectedToken: string, owner: string) {
+    return !!expectedToken && saveAlive.current && recipeFlightScope.current.token === expectedToken
+      && recipeFlightScope.current.owner === owner && storedRecipeFlightOwner({ token: expectedToken, owner, route: "" });
+  }
+
+  function beginRecipeAction() {
+    const scope = currentSaveScope;
+    if (!recipe || !token || loading || recipeAction || saveRequest.current || !saveAlive.current
+      || !sameRecipeSaveScope(saveScope.current, scope) || !storedRecipeSaveOwner(scope)) return null;
+    const attempt = { controller: new AbortController(), revision: saveRevision.current };
+    saveRequest.current = attempt; setRecipeAction(true);
+    return { signal: attempt.controller.signal,
+      current: () => saveAlive.current && saveRequest.current === attempt && !attempt.controller.signal.aborted
+        && saveRevision.current === attempt.revision && sameRecipeSaveScope(saveScope.current, scope)
+        && storedRecipeSaveOwner(scope),
+      finish: () => { if (saveRequest.current === attempt) { saveRequest.current = null; if (saveAlive.current) setRecipeAction(false); } } };
+  }
 
   function recipeFlightCurrent(flight: RecipeFlight): boolean {
     return recipeFlightAlive.current && recipeFlight.current === flight && !flight.controller.signal.aborted
@@ -360,7 +410,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       api<{ items: HistoryItem[] }>("/api/recipes/page?page_size=6", { signal: controller.signal }, token),
     ])
       .then(([profile, items]) => {
-        if (!active) return;
+        if (!active || !currentActor(token, recipeOwner(email))) return;
         setProfileData(profile);
         setAiReview(profile.ai_review_enabled); setProvider(profile.provider);
         setProfilePreferences(profile.preferences.join(", "));
@@ -372,26 +422,25 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         }
       })
       .catch((caught: unknown) => {
-        if (!active) return;
+        if (!active || !currentActor(token, recipeOwner(email))) return;
         if (caught instanceof ApiError && (caught.status === 401 || caught.code === "EMAIL_NOT_VERIFIED")) {
-          clearAccount(true);
-          setNeedsVerification(caught.code === "EMAIL_NOT_VERIFIED");
-          setAccountOpen(true);
+          startSessionRecovery(token, caught.code === "EMAIL_NOT_VERIFIED" ? "verification" : "expired");
         } else {
           setHistoryError("Не удалось загрузить профиль и историю. Проверьте соединение и повторите загрузку.");
         }
       })
-      .finally(() => { if (active) setHistoryLoading(false); });
+      .finally(() => { if (active && currentActor(token, recipeOwner(email))) setHistoryLoading(false); });
     api<unknown>("/api/admin/operations?period=today", { signal: controller.signal }, token)
-      .then(() => { if (active) setCanViewAnalytics(true); })
-      .catch(() => { if (active) setCanViewAnalytics(false); });
+      .then(() => { if (active && currentActor(token, recipeOwner(email))) setCanViewAnalytics(true); })
+      .catch(() => { if (active && currentActor(token, recipeOwner(email))) setCanViewAnalytics(false); });
     return () => { active = false; controller.abort(); };
   }, [token, accountRefresh]);
 
   async function refreshAnalytics() {
     if (!token) return;
-    try { await api<unknown>("/api/admin/operations?period=today", {}, token); setCanViewAnalytics(true); }
-    catch { setCanViewAnalytics(false); }
+    const owner = recipeOwner(email), expectedToken = token;
+    try { await api<unknown>("/api/admin/operations?period=today", {}, token); if (currentActor(expectedToken, owner)) setCanViewAnalytics(true); }
+    catch { if (currentActor(expectedToken, owner)) setCanViewAnalytics(false); }
   }
 
   const pendingIdeaFocus = useRef<string | null>(null);
@@ -522,17 +571,139 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setToken(result.access_token);
     setEmail(result.email);
     setAccountOpen(false);
+    const owner = recipeOwner(result.email);
+    const previous = recoveryContext.current;
+    if (previous && previous.owner !== owner) {
+      if (pendingRecipeImport(window.sessionStorage, previous.owner)) window.sessionStorage.removeItem("smartbite-current");
+      recoveryContext.current = null; setSessionRecovery(null);
+    }
     const pending = pendingRecipeImport(window.sessionStorage, result.email);
-    if (pending) {
-      setRecipe(pending.recipe); setRecipeRequest(pending.source);
-      restoreForm(pending.recipe, pending.source);
-      router.push("/recipes/current");
-      setNotice("Вы вошли. Повторите сохранение: прежний запрос будет проверен без создания дубликата.");
+    if (pending && !recoveryContext.current) {
+      recoveryContext.current = copyRecovery({ owner, recipe: pending.recipe, source: pending.source,
+        route: "/recipes/current", editReturn: null, draft: null, notes: EMPTY_RECOVERY_NOTES });
+    }
+    if (recoveryContext.current?.owner === owner) {
+      setSessionRecovery({ owner, reason: "pending" });
+      setNotice("Вы вошли. При желании восстановите прежний запрос. Сохранение и генерация автоматически не повторяются.");
     } else setNotice("Вы вошли в аккаунт.");
+  }
+
+  function startSessionRecovery(rejectedToken: string, reason: SessionRejection["reason"]) {
+    if (!saveAlive.current || !token || token !== rejectedToken) return;
+    const owner = recipeOwner(email);
+    try {
+      if (window.sessionStorage.getItem("smartbite-token") !== token
+        || recipeOwner(window.sessionStorage.getItem("smartbite-email") || "") !== owner) return;
+    } catch { return; }
+    if (!owner) { clearAccount(); setAccountOpen(true); return; }
+    if (recoveryContext.current?.owner !== owner) {
+      const snapshot: RecoveryContext = { owner, route: recoveryRoute(pathname, searchParams.toString(), editingRequest),
+        editReturn: editReturnHref, recipe, source: recipeRequest,
+        profileDraft: view === "profile" && profileDraft.current?.owner === owner ? profileDraft.current.value : null,
+        draft: { mode, products, description, preferences, exclusions: requestExclusions,
+          minimum: difficultyMin, maximum: difficultyMax, equipment, context, provider, aiReview },
+        notes: { review, liked, suitable, taste: tasteScore, clarity: clarityScore, instruction, refinement, section: recipeSection } };
+      try { recoveryContext.current = copyRecovery(snapshot); }
+      catch { recoveryContext.current = copyRecovery({ ...snapshot, recipe: null, source: null, profileDraft: null, notes: EMPTY_RECOVERY_NOTES }); }
+    }
+    clearAccount(true, "/", true);
+    setEmail(email); setSessionRecovery({ owner, reason });
+    setNeedsVerification(reason === "verification"); setAccountOpen(true);
+    setNotice(reason === "verification" ? "Подтвердите почту для продолжения. Прежний запрос можно восстановить после входа."
+      : "Сессия завершилась. Войдите снова, чтобы восстановить прежний запрос.");
+  }
+
+  function discardSessionRecovery() {
+    recoveryFlight.current?.controller.abort(); recoveryFlight.current = null;
+    recoveryContext.current = null; setSessionRecovery(null); setRestoringSession(false);
+  }
+
+  function onProfileDraftChange(value: ProfileEditorDraft | null) {
+    const owner = recipeOwner(email);
+    if (!currentActor(token, owner)) return;
+    profileDraft.current = value ? { owner, value } : null;
+    if (recoveryFlight.current) {
+      recoveryFlight.current.controller.abort(); recoveryFlight.current = null; setRestoringSession(false);
+      setNotice("Профиль изменён. Восстановление отменено; его можно повторить вручную.");
+    }
+  }
+
+  async function restoreSessionContext() {
+    const saved = recoveryContext.current;
+    if (!saved || saved.owner !== recipeOwner(email) || !token || historyLoading || profileData.email !== email
+      || loading || recipeAction || recoveryFlight.current || !saveAlive.current) return;
+    const flight = { controller: new AbortController(), token, signature: currentRecoverySignature };
+    const current = () => {
+      try { return saveAlive.current && recoveryFlight.current === flight && !flight.controller.signal.aborted
+        && recoverySignature.current === flight.signature && recoveryContext.current === saved
+        && window.sessionStorage.getItem("smartbite-token") === token
+        && recipeOwner(window.sessionStorage.getItem("smartbite-email") || "") === saved.owner; }
+      catch { return false; }
+    };
+    recoveryFlight.current = flight;
+    try { if (!current()) { recoveryFlight.current = null; return; } } catch { recoveryFlight.current = null; return; }
+    setRestoringSession(true); setNotice("");
+    let restored: Recipe | null = null, blocked = false;
+    try {
+      if (saved.recipe && saved.source) {
+        try {
+          const value = saved.recipe.id != null
+            ? await api<unknown>("/api/recipes/" + saved.recipe.id, { signal: flight.controller.signal }, token)
+            : await api<unknown>("/api/recipes/recheck", { method: "POST", signal: flight.controller.signal,
+              body: recipeImportBody(saved.recipe, saved.source) }, token);
+          if (!current()) return;
+          restored = checkedRecoveryRecipe(saved.recipe, saved.source, value);
+        } catch (error) {
+          if (!current()) return;
+          if (error instanceof ApiError && [404, 410, 422].includes(error.status)) blocked = true;
+          else throw error;
+        }
+      }
+      if (!current()) return;
+      const hasCurrentInput = !!recipe || !!products.trim() || !!description.trim() || !!preferences.trim()
+        || !!context.trim() || !!requestExclusions.trim() || !!instruction.trim() || !!review.trim() || !!profileDraft.current;
+      if (hasCurrentInput && (!window.confirm("Восстановить несохранённые данные? Текущий ввод будет заменён.") || !current())) return;
+      if (restored && saved.source) {
+        const pending = pendingRecipeImport(window.sessionStorage, email);
+        if (!pending || recipeImportBody(pending.recipe, pending.source) !== recipeImportBody(restored, saved.source)) {
+          window.sessionStorage.setItem("smartbite-current", JSON.stringify({ recipe: restored, source: saved.source, owner: email }));
+        }
+      }
+      recoveryFlight.current = null; setRestoringSession(false);
+      recoveryContext.current = null; setSessionRecovery(null);
+      setRecipe(restored); setRecipeRequest(restored ? saved.source : null);
+      setRecoveredProfileDraft(saved.profileDraft ?? null);
+      if (saved.draft) {
+        const draft = saved.draft;
+        setMode(draft.mode); setProducts(draft.products); setDescription(draft.description); setPreferences(draft.preferences);
+        setRequestExclusions(draft.exclusions); setDifficultyMin(draft.minimum); setDifficultyMax(draft.maximum);
+        setEquipment(draft.equipment); setContext(draft.context); setProvider(draft.provider); setAiReview(draft.aiReview);
+      } else if (restored && saved.source) restoreForm(restored, saved.source);
+      if (restored) {
+        const notes = saved.notes;
+        setReview(notes.review); setLiked(notes.liked); setSuitable(notes.suitable); setTasteScore(notes.taste); setClarityScore(notes.clarity);
+        setInstruction(notes.instruction); setRefinement(notes.refinement); setRecipeSection(notes.section); setRatingSaved(false);
+      }
+      setEditReturnHref(saved.editReturn);
+      const destination = blocked && saved.route.startsWith("/recipes/") ? "/" : saved.route;
+      // Состав уже прочитан заново; следующий переход не должен повторно сбросить локальный отзыв и комментарий.
+      restoredRecipeRead.current = restored?.id && pathname !== destination.split("?", 1)[0]
+        ? { token, id: restored.id } : null;
+      router.push(destination);
+      setNotice(blocked ? "Запрос восстановлен. Прежний рецепт удалён или не проходит текущие проверки и не показан. Можно изменить условия и подобрать новый."
+        : "Прежний контекст восстановлен. Отправьте нужное действие вручную.");
+    } catch {
+      if (current()) setNotice("Не удалось проверить прежний рецепт. Контекст сохранён в памяти; повторите восстановление позже.");
+    } finally {
+      if (recoveryFlight.current === flight) { recoveryFlight.current = null; setRestoringSession(false); }
+      flight.controller.abort();
+    }
   }
 
   async function saveProfile() {
     if (!token) return;
+    const owner = recipeOwner(email), expectedToken = token;
+    if (!currentActor(expectedToken, owner)) return;
     setError("");
     setProfileError("");
     setLoading(true);
@@ -541,6 +712,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
         method: "PUT",
         body: JSON.stringify({ preferences: splitPreferences(profilePreferences), exclusions: splitPreferences(profileExclusions) }),
       }, token);
+      if (!currentActor(expectedToken, owner)) return;
       setProfileData(saved);
       setProfilePreferences(saved.preferences.join(", "));
       setProfileExclusions(saved.exclusions.join(", "));
@@ -549,9 +721,9 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       setAccountOpen(false);
       setNotice("Профиль обновлён. Предпочтения и исключения будут учитываться при каждом подборе.");
     } catch (caught) {
-      setProfileError(caught instanceof Error ? caught.message : "Не удалось сохранить профиль.");
+      if (currentActor(expectedToken, owner)) setProfileError(caught instanceof Error ? caught.message : "Не удалось сохранить профиль.");
     } finally {
-      setLoading(false);
+      if (currentActor(expectedToken, owner)) setLoading(false);
     }
   }
 
@@ -562,7 +734,11 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setNotice("Профиль можно заполнить или изменить в любой момент.");
   }
 
-  function clearAccount(preservePending = false, destination: "/" | "/feedback" = "/") {
+  function clearAccount(preservePending = false, destination: "/" | "/feedback" = "/", preserveRecovery = false) {
+    setLoading(false); setRecipeAction(false); profileDraft.current = null; setRecoveredProfileDraft(null);
+    restoredRecipeRead.current = null;
+    recoveryFlight.current?.controller.abort(); recoveryFlight.current = null; setRestoringSession(false);
+    if (!preserveRecovery) { recoveryContext.current = null; setSessionRecovery(null); }
     cancelRecipeFlight();
     const pending = preservePending && pendingRecipeImport(window.sessionStorage, email);
     invalidateRecipeSave();
@@ -575,7 +751,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setEditReturnHref(null);
     setRecipe(null);
     setRecipeRequest(null);
-    if (destination === "/") setView("form");
+    if (destination === "/" && !preserveRecovery) setView("form");
     setMode("from_products");
     setEquipment([]);
     setDifficultyMin(1);
@@ -586,7 +762,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setProfileData(EMPTY_PROFILE);
     setAiReview(false); setProvider("default"); setTasteScore(null); setClarityScore(null);
     if (!pending) window.sessionStorage.removeItem("smartbite-current");
-    router.push(destination);
+    if (!preserveRecovery) router.push(destination);
     setProfileExclusions("");
     setRequestExclusions("");
     setProducts("");
@@ -616,19 +792,20 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
   async function saveRating() {
     if (!recipe?.id || !token) return;
+    const attempt = beginRecipeAction(); if (!attempt) return;
     setError("");
-    setRecipeAction(true);
     try {
       const updated = await api<HistoryItem>(`/api/recipes/${recipe.id}/rating`, {
-        method: "PUT",
+        method: "PUT", signal: attempt.signal,
         body: JSON.stringify({ liked, suitable, review: review.trim() || null, taste_score: tasteScore, clarity_score: clarityScore }),
       }, token);
+      if (!attempt.current()) return;
       setRecipe((previous) => retainPresentation(updated, previous));
       setHistory((items) => updateHistory(items, updated));
       setRatingSaved(true);
       setNotice("Оценка сохранена.");
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось сохранить оценку."); }
-    finally { setRecipeAction(false); }
+    } catch (caught) { if (attempt.current()) setError(caught instanceof Error ? caught.message : "Не удалось сохранить оценку."); }
+    finally { attempt.finish(); }
   }
 
   async function refineRecipe(scope: Refinement | "replace") {
@@ -717,23 +894,24 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
   async function shareRecipe() {
     if (!recipe?.id || !token) return;
+    const attempt = beginRecipeAction(); if (!attempt) return;
     setError("");
     setShareMessage("");
-    setRecipeAction(true);
     try {
-      const result = await api<{ share_url: string }>(`/api/recipes/${recipe.id}/share`, { method: "POST" }, token);
+      const result = await api<{ share_url: string }>(`/api/recipes/${recipe.id}/share`, { method: "POST", signal: attempt.signal }, token);
+      if (!attempt.current()) return;
       const shareToken = new URL(result.share_url).pathname.split("/").pop();
       if (!shareToken) throw new Error("Сервис не вернул ссылку на рецепт.");
       const publicUrl = `${window.location.origin}/shared/${encodeURIComponent(shareToken)}`;
       setShareLink(publicUrl);
       try {
         await navigator.clipboard.writeText(publicUrl);
-        setShareMessage("Ссылка скопирована. По ней можно открыть рецепт без входа.");
+        if (attempt.current()) setShareMessage("Ссылка скопирована. По ней можно открыть рецепт без входа.");
       } catch {
-        setShareMessage("Ссылку можно скопировать вручную:");
+        if (attempt.current()) setShareMessage("Ссылку можно скопировать вручную:");
       }
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось создать ссылку."); }
-    finally { setRecipeAction(false); }
+    } catch (caught) { if (attempt.current()) setError(caught instanceof Error ? caught.message : "Не удалось создать ссылку."); }
+    finally { attempt.finish(); }
   }
 
   async function saveRecipe() {
@@ -781,9 +959,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       } else if (caught instanceof ApiError && caught.code === "IMPORT_KEY_CONFLICT") {
         setError("Не удалось подтвердить сохранение. Проверьте историю и избранное перед следующей попыткой.");
       } else if (caught instanceof ApiError && caught.status === 401) {
-        clearAccount(true);
-        setAccountOpen(true);
-        setError("Войдите снова в тот же аккаунт, чтобы завершить сохранение без дубликата.");
+        startSessionRecovery(token, "expired");
       } else setError(caught instanceof Error ? caught.message : "Не удалось сохранить рецепт.");
     } finally {
       if (saveRequest.current === flight) {
@@ -795,22 +971,25 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
   async function removeFromFavorites() {
     if (!recipe?.id || !recipeRequest || !token) return;
-    setError(""); setRecipeAction(true);
+    const attempt = beginRecipeAction(); if (!attempt) return;
+    setError("");
     try {
-      const updated = await api<HistoryItem>(`/api/recipes/${recipe.id}/save`, { method: "DELETE" }, token);
+      const updated = await api<HistoryItem>(`/api/recipes/${recipe.id}/save`, { method: "DELETE", signal: attempt.signal }, token);
+      if (!attempt.current()) return;
       rememberResult(updated, recipeRequest);
       setHistory((items) => updateHistory(items, updated));
       setNotice("Рецепт убран из избранного. В истории он останется.");
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось изменить избранное."); }
-    finally { setRecipeAction(false); }
+    } catch (caught) { if (attempt.current()) setError(caught instanceof Error ? caught.message : "Не удалось изменить избранное."); }
+    finally { attempt.finish(); }
   }
 
   async function deleteRecipe() {
     if (!recipe?.id || !token || !window.confirm("Удалить рецепт из истории и книги? Его публичная ссылка тоже перестанет работать.")) return;
-    setRecipeAction(true);
+    const attempt = beginRecipeAction(); if (!attempt) return;
     setError("");
     try {
-      await api<void>(`/api/recipes/${recipe.id}`, { method: "DELETE" }, token);
+      await api<void>(`/api/recipes/${recipe.id}`, { method: "DELETE", signal: attempt.signal }, token);
+      if (!attempt.current()) return;
       setHistory((items) => items.filter((item) => item.id !== recipe.id));
       setRecipe(null);
       window.sessionStorage.removeItem("smartbite-current");
@@ -818,8 +997,8 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       setShareMessage("");
       setShareLink("");
       setNotice("Рецепт удалён из истории и книги.");
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось удалить рецепт."); }
-    finally { setRecipeAction(false); }
+    } catch (caught) { if (attempt.current()) setError(caught instanceof Error ? caught.message : "Не удалось удалить рецепт."); }
+    finally { attempt.finish(); }
   }
 
   async function openHistory(item: HistoryItem, returnTo?: string) {
@@ -865,9 +1044,12 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
     setRatingSaved(false); setShareMessage(""); setShareLink(""); setInstruction("");
   }
   useEffect(() => {
+    const checked = restoredRecipeRead.current;
+    restoredRecipeRead.current = null;
     if (!authReady || !pathname.startsWith("/recipes/")) return;
     const id = pathname.split("/").pop();
     if (id === "current" || !token || !id) return;
+    if (checked?.token === token && checked.id === Number(id)) return;
     let active = true;
     // Повторное чтение только что показанного рецепта не должно затирать черновик.
     const keepDraft = recipe?.id === Number(id) && recipeRequest !== null;
@@ -1009,6 +1191,20 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
 
       <div className="workspace-content">
       <main id="workspace-main" tabIndex={-1} className="main-content">
+      {sessionRecovery && <section className="session-recovery" aria-label="Восстановление после входа">
+        <p>{token && sessionRecovery.owner === recipeOwner(email)
+          ? "Можно вернуть прежний запрос, рецепт и несохранённые поля профиля. Проверьте данные перед повторным сохранением."
+          : "Для восстановления данных войдите в тот же аккаунт."}</p>
+        <div className="recipe-actions">
+          {token ? <button className="button button-outline" type="button"
+            disabled={restoringSession || historyLoading || profileData.email !== email || loading || recipeAction}
+            onClick={() => void restoreSessionContext()}>{restoringSession ? "Проверяем данные…" : "Восстановить данные"}</button>
+            : <button className="button button-outline" type="button" onClick={() => setAccountOpen(true)}>Войти снова</button>}
+          {token && historyError && <button className="text-button" type="button" disabled={historyLoading}
+            onClick={() => setAccountRefresh(value => value + 1)}>Повторить загрузку профиля</button>}
+          <button className="text-button" type="button" onClick={discardSessionRecovery}>Не восстанавливать</button>
+        </div>
+      </section>}
       {analyticsOpen && token && canViewAnalytics && <section className="analytics-panel" aria-label="Аналитика SmartBite">
         <div className="analytics-title"><div><p className="section-overline">СВОДКА</p><h2>Как пользуются SmartBite</h2></div><button className="text-button" onClick={() => setAnalyticsOpen(false)}>Закрыть</button></div>
         <OperationsReport token={token} />
@@ -1017,7 +1213,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
       {visibleRecipeOpenError && <div className="error-box" role="alert">{visibleRecipeOpenError}</div>}
       {view === "recipe" && error && !accountOpen && !recipeMatchesRoute && <div className="error-box" role="alert">{error}<button type="button" className="button button-outline problem-report" onClick={() => setFeedbackOpen("problem")}>Сообщить о проблеме</button></div>}
       {view === "help" ? <HelpPage /> : view === "profile" || view === "library" || view === "feedback" || view === "recommendations" || (view === "recipe" && pathname !== "/recipes/current") && !token ? (
-        !authReady || historyLoading ? <p role="status">Загружаем личные данные…</p> : !token ? <section className="library-empty"><h1>Войдите в аккаунт</h1><p>Профиль, история, избранное и обращения доступны после входа.</p><button className="button button-primary" onClick={() => setAccountOpen(true)}>Войти</button></section> : view === "feedback" ? <FeedbackReports token={token} onNew={newFeedbackFromHistory} onLogin={repeatFeedbackLogin} /> : view === "profile" ? <ProfilePage profile={profileData} providers={providers} healthContextAvailable={healthContextAvailable} onSave={saveFullProfile} onDelete={deleteFullAccount} onLogout={logout} onViewFeedback={openMyFeedback} loading={loading || profileData.email !== email} /> : view === "recommendations" ? (
+        !authReady || historyLoading ? <p role="status">Загружаем личные данные…</p> : !token ? <section className="library-empty"><h1>Войдите в аккаунт</h1><p>Профиль, история, избранное и обращения доступны после входа.</p><button className="button button-primary" onClick={() => setAccountOpen(true)}>Войти</button></section> : view === "feedback" ? <FeedbackReports token={token} onNew={newFeedbackFromHistory} onLogin={repeatFeedbackLogin} /> : view === "profile" ? <ProfilePage profile={profileData} recoveredDraft={recoveredProfileDraft} onDraftChange={onProfileDraftChange} providers={providers} healthContextAvailable={healthContextAvailable} onSave={saveFullProfile} onDelete={deleteFullAccount} onLogout={logout} onViewFeedback={openMyFeedback} loading={loading || profileData.email !== email} /> : view === "recommendations" ? (
           <section aria-labelledby="recommendations-title" className="library-panel">
             <Link href="/favorites" className="button button-outline library-back">← К избранному</Link>
             <h1 id="recommendations-title">Идеи из книги</h1>

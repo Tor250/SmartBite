@@ -42,6 +42,50 @@ function abortedError() {
   return Object.assign(new Error("synthetic abort"), { name: "AbortError" });
 }
 
+test("Отказ текущей авторизованной сессии уведомляет интерфейс и остаётся HTTP-ошибкой", async () => {
+  for (const [status, code, reason] of [[401, "", "expired"], [403, "EMAIL_NOT_VERIFIED", "verification"]]) {
+    const api = client(async () => response({ detail: { message: "Повторите вход", code } }, status)), events = [];
+    const stop = api.watchSessionRejections(event => events.push(event));
+    await assert.rejects(api.api("/api/profile", {}, "synthetic-token"), { status });
+    assert.deepEqual(JSON.parse(JSON.stringify(events)), [{ token: "synthetic-token", reason }]);
+    stop(); await assert.rejects(api.api("/api/profile", {}, "synthetic-token")); assert.equal(events.length, 1);
+  }
+});
+
+test("Пароль, гостевой запрос, запрет прав и временный сбой не завершают действующую сессию", async () => {
+  for (const [path, status, token, code] of [["/api/auth/login", 401, "synthetic-token", ""],
+    ["/api/auth/email/verify?mode=test", 401, "synthetic-token", ""],
+    ["/api/auth/logout", 401, "synthetic-token", ""], ["/api/profile", 401, undefined, ""],
+    ["/api/admin/operations", 403, "synthetic-token", ""], ["/api/profile", 429, "synthetic-token", ""],
+    ["/api/profile", 503, "synthetic-token", "EMAIL_NOT_VERIFIED"]]) {
+    const api = client(async () => response({ detail: { code } }, status)), events = [];
+    api.watchSessionRejections(event => events.push(event));
+    await assert.rejects(api.api(path, {}, token)); assert.equal(events.length, 0);
+  }
+});
+
+test("Переопределённый Authorization не ошибочно отзывает переданный аргументом токен", async () => {
+  for (const headers of [{ authorization: "Bearer other" }, [["AUTHORIZATION", "Bearer other"]],
+    { has: name => name === "authorization" }]) {
+    const api = client(async () => response({}, 401));
+    let count = 0; api.watchSessionRejections(() => count++);
+    await assert.rejects(api.api("/api/profile", { headers }, "synthetic-token"), { status: 401 });
+    assert.equal(count, 0);
+  }
+});
+
+test("Отменённый ответ не вызывает восстановление, а ошибка слушателя не скрывает отказ", async () => {
+  const external = new AbortController();
+  const api = client(async () => { external.abort(); return response({}, 401); });
+  let count = 0; api.watchSessionRejections(() => count++);
+  await assert.rejects(api.api("/api/profile", { signal: external.signal }, "synthetic-token"));
+  assert.equal(count, 0);
+  const live = client(async () => response({}, 401));
+  live.watchSessionRejections(() => { throw new Error("synthetic UI failure"); });
+  live.watchSessionRejections(() => count++);
+  await assert.rejects(live.api("/api/profile", {}, "synthetic-token"), { status: 401 }); assert.equal(count, 1);
+});
+
 test("JSON-запрос передаёт корреляцию, токен и запрет кеширования", async () => {
   let sent;
   const api = client(async (url, init) => {

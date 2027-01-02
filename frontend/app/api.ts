@@ -5,6 +5,22 @@ export class ApiError extends Error {
   }
 }
 
+export type SessionRejection = { token: string; reason: "expired" | "verification" };
+const sessionListeners = new Set<(event: SessionRejection) => void>();
+
+// Контекст передаётся только внутри модуля; DOM-событий, хранения и журнала нет.
+export function watchSessionRejections(listener: (event: SessionRejection) => void) {
+  sessionListeners.add(listener);
+  return () => { sessionListeners.delete(listener); };
+}
+
+function defaultAuthorization(headers: HeadersInit | undefined): boolean {
+  if (!headers) return true;
+  if (Array.isArray(headers)) return !headers.some(([name]) => name.toLowerCase() === "authorization");
+  if (typeof (headers as Headers).has === "function") return !(headers as Headers).has("authorization");
+  return !Object.keys(headers).some(name => name.toLowerCase() === "authorization");
+}
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 const REQUEST_FIELDS = new Map([
@@ -120,6 +136,14 @@ export async function api<T>(path: string, init: RequestInit = {}, token?: strin
       } catch (caught) {
         if (controller.signal.aborted) throw caught;
         // Пустой ответ сохраняет общее сообщение об ошибке.
+      }
+      if (token && !controller.signal.aborted && defaultAuthorization(init.headers)
+        && !path.split(/[?#]/, 1)[0].startsWith("/api/auth/")
+        && (response.status === 401 || response.status === 403 && code === "EMAIL_NOT_VERIFIED")) {
+        const event: SessionRejection = { token, reason: response.status === 401 ? "expired" : "verification" };
+        for (const listener of [...sessionListeners]) {
+          try { listener(event); } catch { /* Ошибка интерфейса не меняет исходный HTTP-отказ. */ }
+        }
       }
       throw new ApiError(message, response.status, code, correlation);
     }

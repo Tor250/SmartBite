@@ -231,6 +231,9 @@ button:disabled { cursor: wait; opacity: .58; }
 .library-empty h2 { font-size: 26px; }
 .library-empty p { max-width: 520px; margin: 0 auto 24px; font-size: 16px; line-height: 1.6; color: var(--ink-muted); }
 .recipe-actions { flex-wrap: wrap; }
+.session-recovery { margin-block: 0 1.5rem; padding: 1rem; border: 1px solid var(--input-border); background: var(--surface); }
+.session-recovery p { margin-top: 0; }
+.session-recovery .recipe-actions { margin-bottom: 0; }
 .recipe-delete { margin-left: auto; color: var(--error-ink); }
 .error-box .text-button { display: block; margin-top: 12px; font-size: 14px; }
 .history-item strong { font-size: 15px; }

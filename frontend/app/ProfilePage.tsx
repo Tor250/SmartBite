@@ -12,6 +12,7 @@ export type ProfileData = {
   learn_from_feedback: boolean; save_history: boolean;
   ai_review_enabled: boolean; share_health_context: boolean;
 };
+export type ProfileEditorDraft = { draft: ProfileData; texts: Record<string, string> };
 
 export const EMPTY_PROFILE: ProfileData = {
   provider: "default", email: "", preferences: [], exclusions: [], allergies: [], conditions: [], medications: [],
@@ -75,20 +76,32 @@ export function profileUpdatePayload(draft: ProfileData, texts: Record<string, s
   return value;
 }
 
-export default function ProfilePage({ profile, providers, healthContextAvailable, onSave, onDelete, onLogout, loading, onViewFeedback }: {
+export default function ProfilePage({ profile, providers, healthContextAvailable, onSave, onDelete, onLogout, loading, onViewFeedback,
+  recoveredDraft, onDraftChange }: {
   providers: ProviderOption[]; healthContextAvailable: boolean;
   onDelete: () => Promise<void>;
   profile: ProfileData; onSave: (value: ProfileData) => Promise<void>; onLogout: () => void; loading: boolean;
   onViewFeedback?: () => void;
+  recoveredDraft?: ProfileEditorDraft | null;
+  onDraftChange?: (draft: ProfileEditorDraft | null) => void;
 }) {
   const [draft, setDraft] = useState(profile);
   const [texts, setTexts] = useState(() => profileTexts(profile));
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   useEffect(() => {
-    setDraft(profile);
-    setTexts(profileTexts(profile));
-  }, [profile]);
+    setDraft(recoveredDraft?.draft ?? profile);
+    setTexts(recoveredDraft?.texts ?? profileTexts(profile));
+    onDraftChange?.(recoveredDraft ?? null);
+    // Смена функции уведомления не должна сбрасывать ввод.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile, recoveredDraft]);
+  function changeTexts(value: Record<string, string>) {
+    setTexts(value); setSaved(false); onDraftChange?.({ draft, texts: value });
+  }
+  function changeDraft(value: ProfileData) {
+    setDraft(value); setSaved(false); onDraftChange?.({ draft: value, texts });
+  }
   async function submit(event: FormEvent) {
     event.preventDefault(); setError(""); setSaved(false);
     const value = profileUpdatePayload(draft, texts, healthContextAvailable);
@@ -98,20 +111,21 @@ export default function ProfilePage({ profile, providers, healthContextAvailable
   return <section className="profile-page" aria-labelledby="profile-page-title">
     <div className="library-heading"><div><p className="section-overline">ЛИЧНОЕ ПРОСТРАНСТВО</p><h1 id="profile-page-title">Мой профиль</h1><p>{profile.email}</p></div><button type="button" className="button button-outline" onClick={onLogout} disabled={loading}>Выйти</button></div>
     <form onSubmit={submit}>
+      {recoveredDraft && <p role="status">Восстановлен черновик профиля. Проверьте поля и сохраните его отдельно; профиль в аккаунте пока не изменён.</p>}
       <div className="profile-columns"><section className="profile-card"><h2>Питание и интересы</h2><p>Вкусы и явные пищевые исключения для подбора. Короткие фразы разделяйте запятыми или новой строкой.</p><p role="note">Подбор лечебного питания по диагнозу и проверка сочетаний еды с лекарствами пока не поддерживаются. Конкретные ограничения по рекомендации врача или инструкции к препарату укажите в поле «Пищевые исключения».</p>{!healthContextAvailable && <p role="note">Для подбора учитываются конкретные пищевые исключения, а не названия диагнозов или лекарств.</p>}<p><small>Не указывайте диагнозы и препараты в свободных пожеланиях и вкусах: этот текст отправляется генератору как кулинарный запрос.</small></p>
         <div className="field">
           <label htmlFor="profile-food-restrictions">Пищевые исключения</label>
           <textarea id="profile-food-restrictions" aria-describedby="profile-food-restrictions-hint" rows={4} maxLength={6500}
             value={texts.food_restrictions ?? ""} onChange={(event) => {
-              setTexts({ ...texts, food_restrictions: event.target.value }); setSaved(false);
+              changeTexts({ ...texts, food_restrictions: event.target.value });
             }} />
           <small id="profile-food-restrictions-hint">Укажите продукты, которые вы не едите, в том числе из-за аллергии. Разделяйте названия запятыми или переносами строк. «Орехи» исключат и арахис. Можно указать только нужные виды, например «миндаль и кешью».</small>
         </div>
-        {lists.filter(([name]) => healthContextAvailable || (name !== "conditions" && name !== "medications")).map(([name, title, hint]) => <div className="field" key={name}><label htmlFor={`profile-${name}`}>{title}</label><textarea id={`profile-${name}`} aria-describedby={`profile-${name}-hint`} rows={3} value={texts[name] ?? ""} maxLength={3000} onChange={(event) => { setTexts({ ...texts, [name]: event.target.value }); setSaved(false); }} /><small id={`profile-${name}-hint`}>{hint}</small></div>)}
+        {lists.filter(([name]) => healthContextAvailable || (name !== "conditions" && name !== "medications")).map(([name, title, hint]) => <div className="field" key={name}><label htmlFor={`profile-${name}`}>{title}</label><textarea id={`profile-${name}`} aria-describedby={`profile-${name}-hint`} rows={3} value={texts[name] ?? ""} maxLength={3000} onChange={(event) => changeTexts({ ...texts, [name]: event.target.value })} /><small id={`profile-${name}-hint`}>{hint}</small></div>)}
         <p><a href="/help#food-exclusions" target="_blank" rel="noopener noreferrer">Какие пищевые исключения поддерживаются? (новая вкладка)</a></p>
       </section><section className="profile-card"><h2>Персонализация и данные</h2><p>Пищевые исключения проверяются всегда. Учёт вкусов, оценок и хранение истории настраиваются отдельно.</p><p>Общие отчёты содержат технические счётчики и числа действий, без адресов почты, текстов запросов и отзывов. Доступ к отчётам закрыт.</p>
-        <div className="field"><label htmlFor="profile-provider">Предпочтительный генератор</label><select id="profile-provider" value={draft.provider} onChange={(event) => { setDraft({ ...draft, provider: event.target.value as ProviderName }); setSaved(false); }}>{providers.map((value) => <option key={value.id} value={value.id} disabled={!value.available}>{value.name}{value.available ? "" : " — не подключён"}</option>)}</select></div>
-        {flags.filter(([name]) => name !== "share_health_context" || healthContextAvailable).map(([name, title, hint]) => <label className="profile-toggle" key={name}><input type="checkbox" checked={draft[name]} disabled={name === "share_health_context" && !healthContextAvailable} onChange={(event) => { setDraft({ ...draft, [name]: event.target.checked }); setSaved(false); }} /><span><strong>{title}</strong><small>{name === "share_health_context" && !healthContextAvailable ? "На этом сервере отправка заболеваний и препаратов внешней модели отключена." : hint}</small></span></label>)}
+        <div className="field"><label htmlFor="profile-provider">Предпочтительный генератор</label><select id="profile-provider" value={draft.provider} onChange={(event) => changeDraft({ ...draft, provider: event.target.value as ProviderName })}>{providers.map((value) => <option key={value.id} value={value.id} disabled={!value.available}>{value.name}{value.available ? "" : " — не подключён"}</option>)}</select></div>
+        {flags.filter(([name]) => name !== "share_health_context" || healthContextAvailable).map(([name, title, hint]) => <label className="profile-toggle" key={name}><input type="checkbox" checked={draft[name]} disabled={name === "share_health_context" && !healthContextAvailable} onChange={(event) => changeDraft({ ...draft, [name]: event.target.checked })} /><span><strong>{title}</strong><small>{name === "share_health_context" && !healthContextAvailable ? "На этом сервере отправка заболеваний и препаратов внешней модели отключена." : hint}</small></span></label>)}
       </section></div>
       {error && <p className="error-box" role="alert">{error}</p>}
       {saved && <p className="profile-success" role="status">Профиль сохранён</p>}

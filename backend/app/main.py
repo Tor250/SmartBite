@@ -367,6 +367,14 @@ class SaveTransientRequest(BaseModel):
     recipe: RefinementSource
 
 
+class RecheckTransientRequest(SaveTransientRequest):
+    model_config = ConfigDict(extra="forbid")
+
+
+class TransientCheckResponse(BaseModel):
+    valid: Literal[True] = True
+
+
 def recipe_response(recipe: Recipe, rating: RecipeRating | None = None, *, presentation_receipt=None) -> RecipeResponse:
     return RecipeResponse(
         presentation_receipt=presentation_receipt,
@@ -1024,6 +1032,20 @@ def _store_import(db, user, request, candidate, identity, *, shared=False):
     response = recipe_response(record)
     db.commit()
     return response
+
+
+@app.post("/api/recipes/recheck", response_model=TransientCheckResponse,
+          responses={401: {"description": "Требуется повторный вход"},
+                     403: {"description": "Нужно подтвердить почту"},
+                     422: {"description": "Рецепт не проходит текущие локальные проверки"},
+                     503: {"description": "Проверка состава недоступна"}})
+async def recheck_transient_recipe(request: RecheckTransientRequest, response: Response,
+                                    user: User = Depends(current_readonly_user)) -> TransientCheckResponse:
+    """Проверяет прежний результат без модели, записи рецепта и нового события показа."""
+    _recheck_import(request, user.profile)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Vary"] = "Authorization"
+    return TransientCheckResponse()
 
 
 @app.post("/api/recipes/import", response_model=RecipeResponse, status_code=201)

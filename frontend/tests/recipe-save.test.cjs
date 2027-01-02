@@ -50,6 +50,7 @@ function load(filename, dependencies = {}, globals = {}) {
   return exports;
 }
 const library = load("recipe-library.ts");
+const recovery = load("session-recovery.ts", { "./recipe-library": library, "./library-filters": load("library-filters.ts") });
 function walk(value) {
   if (Array.isArray(value)) return value.flatMap(walk);
   return React.isValidElement(value) ? [value, ...walk(value.props.children)] : [];
@@ -76,10 +77,12 @@ function harness(options = {}) {
   const owner = options.owner === null ? null : options.owner || OWNER;
   if (!options.storage) {
     if (owner) { storage.set("smartbite-token", owner.token); storage.set("smartbite-email", owner.email); }
-    storage.set(CACHE, JSON.stringify({ recipe: options.recipe || recipe, source, owner: owner?.email || "anonymous" }));
+    if (options.recipe !== null) storage.set(CACHE, JSON.stringify({ recipe: options.recipe || recipe, source, owner: owner?.email || "anonymous" }));
   }
   const slots = [], pending = new Map(), calls = [], navigations = [], scrolls = [], elementScrolls = [], focuses = [], fail = {};
   let pathname = "/recipes/current", query = "", cursor = 0, tree, dirty = false, writes = 0, timer = 0;
+  const sessionListeners = new Set();
+  let confirm = true;
   const changed = (a, b) => !a || a.length !== b.length || a.some((value, i) => !Object.is(value, b[i]));
   const hooks = { ...React,
     useState(initial) {
@@ -105,7 +108,7 @@ function harness(options = {}) {
   const window = {
     sessionStorage: makeStorage(storage, fail), localStorage: makeStorage(local, {}),
     setTimeout() { return ++timer; }, clearTimeout() {},
-    scrollTo(value) { scrolls.push({ top: value.top, behavior: value.behavior }); }, confirm: () => true,
+    scrollTo(value) { scrolls.push({ top: value.top, behavior: value.behavior }); }, confirm: () => confirm,
     location: { origin: "https://synthetic.example.test" },
   };
   const dependencies = {
@@ -117,21 +120,31 @@ function harness(options = {}) {
     "./AccountAccess": { default: Account }, "next/link": { default: ({ children, onNavigate, ...props }) => React.createElement("a", props, children) },
     "next/navigation": { useRouter: () => ({ push: (href) => navigations.push(href) }),
       usePathname: () => pathname, useSearchParams: () => new URLSearchParams(query) },
+    "./session-recovery": recovery,
     "./api": { ApiError,
       generationErrorMessage,
+      watchSessionRejections(listener) { sessionListeners.add(listener); return () => sessionListeners.delete(listener); },
       api(url, init = {}, token) {
       const call = { url, init, token };
       calls.push(call);
-      if (url === "/api/generation/options") return Promise.resolve(options.providers || []);
-      if (url === "/api/generation/capabilities") return Promise.resolve({ health_context_available: false });
-      if (url === "/api/profile") return Promise.resolve({ ...PROFILE, email: storage.get("smartbite-email") });
-      if (url.startsWith("/api/recipes/page")) {
-        if (typeof options.readHistory === "function") return options.readHistory(call);
-        return Promise.resolve({ items: options.history || [] });
-      }
-      if (url === "/api/admin/operations?period=today") return Promise.reject(new ApiError("Доступ закрыт", 403));
-      if (url === "/api/auth/logout") return Promise.resolve();
-      return new Promise((resolve, reject) => Object.assign(call, { resolve, reject }));
+      let result;
+      if (url === "/api/generation/options") result = Promise.resolve(options.providers || []);
+      else if (url === "/api/generation/capabilities") result = Promise.resolve({ health_context_available: false });
+      else if (url === "/api/profile") result = typeof options.readProfile === "function" ? options.readProfile(call)
+        : Promise.resolve({ ...PROFILE, email: storage.get("smartbite-email") });
+      else if (url.startsWith("/api/recipes/page")) result = typeof options.readHistory === "function"
+        ? options.readHistory(call) : Promise.resolve({ items: options.history || [] });
+      else if (url === "/api/admin/operations?period=today") result = Promise.reject(new ApiError("Доступ закрыт", 403));
+      else if (url === "/api/auth/logout") result = Promise.resolve();
+      else if (url === "/api/recipes/recheck" && !options.deferRecovery) result = Promise.resolve({ valid: true });
+      else result = new Promise((resolve, reject) => Object.assign(call, { resolve, reject }));
+      return result.catch(error => {
+        if (token && !init.signal?.aborted && !url.startsWith("/api/auth/")
+          && (error.status === 401 || error.status === 403 && error.code === "EMAIL_NOT_VERIFIED")) {
+          for (const listener of sessionListeners) listener({ token, reason: error.status === 401 ? "expired" : "verification" });
+        }
+        throw error;
+      });
     } },
   };
   for (const name of ["FeedbackDialog", "RecipeLibrary", "BookSuggestions", "CookingOptions", "NutritionPanel", "RecipeFeedback", "RecipeDifficulty",
@@ -156,7 +169,7 @@ function harness(options = {}) {
         const effects = [...pending.entries()]; pending.clear(); work = true;
         for (const [index, effect] of effects) { slots[index].cleanup?.(); slots[index].cleanup = effect(); }
       }
-      await Promise.resolve();
+      await new Promise(resolve => setImmediate(resolve));
       idle = !work && !dirty && !pending.size ? idle + 1 : 0;
       if (idle >= 4) return;
     }
@@ -194,11 +207,17 @@ function harness(options = {}) {
       const call = calls.findLast((call) => call.url === "/api/recipes/refine-transient"); assert.ok(call);
       await h.resolve(call, { ...recipe });
     },
-    async login(identity) {
+    async login(identity, restore = true) {
       await h.click("Войти");
       const node = walk(tree).find((node) => node.type === Account); assert.ok(node);
       await node.props.onAuthenticated({ access_token: identity.token, email: identity.email }); await settle();
+      // Прежние сценарии продолжают ту же пользовательскую операцию после явного восстановления.
+      if (restore && walk(tree).some(node => node.type === "button" && text(node) === "Восстановить данные")) {
+        await h.click("Восстановить данные");
+      }
     },
+    confirm(value) { confirm = value; },
+    rejectSession(token, reason = "expired") { for (const listener of sessionListeners) listener({ token, reason }); },
     range() { const node = walk(tree).find((node) => node.type === Difficulty); assert.ok(node); return node; },
     personalDifficulty() { const node = walk(tree).find((node) => node.type === PersonalDifficulty); assert.ok(node); return node; },
     form() { const node = walk(tree).find((node) => node.type === "form"); assert.ok(node); return node; },
@@ -236,6 +255,164 @@ const imports = (h) => h.calls.filter((call) => call.url === "/api/recipes/impor
 const saves = (h) => h.calls.filter((call) => call.url.endsWith("/save") && call.init.method === "PUT");
 const key = (call) => call.init.headers["Idempotency-Key"];
 const saved = (id = 41, is_saved = true) => ({ ...recipe, id, is_saved });
+
+const recoveryChecks = h => h.calls.filter(call => call.url === "/api/recipes/recheck");
+const feedbackEditor = h => walk(h.render()).find(node => node.props.values && typeof node.props.onSave === "function");
+
+test("Истёкшая сессия сохраняет ввод для того же владельца, без повторного запроса", async () => {
+  const h = await ready({ recipe: null }); await h.navigate("/");
+  h.editProducts("картофель, лук"); h.wishes().props.onChange({ target: { value: "Без жарки и без острого" } }); await h.settle();
+  h.rejectSession(OWNER.token); await h.settle(); assert.ok(h.account());
+  assert.equal(h.storage.has("smartbite-token"), false);
+  await h.login({ ...OWNER, token: "synthetic-recovery-new" }, false);
+  assert.equal(h.calls.filter(call => call.url.includes("/generate")).length, 0);
+  await h.click("Восстановить данные");
+  assert.equal(walk(h.render()).find(node => node.type === "textarea" && node.props.required).props.value, "картофель, лук");
+  assert.equal(h.wishes().props.value, "Без жарки и без острого");
+  assert.equal(recoveryChecks(h).length, 0); assert.equal(imports(h).length, 0); h.unmount();
+});
+
+test("Уточнение временного рецепта переживает повторный вход после read-only проверки", async () => {
+  const h = await ready(); await h.click("Доработка");
+  h.refinement().props.onChange({ target: { value: "Объясни, когда добавлять соус" } }); await h.settle();
+  await h.click("Отправить пожелание →");
+  const first = h.calls.findLast(call => call.url === "/api/recipes/refine-transient");
+  await h.reject(first, new ApiError("expired", 401));
+  await h.login({ ...OWNER, token: "synthetic-recovery-new" }, false);
+  assert.equal(recoveryChecks(h).length, 0);
+  await h.click("Восстановить данные");
+  assert.equal(recoveryChecks(h).length, 1);
+  assert.deepEqual(JSON.parse(recoveryChecks(h)[0].init.body), JSON.parse(library.recipeImportBody(recipe, source)));
+  assert.equal(h.refinement().props.value, "Объясни, когда добавлять соус");
+  assert.equal(h.panel("refine").props.hidden, false);
+  assert.equal(h.calls.filter(call => call.url === "/api/recipes/refine-transient").length, 1);
+  assert.equal(imports(h).length, 0); h.unmount();
+});
+
+test("Вход другого владельца не переносит контекст и незавершённый импорт", async () => {
+  const h = await ready(); await h.click("Сохранить в книгу");
+  await h.reject(imports(h)[0], new ApiError("expired", 401));
+  await h.login(OTHER, false);
+  assert.equal(h.storage.get("smartbite-token"), OTHER.token);
+  assert.doesNotMatch(h.html(), /Восстановить данные|Рис с томатом/);
+  assert.equal(h.storage.has(CACHE), false); assert.equal(recoveryChecks(h).length, 0); h.unmount();
+});
+
+test("Старый отказ после нового входа и повторные отказы не открывают второй контекст", async () => {
+  const h = await ready(); h.rejectSession(OWNER.token); h.rejectSession(OWNER.token); await h.settle();
+  await h.login(OTHER, false); const before = h.writes;
+  h.rejectSession(OWNER.token); await h.settle();
+  assert.equal(h.storage.get("smartbite-token"), OTHER.token); assert.equal(h.writes, before);
+  assert.equal(h.account(), undefined); h.unmount();
+});
+
+test("Недоступный рецепт не восстанавливается из кеша; ввод остаётся для нового подбора", async () => {
+  const h = await ready({ deferRecovery: true }); h.rejectSession(OWNER.token); await h.settle();
+  await h.login({ ...OWNER, token: "synthetic-recovery-new" }, false);
+  await h.click("Восстановить данные"); await h.reject(recoveryChecks(h)[0], new ApiError("blocked", 422));
+  await h.navigate(h.navigations.at(-1));
+  assert.equal(h.navigations.at(-1), "/"); assert.doesNotMatch(h.html(), /Рис с томатом/);
+  assert.match(h.html(), /Прежний рецепт удалён или не проходит текущие проверки/);
+  assert.equal(walk(h.render()).find(node => node.type === "textarea" && node.props.required).props.value, "рис");
+  assert.equal(h.calls.filter(call => call.url.includes("/generate")).length, 0); h.unmount();
+});
+
+for (const outcome of ["network", "shape"]) test("Проверку можно повторить вручную, без скрытого сохранения: " + outcome, async () => {
+  const h = await ready({ deferRecovery: true }); h.rejectSession(OWNER.token); await h.settle();
+  await h.login({ ...OWNER, token: "synthetic-recovery-new" }, false); await h.click("Восстановить данные");
+  if (outcome === "network") await h.reject(recoveryChecks(h)[0], new ApiError("offline", 0));
+  else await h.resolve(recoveryChecks(h)[0], { valid: 1 });
+  assert.match(h.html(), /Контекст сохранён в памяти/); assert.equal(recoveryChecks(h).length, 1);
+  assert.equal(h.button("Восстановить данные").props.disabled, false);
+  await h.click("Восстановить данные"); assert.equal(recoveryChecks(h).length, 2);
+  assert.equal(imports(h).length, 0); h.unmount();
+});
+
+test("Двойное нажатие восстанавливает одним чтением; новая правка отменяет старый ответ", async () => {
+  const h = await ready({ deferRecovery: true }); h.rejectSession(OWNER.token); await h.settle();
+  await h.login({ ...OWNER, token: "synthetic-recovery-new" }, false); await h.navigate("/");
+  const action = h.button("Восстановить данные").props.onClick; action(); action(); await h.settle();
+  assert.equal(recoveryChecks(h).length, 1);
+  h.editProducts("Новый картофель"); await h.settle(); assert.equal(recoveryChecks(h)[0].init.signal.aborted, true);
+  await h.resolve(recoveryChecks(h)[0], { valid: true });
+  assert.equal(walk(h.render()).find(node => node.type === "textarea" && node.props.required).props.value, "Новый картофель");
+  assert.doesNotMatch(h.html(), /Рис с томатом/); h.unmount();
+});
+
+test("Подтверждение замены нового ввода можно отменить без потери контекста", async () => {
+  const h = await ready(); h.rejectSession(OWNER.token); await h.settle();
+  await h.login({ ...OWNER, token: "synthetic-recovery-new" }, false); await h.navigate("/");
+  h.editProducts("Новый картофель"); await h.settle(); h.confirm(false);
+  await h.click("Восстановить данные");
+  assert.equal(walk(h.render()).find(node => node.type === "textarea" && node.props.required).props.value, "Новый картофель");
+  assert.equal(h.button("Восстановить данные").props.disabled, false); h.unmount();
+});
+
+test("Смена владельца во время проверки отсекает запоздалый результат", async () => {
+  const h = await ready({ deferRecovery: true }); h.rejectSession(OWNER.token); await h.settle();
+  await h.login({ ...OWNER, token: "synthetic-recovery-new" }, false); await h.click("Восстановить данные");
+  const check = recoveryChecks(h)[0]; await h.logout(); await h.login(OTHER, false);
+  const before = h.storage.get(CACHE); await h.resolve(check, { valid: true });
+  assert.equal(h.storage.get("smartbite-token"), OTHER.token); assert.equal(h.storage.get(CACHE), before);
+  assert.doesNotMatch(h.html(), /Рис с томатом|Прежний контекст восстановлен/); h.unmount();
+});
+
+for (const kind of ["rating", "share", "unsave", "delete"]) test("Поздняя запись старого владельца не изменяет новый экран: " + kind, async () => {
+  const h = await ready({ recipe: saved(41) });
+  if (kind === "rating") { void feedbackEditor(h).props.onSave(); await h.settle(); }
+  else await h.click(kind === "share" ? "↗ Поделиться" : kind === "unsave" ? "Убрать из избранного" : "Удалить рецепт");
+  const url = "/api/recipes/41" + (kind === "rating" ? "/rating" : kind === "share" ? "/share" : kind === "unsave" ? "/save" : "");
+  const call = h.calls.findLast(call => call.url === url);
+  await h.logout(); await h.login(OTHER, false);
+  const before = { cache: h.storage.get(CACHE), nav: h.navigations.length };
+  await h.resolve(call, kind === "share" ? { share_url: "https://synthetic.example.test/shared/old" } : kind === "delete" ? undefined : saved(41));
+  assert.equal(h.storage.get("smartbite-token"), OTHER.token); assert.equal(h.storage.get(CACHE), before.cache);
+  assert.equal(h.navigations.length, before.nav); assert.doesNotMatch(h.html(), /Оценка сохранена|Ссылка скопирована|Рецепт удалён из истории/); h.unmount();
+});
+
+test("Восстановление существующего рецепта читает его заново и возвращает фильтры", async () => {
+  const h = await ready({ recipe: saved(41) }); await h.navigate("/recipes/41?return_to=" + encodeURIComponent("/favorites?q=рис&page=2"));
+  await h.resolve(h.calls.findLast(call => call.url === "/api/recipes/41"), saved(41));
+  h.rejectSession(OWNER.token); await h.settle(); await h.login({ ...OWNER, token: "synthetic-recovery-new" }, false);
+  await h.resolve(h.calls.findLast(call => call.url === "/api/recipes/41"), saved(41));
+  await h.navigate("/"); await h.click("Восстановить данные");
+  const read = h.calls.findLast(call => call.url === "/api/recipes/41");
+  await h.resolve(read, { ...saved(41), title: "Проверенное блюдо" });
+  assert.match(h.navigations.at(-1), /return_to=/); assert.equal(recoveryChecks(h).length, 0);
+  const count = h.calls.filter(call => call.url === "/api/recipes/41").length;
+  await h.navigate(h.navigations.at(-1));
+  assert.equal(h.calls.filter(call => call.url === "/api/recipes/41").length, count);
+  assert.match(h.html(), /Проверенное блюдо/); h.unmount();
+});
+
+test("Отказ от восстановления и unmount отключают подписку", async () => {
+  const h = await ready(); h.rejectSession(OWNER.token); await h.settle(); await h.click("Не восстанавливать");
+  await h.login({ ...OWNER, token: "synthetic-recovery-new" }, false);
+  assert.doesNotMatch(h.html(), /Восстановить данные/);
+  h.unmount(); const before = h.writes; h.rejectSession("synthetic-recovery-new"); await h.settle(); assert.equal(h.writes, before);
+});
+
+test("Черновик профиля возвращается только в редактор, без записи и передачи в проверку рецепта", async () => {
+  const h = await ready(); await h.navigate("/profile");
+  const profile = () => walk(h.render()).find(node => node.type === Profile).props;
+  const draft = { draft: { ...PROFILE, conditions: ["PRIVATE_CONDITION"], medications: ["PRIVATE_MEDICATION"] },
+    texts: { preferences: "PRIVATE_DRAFT_TASTE", food_restrictions: "арахис", conditions: "PRIVATE_CONDITION", medications: "PRIVATE_MEDICATION" } };
+  profile().onDraftChange(draft); h.rejectSession(OWNER.token); await h.settle();
+  await h.login({ ...OWNER, token: "synthetic-recovery-new" }, false); await h.click("Восстановить данные");
+  assert.deepEqual(JSON.parse(JSON.stringify(profile().recoveredDraft)), draft);
+  assert.deepEqual(profile().profile.preferences, []);
+  assert.equal(h.calls.filter(call => call.url === "/api/profile" && call.init.method === "PUT").length, 0);
+  assert.ok(recoveryChecks(h).length === 1);
+  assert.doesNotMatch(recoveryChecks(h)[0].init.body, /PRIVATE_CONDITION|PRIVATE_MEDICATION|PRIVATE_DRAFT_TASTE/); h.unmount();
+});
+
+test("Новый владелец не получает черновик медицинских полей прежнего профиля", async () => {
+  const h = await ready({ recipe: null }); await h.navigate("/profile");
+  walk(h.render()).find(node => node.type === Profile).props.onDraftChange({ draft: { ...PROFILE, medications: ["PRIVATE_OLD_MEDICATION"] }, texts: { medications: "PRIVATE_OLD_MEDICATION" } });
+  h.rejectSession(OWNER.token); await h.settle(); await h.login(OTHER, false);
+  assert.equal(walk(h.render()).find(node => node.type === Profile).props.recoveredDraft, null);
+  assert.equal(recoveryChecks(h).length, 0); h.unmount();
+});
 
 test("Рецепт открывает приготовление; отзыв и доработка доступны, КБЖУ не рендерится", async () => {
   const h = await ready();
