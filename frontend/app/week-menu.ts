@@ -153,9 +153,51 @@ export function pantryChoices(choices: HistoryItem[]) {
 
 type Option = { dish: HistoryItem; names: string[]; title: string };
 
-// На странице не более 50 блюд. Перебираем только наборы до трёх, без перестановок.
+// Для большой книги оставляем ограниченное число перспективных планов.
+// Часть вариантов бережёт запас для следующего блюда, часть лучше покрывает
+// выбранные продукты. Полный перебор по всей книге не выполняется.
+function fitLargeStock(candidates: Option[], stock: Set<string>, free: Map<string, Measure>, slots: number) {
+  type State = { picked: Option[]; last: number; left: Map<string, Measure>;
+    coverage: number; used: number; other: number };
+  const rank = (a: State, b: State) => b.picked.length - a.picked.length
+    || b.coverage - a.coverage || b.used - a.used || a.other - b.other
+    || a.picked.map(o => String(o.dish.id).padStart(16, "0")).join(":")
+      .localeCompare(b.picked.map(o => String(o.dish.id).padStart(16, "0")).join(":"));
+  const start: State = { picked: [], last: -1, left: free, coverage: 0, used: 0, other: 0 };
+  let frontier = [start];
+  let best = start;
+  for (let depth = 0; depth < slots && frontier.length; depth++) {
+    const preferred: State[] = [], economical: State[] = [];
+    const keep = (states: State[], state: State, compare: (a: State, b: State) => number) => {
+      states.push(state); states.sort(compare); if (states.length > 16) states.pop();
+    };
+    for (const previous of frontier) {
+      for (let i = previous.last + 1; i < candidates.length; i++) {
+        const option = candidates[i];
+        if (previous.picked.some(o => o.dish.id === option.dish.id || o.title === option.title)) continue;
+        const left = consume(previous.left, option.dish, 1);
+        if (!left) continue;
+        const picked = previous.picked.concat(option);
+        const names = new Set(picked.flatMap(o => o.names));
+        const coverage = [...names].filter(key => stock.has(key)).length;
+        const used = [...free].reduce((sum, [key, initial]) =>
+          sum + (initial.milli ? 1 - left.get(key)!.milli / initial.milli : 0), 0);
+        const state = { picked, last: i, left, coverage, used, other: names.size - coverage };
+        if (rank(state, best) < 0) best = state;
+        keep(preferred, state, rank);
+        keep(economical, state, (a, b) => a.used - b.used || rank(a, b));
+      }
+    }
+    frontier = [...new Map([...preferred, ...economical].map(state =>
+      [state.picked.map(o => o.dish.id).join(":"), state])).values()];
+  }
+  return best.picked;
+}
+
+// Для небольшого набора сохраняем точный перебор до трёх блюд.
 function fitStock(options: Option[], stock: Set<string>, free: Map<string, Measure>, slots: number) {
   const candidates = options.filter(o => o.names.some(name => stock.has(name))).sort((a, b) => a.dish.id - b.dish.id);
+  if (candidates.length > 50 && slots > 1) return fitLargeStock(candidates, stock, free, slots);
   let best: Option[] = [];
   let bestCoverage = 0, bestUsed = 0, bestOther = 0;
   function search(first: number, picked: Option[], left: Map<string, Measure>) {

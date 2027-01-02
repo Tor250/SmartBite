@@ -183,3 +183,40 @@ test("Разные написания не удваивают остаток; н
   assert.equal(cost[3].item.quantity,"100 г");
   assert.ok(cost[2].covered && !cost[4].covered);
 });
+
+test("Большая книга учитывает поздние подходящие блюда и не тратит запас дважды", () => {
+  const dishes = Array.from({length: 500}, (_, i) => portion(i + 1, i < 497 ? "1000 г" : "100 г"));
+  const {free} = menu.remainingStock(["творог"], new Map([["творог", "300 г"]]), [], new Map());
+  const draft = choices => menu.planThree(0, [], new Map(), choices, ["творог"], free);
+  const selected = draft(dishes);
+  assert.deepEqual(plain(selected.map(item => item.dish.id)), [498, 499, 500]);
+  assert.equal(selected.at(-1).balances[0], "творог: нужно 100 г, останется 0 г");
+  assert.deepEqual(plain(draft(dishes.slice().reverse())), plain(selected));
+  assert.equal(free.get("творог").milli, 300000);
+});
+
+test("В большой книге сохраняем экономные варианты для нескольких блюд", () => {
+  const dishes = Array.from({length: 60}, (_, i) => portion(i + 1, i < 57 ? "300 г" : "100 г"));
+  const {free} = menu.remainingStock(["творог"], new Map([["творог", "300 г"]]), [], new Map());
+  const selected = menu.planThree(0, [], new Map(), dishes, ["творог"], free);
+  assert.deepEqual(plain(selected.map(item => item.dish.id)), [58, 59, 60]);
+  const blocked = dishes.map(item => item.id > 57 ? {...item, availability: "blocked"} : item);
+  assert.equal(menu.planThree(0, [], new Map(), blocked, ["творог"], free).length, 1);
+});
+
+test("500 подходящих блюд не запускают перебор всех троек", () => {
+  let ingredientReads = 0;
+  const dishes = Array.from({length: 500}, (_, i) => {
+    const dish = portion(i + 1, "100 г");
+    const ingredients = dish.ingredients;
+    Object.defineProperty(dish, "ingredients", { get() {
+      assert.ok(++ingredientReads < 100000, "Превышен допустимый объём работы со списком ингредиентов");
+      return ingredients;
+    } });
+    return dish;
+  });
+  const {free} = menu.remainingStock(["творог"], new Map([["творог", "300 г"]]), [], new Map());
+  const selected = menu.planThree(0, [], new Map(), dishes, ["творог"], free);
+  assert.deepEqual(plain(selected.map(item => item.dish.id)), [1, 2, 3]);
+  assert.ok(ingredientReads < 100000);
+});

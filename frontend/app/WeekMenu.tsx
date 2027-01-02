@@ -4,10 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { recipeOwner, type HistoryItem } from "./recipe-library";
 import { shoppingStock } from "./shopping-list";
+import { loadMenuBook, type MenuBook } from "./menu-book";
 import { remainingStock, pantryChoices, planThree, groceries, monday, place, readWeek, shift, slotLabel, usable, type Entry } from "./week-menu";
 import RecipeIngredients from "./RecipeIngredients";
 
-type Props = { token: string; choices: HistoryItem[]; onOpen: (item: HistoryItem) => void };
+type Props = { token: string; onOpen: (item: HistoryItem) => void };
+type BookSnapshot = { token: string; search: string; revision: number;
+  state: "loading" | "ready" | "error"; data: MenuBook | null; error: string; scanned: number; total: number };
 
 function sameSession(token: string) {
   try { return sessionStorage.getItem("smartbite-token") === token; } catch { return false; }
@@ -27,11 +30,11 @@ export default function WeekMenu(props: Props) {
     <button className="button button-outline" type="button" aria-expanded={!!open} onClick={() => setOpen(!open)}>
       {open ? "Свернуть меню на неделю" : "Меню на неделю"}
     </button>
-    {open !== null && <div hidden={!open}><Planner {...props} key={props.token} /></div>}
+    {open !== null && <div hidden={!open}><Planner {...props} active={!!open} key={props.token} /></div>}
   </section>;
 }
 
-function Planner({ token, choices, onOpen }: Props) {
+export function Planner({ token, active = true, onOpen }: Props & { active?: boolean }) {
   const [week, setWeek] = useState(() => monday(new Date()));
   const [rows, setRows] = useState<Entry[]>([]);
   const [books, setBooks] = useState(new Map<number, HistoryItem>());
@@ -48,6 +51,38 @@ function Planner({ token, choices, onOpen }: Props) {
   const [amounts, setAmounts] = useState(new Map<string, string>());
   const [skipped, setSkipped] = useState<number[]>([]);
   const original = useRef<string | null>(null);
+  const [bookSearch, setBookSearch] = useState("");
+  const [bookQuery, setBookQuery] = useState("");
+  const [bookRevision, setBookRevision] = useState(0);
+  const [bookSnapshot, setBookSnapshot] = useState<BookSnapshot | null>(null);
+  const bookIdentity = useRef({ token, search: bookQuery, revision: bookRevision });
+  bookIdentity.current = { token, search: bookQuery, revision: bookRevision };
+  const currentBook = bookSnapshot?.token === token && bookSnapshot.search === bookQuery
+    && bookSnapshot.revision === bookRevision ? bookSnapshot : null;
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    const identity = { token, search: bookQuery, revision: bookRevision };
+    let disposed = false;
+    let timedOut = false;
+    const current = () => !disposed && sameSession(token)
+      && bookIdentity.current.token === token && bookIdentity.current.search === bookQuery
+      && bookIdentity.current.revision === bookRevision;
+    setBookSnapshot({ ...identity, state: "loading", data: null, error: "", scanned: 0, total: 0 });
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 20000);
+    loadMenuBook((path, signal) => api(path, { signal }, token), controller.signal, bookQuery,
+      (scanned, total) => { if (current()) setBookSnapshot({ ...identity,
+        state: "loading", data: null, error: "", scanned, total }); })
+      .then(data => { if (current()) setBookSnapshot({ ...identity,
+        state: "ready", data, error: "", scanned: data.scanned, total: data.total }); })
+      .catch(() => { if (current()) setBookSnapshot({ ...identity, state: "error", data: null,
+        error: timedOut ? "Книга загружается слишком долго. Попробуйте обновить список."
+          : "Не удалось загрузить книгу для меню. Проверьте соединение и попробуйте ещё раз.",
+        scanned: 0, total: 0 }); })
+      .finally(() => clearTimeout(timer));
+    return () => { disposed = true; clearTimeout(timer); controller.abort(); };
+  }, [token, active, bookQuery, bookRevision]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -79,7 +114,7 @@ function Planner({ token, choices, onOpen }: Props) {
     return () => controller.abort();
   }, [week, token, reload]);
 
-  const options = choices.filter(usable);
+  const options = currentBook?.state === "ready" ? currentBook.data?.items ?? [] : [];
   const availableKeys = pantryChoices(options);
   const chosen = pantry.filter(key => availableKeys.some(([name]) => name === key));
   const { free, error: stockError } = remainingStock(chosen, amounts, rows, books);
@@ -138,7 +173,30 @@ function Planner({ token, choices, onOpen }: Props) {
       <strong>{week} — {shift(week, 6)}</strong>
       <button type="button" className="text-button" onClick={() => loadWeek(shift(week, 7))}>Следующая →</button>
     </div>
-    <p>Выберите блюдо с текущей страницы избранного. Для других блюд используйте поиск ниже.</p>
+    <p>Выберите блюдо из своей книги. Поиск и фильтры основного списка не меняют варианты для меню.</p>
+    <form className="week-row" role="search" aria-label="Поиск рецептов для меню" onSubmit={event => {
+      event.preventDefault();
+      if (!sameSession(token)) return;
+      setBookQuery(bookSearch.trim()); setBookRevision(v => v + 1); setSelected("");
+    }}>
+      <label className="field">Найти в книге для меню
+        <input type="search" value={bookSearch} maxLength={100} placeholder="Название или ингредиент"
+          onChange={event => setBookSearch(event.currentTarget.value)} />
+      </label>
+      <button className="button button-outline" type="submit">Найти</button>
+      <button className="text-button" type="button" onClick={() => {
+        if (!sameSession(token)) return;
+        setBookSearch(""); setBookQuery(""); setSelected(""); setBookRevision(v => v + 1);
+      }}>{bookQuery ? "Вся книга" : "Обновить книгу"}</button>
+    </form>
+    {(!currentBook || currentBook.state === "loading") && <p role="status">Загружаем книгу для меню…
+      {!!currentBook?.total && ` ${currentBook.scanned} из ${currentBook.total}`}</p>}
+    {currentBook?.state === "error" && <p role="alert">{currentBook.error}</p>}
+    {currentBook?.state === "ready" && <p role="status">Доступно для меню: {options.length}.
+      {!currentBook.data?.complete && ` Загружены первые ${currentBook.scanned} из ${currentBook.total} записей. Уточните поиск, чтобы найти остальные.`}
+      {currentBook.data?.complete && currentBook.total > options.length && " Недоступные записи не предлагаются."}
+      {currentBook.data?.complete && !options.length && (bookQuery ? " По этому запросу нет доступных блюд." : " Сначала сохраните рецепт в избранное.")}
+    </p>}
     <div className="week-row">
       <label className="field">День и приём пищи
         <select value={slot} onChange={event => setSlot(Number(event.target.value))}>
@@ -167,7 +225,8 @@ function Planner({ token, choices, onOpen }: Props) {
     <details className="week-ideas">
       <summary>Придумать меню на три дня</summary>
       <p>Начнём с выбранного дня и предложим по одному блюду на этот же приём пищи до конца недели.
-        Выберите продукты из рецептов на текущей странице избранного. При желании укажите количество, которое есть дома.</p>
+        Выберите продукты из загруженных рецептов книги. При желании укажите количество, которое есть дома.
+        Для большой книги подбор приблизительный: можно заменить любое предложенное блюдо.</p>
       <div className="week-row">
         <label className="field">Первый день и приём пищи
           <select value={slot} onChange={event => setSlot(Number(event.target.value))}>

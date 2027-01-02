@@ -201,7 +201,7 @@ export default function RecipeLibrary({ token, kind, onOpen, onNew }: {
         <button className="button button-primary" type="button" onClick={onNew}>Новый рецепт ↗</button>
       </div>
     </div>
-    {kind === "saved" && <WeekMenu key={token} token={token} choices={data?.items ?? []}
+    {kind === "saved" && <WeekMenu key={token} token={token}
       onOpen={item => onOpen(item, libraryUrl(path, q, page, selected))} />}
     <form className="library-filter-form library-filter-builder" onSubmit={apply}>
       <div className="library-filter-bar">
