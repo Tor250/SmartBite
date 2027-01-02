@@ -14,6 +14,7 @@ import BookSuggestions from "./BookSuggestions";
 import CookingOptions from "./CookingOptions";
 import RecipeFeedback from "./RecipeFeedback";
 import RecipeDifficulty from "./RecipeDifficulty";
+import RecipeWeekPlanner from "./RecipeWeekPlanner";
 import RecipeIngredients from "./RecipeIngredients";
 import DifficultyRange from "./DifficultyRange";
 import OperationsReport from "./OperationsReport";
@@ -1139,6 +1140,7 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
               </>}
             </div>}
             {token && recipe.id && shareMessage && <div className="share-row"><small role="status">{shareMessage}</small>{shareLink && <a className="share-link" href={shareLink}>{shareLink}</a>}</div>}
+            <RecipeWeekPlanner token={token} recipeId={recipe.id ?? null} saved={!!recipe.is_saved} disabled={loading || recipeAction} />
             <div className="edition-recipe-layout">
               <div className="edition-recipe-index" role="group" aria-label="Разделы рецепта">
                 {RECIPE_SECTIONS.map(([section, title]) => <button key={section} type="button" aria-pressed={recipeSection === section}

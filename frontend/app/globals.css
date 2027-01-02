@@ -1443,6 +1443,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .week-entry, .week-row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; justify-content: space-between; }
 .week-content select { width: auto; min-height: 44px; min-width: 0; max-width: 100%; font-size: 1rem; }
 .week-row .field { flex: 1 1 11rem; min-width: 0; margin: 0; }
+.recipe-week { margin-block: 0 1.5rem; }
+.recipe-week-panel { margin-top: 1rem; padding: 1rem; border: 1px solid var(--input-border); background: var(--surface); }
+.recipe-week-panel h2 { margin-top: 0; }
+.recipe-week-panel .week-row { margin-block: 1rem; align-items: flex-start; }
+.recipe-week-panel .field :is(input, select) { min-height: 44px; font-size: 1rem; }
 .week-row .field select { width: 100%; }
 .week-entry { border-top: 1px solid var(--line); padding-top: .75rem; }
 .week-entry button { text-align: left; min-height: 44px; white-space: normal; }

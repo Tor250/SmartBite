@@ -30,6 +30,7 @@ const Empty = () => null;
 const Account = () => null;
 const Difficulty = () => null;
 const PersonalDifficulty = () => null;
+const WeekPlanner = () => null;
 const Profile = () => null;
 const Feedback = () => null;
 const Nutrition = () => null;
@@ -138,6 +139,7 @@ function harness(options = {}) {
   for (const name of ["FeedbackDialog", "RecipeLibrary", "BookSuggestions", "CookingOptions", "NutritionPanel", "RecipeFeedback", "RecipeDifficulty",
     "OperationsReport", "RecipePresented", "HelpPage", "RequestRestrictions", "FeedbackReports"]) dependencies["./" + name] = { default: Empty };
   dependencies["./RecipeDifficulty"] = { default: PersonalDifficulty };
+  dependencies["./RecipeWeekPlanner"] = { default: WeekPlanner };
   dependencies["./FeedbackDialog"] = { default: Feedback };
   dependencies["./NutritionPanel"] = { default: Nutrition };
   const Workspace = load("Workspace.tsx", dependencies, {
@@ -238,6 +240,17 @@ const imports = (h) => h.calls.filter((call) => call.url === "/api/recipes/impor
 const saves = (h) => h.calls.filter((call) => call.url.endsWith("/save") && call.init.method === "PUT");
 const key = (call) => call.init.headers["Idempotency-Key"];
 const saved = (id = 41, is_saved = true) => ({ ...recipe, id, is_saved });
+
+test("Планирование получает сохранённый ID только после подтверждения импорта", async () => {
+  const h = await ready();
+  const planner = () => walk(h.render()).find(node => node.type === WeekPlanner).props;
+  assert.equal(planner().recipeId, null); assert.equal(planner().saved, false);
+  assert.equal(planner().token, OWNER.token);
+  await h.click("Сохранить в книгу"); assert.equal(planner().disabled, true);
+  await h.resolve(imports(h)[0], saved(41));
+  assert.equal(planner().recipeId, 41); assert.equal(planner().saved, true);
+  assert.equal(planner().disabled, false); h.unmount();
+});
 
 test("Рецепт открывает приготовление; отзыв и доработка доступны, КБЖУ не рендерится", async () => {
   const h = await ready();

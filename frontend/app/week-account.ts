@@ -1,5 +1,4 @@
 import type { Entry } from "./week-menu";
-import { readWeek } from "./week-menu";
 import { weekForDate } from "./week-archive";
 
 export type AccountEntry = Omit<Entry, "id"> & { id: number | null };
@@ -54,11 +53,12 @@ export async function readAccountPlan(client: Client, value: string, signal?: Ab
   return accountPlan(await client("/api/week-plans/" + value, { signal }), value);
 }
 
-export async function writeAccountPlan(client: Client, value: string, version: number, rows: Entry[], signal?: AbortSignal) {
-  if (!week(value) || !integer(version, 0, 2147483646) || !readWeek(JSON.stringify(rows))) throw invalid();
+export async function writeAccountPlan(client: Client, value: string, version: number, rows: AccountEntry[], signal?: AbortSignal) {
+  if (!week(value) || !integer(version, 0, 2147483646)) throw invalid();
+  const entries = accountPlan({ week: value, version: version || 1, entries: rows }, value).entries;
   const result = accountPlan(await client("/api/week-plans/" + value,
-    { method: "PUT", signal, body: JSON.stringify({ expected_version: version, entries: rows }) }), value);
-  if (result.version !== version + 1 || !samePlanEntries(result.entries, rows)) throw invalid();
+    { method: "PUT", signal, body: JSON.stringify({ expected_version: version, entries }) }), value);
+  if (result.version !== version + 1 || !samePlanEntries(result.entries, entries)) throw invalid();
   return result;
 }
 
