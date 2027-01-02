@@ -189,8 +189,9 @@ test("Строка, похожая на HTML, остаётся текстом в
 
 test("Форма и профиль открывают словарь отдельно, не вызывая сохранение и не добавляя медицинские поля", () => {
   let writes = 0;
-  const Restrictions = load("RequestRestrictions.tsx").default;
-  const Profile = load("ProfilePage.tsx");
+  const preview = { "./ExclusionPreview": { default: () => null } };
+  const Restrictions = load("RequestRestrictions.tsx", preview).default;
+  const Profile = load("ProfilePage.tsx", preview);
   const markup = renderToStaticMarkup(React.createElement(Restrictions, { value: "лук", onChange: () => writes++ }));
   const profile = renderToStaticMarkup(React.createElement(Profile.default, {
     profile: { ...Profile.EMPTY_PROFILE, email: "synthetic@example.test" }, providers: [], healthContextAvailable: false,

@@ -287,7 +287,8 @@ test("Истёкшая сессия предлагает вход, старый 
 
 test("Новый профиль показывает явную несабмитную кнопку своих обращений", () => {
   let visits = 0, saved = 0;
-  const module = load("ProfilePage.tsx", { react: { ...React, useEffect() {}, useState: (value) => [value, () => {}] } });
+  const module = load("ProfilePage.tsx", { react: { ...React, useEffect() {}, useState: (value) => [value, () => {}] },
+    "./ExclusionPreview": { default: () => null } });
   const props = { profile: module.EMPTY_PROFILE, providers: [], healthContextAvailable: false,
     onSave: () => { saved++; return Promise.resolve(); }, onDelete: () => Promise.resolve(), onLogout() {}, loading: false,
     onViewFeedback: () => { visits++; } };

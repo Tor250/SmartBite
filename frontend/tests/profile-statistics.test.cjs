@@ -12,6 +12,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText;
 const profile = {};
 vm.runInNewContext(compiled, { exports: profile, require: (name) => {
+  if (name === "./ExclusionPreview") return { default: () => null };
   if (name === "react" || name === "react/jsx-runtime") return require(name);
   throw new Error("Неожиданный импорт: " + name);
 } });

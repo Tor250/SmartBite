@@ -124,7 +124,7 @@ function harness(options = {}) {
       calls.push(call);
       if (url === "/api/generation/options") return Promise.resolve(options.providers || []);
       if (url === "/api/generation/capabilities") return Promise.resolve({ health_context_available: false });
-      if (url === "/api/profile") return Promise.resolve({ ...PROFILE, email: storage.get("smartbite-email") });
+      if (url === "/api/profile") return Promise.resolve({ ...PROFILE, ...options.profile, email: storage.get("smartbite-email") });
       if (url.startsWith("/api/recipes/page")) {
         if (typeof options.readHistory === "function") return options.readHistory(call);
         return Promise.resolve({ items: options.history || [] });
@@ -202,6 +202,11 @@ function harness(options = {}) {
     range() { const node = walk(tree).find((node) => node.type === Difficulty); assert.ok(node); return node; },
     personalDifficulty() { const node = walk(tree).find((node) => node.type === PersonalDifficulty); assert.ok(node); return node; },
     form() { const node = walk(tree).find((node) => node.type === "form"); assert.ok(node); return node; },
+    restrictions() { return walk(tree).find(node => Array.isArray(node.props.previewValues)); },
+    async openRestrictions() {
+      const node = walk(tree).find(node => node.type === "button" && node.props["aria-controls"] === "request-panel-restrictions");
+      assert.ok(node); node.props.onClick(); await settle();
+    },
     submitBusy() { return walk(h.form()).find((node) => node.type === "button" && node.props.type === "submit").props.disabled; },
     wishes() {
       const label = walk(tree).find((node) => node.type === "label" && text(node).includes("Пожелания к рецепту"));
@@ -236,6 +241,22 @@ const imports = (h) => h.calls.filter((call) => call.url === "/api/recipes/impor
 const saves = (h) => h.calls.filter((call) => call.url.endsWith("/save") && call.init.method === "PUT");
 const key = (call) => call.init.headers["Idempotency-Key"];
 const saved = (id = 41, is_saved = true) => ({ ...recipe, id, is_saved });
+
+test("Разбор получает исходные пищевые пункты профиля и тот же разовый список, что отправляется на подбор", async () => {
+  const h = await ready({ profile: { exclusions: ["молоко,"], allergies: ["орехи"],
+    conditions: ["PRIVATE_CONDITION"], medications: ["PRIVATE_MEDICATION"] } });
+  await h.navigate("/"); await h.openRestrictions();
+  h.restrictions().props.onChange("  миндаль и кешью, \n"); await h.settle();
+  const props = h.restrictions().props;
+  assert.deepEqual(JSON.parse(JSON.stringify(props.previewValues)), ["молоко,", "орехи", "миндаль и кешью"]);
+  assert.equal(props.active, true); assert.equal(props.scope, OWNER.token);
+  assert.equal(JSON.stringify(props.previewValues).includes("PRIVATE_"), false);
+  h.editProducts("рис"); await h.settle();
+  void h.form().props.onSubmit({ preventDefault() {} }); await h.settle();
+  const call = h.calls.findLast(call => call.url === "/api/recipes/generate");
+  assert.ok(call); assert.deepEqual(JSON.parse(call.init.body).exclusions, ["миндаль и кешью"]);
+  h.unmount();
+});
 
 test("Рецепт открывает приготовление; отзыв и доработка доступны, КБЖУ не рендерится", async () => {
   const h = await ready();

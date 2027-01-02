@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import ExclusionPreview from "./ExclusionPreview";
 
 export type ProviderName = "default" | "gemini" | "qwen";
 export type ProviderOption = { id: ProviderName; name: string; available: boolean };
@@ -85,6 +86,7 @@ export default function ProfilePage({ profile, providers, healthContextAvailable
   const [texts, setTexts] = useState(() => profileTexts(profile));
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const restrictionDraft = profileUpdatePayload(draft, texts, healthContextAvailable);
   useEffect(() => {
     setDraft(profile);
     setTexts(profileTexts(profile));
@@ -107,6 +109,8 @@ export default function ProfilePage({ profile, providers, healthContextAvailable
             }} />
           <small id="profile-food-restrictions-hint">Укажите продукты, которые вы не едите, в том числе из-за аллергии. Разделяйте названия запятыми или переносами строк. «Орехи» исключат и арахис. Можно указать только нужные виды, например «миндаль и кешью».</small>
         </div>
+        <ExclusionPreview values={[...restrictionDraft.exclusions, ...restrictionDraft.allergies]} scope={profile.email}
+          disabled={loading || draft.email !== profile.email} />
         {lists.filter(([name]) => healthContextAvailable || (name !== "conditions" && name !== "medications")).map(([name, title, hint]) => <div className="field" key={name}><label htmlFor={`profile-${name}`}>{title}</label><textarea id={`profile-${name}`} aria-describedby={`profile-${name}-hint`} rows={3} value={texts[name] ?? ""} maxLength={3000} onChange={(event) => { setTexts({ ...texts, [name]: event.target.value }); setSaved(false); }} /><small id={`profile-${name}-hint`}>{hint}</small></div>)}
         <p><a href="/help#food-exclusions" target="_blank" rel="noopener noreferrer">Какие пищевые исключения поддерживаются? (новая вкладка)</a></p>
       </section><section className="profile-card"><h2>Персонализация и данные</h2><p>Пищевые исключения проверяются всегда. Учёт вкусов, оценок и хранение истории настраиваются отдельно.</p><p>Общие отчёты содержат технические счётчики и числа действий, без адресов почты, текстов запросов и отзывов. Доступ к отчётам закрыт.</p>

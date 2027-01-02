@@ -1058,7 +1058,9 @@ export default function Workspace({ children }: { children: React.ReactNode }) {
                 </button>}
               </div>
               <div className="edition-option-panel" id="request-panel-restrictions" hidden={requestPanel !== "restrictions"}>
-                <RequestRestrictions value={requestExclusions} onChange={setRequestExclusions} embedded>
+                <RequestRestrictions value={requestExclusions} onChange={setRequestExclusions} embedded
+                  previewValues={[...(token ? [...profileData.exclusions, ...profileData.allergies] : []), ...splitPreferences(requestExclusions)]}
+                  scope={token || "guest"} active={requestPanel === "restrictions" && (!token || profileData.email === email)}>
                   {token && <p className="profile-exclusion-note"><strong>Из профиля:</strong> {profileExclusions || "ничего не указано"}. <Link href="/profile">Изменить профиль</Link></p>}
                 </RequestRestrictions>
                 <p className="edition-restriction-notice">Ограниченный словарь не выявляет скрытые ингредиенты и следы аллергенов.</p>
